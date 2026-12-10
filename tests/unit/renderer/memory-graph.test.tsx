@@ -18,7 +18,10 @@ beforeEach(() => {
         {},
         {
           get: (_t, key) => (...args: unknown[]) => calls.push({ fn: String(key), args }),
-          set: () => true
+          set: (_t, key, value) => {
+            calls.push({ fn: `=${String(key)}`, args: [value] })
+            return true
+          }
         }
       ) as never
   )
@@ -242,6 +245,44 @@ describe('GraphView', () => {
     const after = screenPositions(refreshed).pos.get('B.md')!
     expect(after.x).toBeCloseTo(before.x, 0)
     unmount()
+  })
+
+  it('single mode is drawn in the app’s accent — whatever color the phone keeps', async () => {
+    sized()
+    document.documentElement.style.setProperty('--accent-cyan', '1 2 3')
+    document.documentElement.style.setProperty('--graph-pink', '9 9 9')
+    render(<GraphView graph={graph} style={{ mode: 'single', color: 'pink' }} folderSlots={new Map()} onOpen={vi.fn()} onOpenGhost={vi.fn()} />)
+    await nextFrame()
+    const fills = calls.filter((c) => c.fn === '=fillStyle').map((c) => c.args[0])
+    expect(fills).toContain('rgb(1 2 3)')
+    expect(fills).not.toContain('rgb(9 9 9)')
+  })
+
+  it('draws the given controls over its corner', () => {
+    sized()
+    render(<GraphView graph={graph} style={colorful} folderSlots={new Map()} onOpen={vi.fn()} onOpenGhost={vi.fn()} controls={<button type="button">Colors</button>} />)
+    expect(screen.getByRole('button', { name: 'Colors' }).parentElement).toHaveClass('absolute', 'left-3', 'top-3')
+  })
+
+  it('a fresh graph stays in view while it settles — until the user takes the camera', async () => {
+    ;(globalThis as { matchMediaMatches: Record<string, boolean> }).matchMediaMatches = {}
+    sized()
+    render(<GraphView graph={graph} style={colorful} folderSlots={new Map()} onOpen={vi.fn()} onOpenGhost={vi.fn()} />)
+    await act(() => new Promise((r) => setTimeout(r, 60)))
+    await nextFrame()
+    const scale = () => calls.filter((c) => c.fn === 'scale').at(-1)!.args[0] as number
+    const fitted = scale()
+    const canvas = document.querySelector('canvas')!
+    act(() => {
+      canvas.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { deltaY: -400, clientX: 10, clientY: 10 }))
+    })
+    await nextFrame()
+    const zoomed = scale()
+    expect(zoomed).toBeGreaterThan(fitted * 1.5)
+    // the layout goes on settling; the user's zoom stays
+    await act(() => new Promise((r) => setTimeout(r, 60)))
+    await nextFrame()
+    expect(scale()).toBeCloseTo(zoomed)
   })
 
   it('animates with motion enabled (ticks update positions and repaint)', async () => {

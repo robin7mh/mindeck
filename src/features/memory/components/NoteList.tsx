@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, Search, X } from 'lucide-react'
+import { ChevronDown, CopyMinus, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, Search, X } from 'lucide-react'
 import type { GraphStyle, NoteMeta, SearchHit } from '@shared/types/memory'
-import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import type { Creating } from '../store'
 import { slotColor } from './GraphView'
+import { iconButton } from './parts'
 
 interface Props {
   notes: NoteMeta[]
@@ -21,6 +21,9 @@ interface Props {
   onToggleFolder: (dir: string) => void
   /** The vault in the Finder (the desktop only). */
   onShowInFinder?: () => void
+  /** Close every folder ("Collapse all"); `canCollapse` while one is open. */
+  onCollapseAll: () => void
+  canCollapse: boolean
   onSearch: (q: string) => void
   onOpen: (path: string) => void
   onStartCreate: (kind: Creating['kind'], parent: string) => void
@@ -35,16 +38,15 @@ const FOLDER_MIME = 'application/x-mindeck-folder'
 const dirOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
 
 /**
- * Vault sidebar: a row of tools (search, the vault in the Finder, new note,
- * new folder) spread over its width — the magnifier turns it into the search field —
- * then notes grouped by folder (root first). Notes and folders can be dragged
- * onto a folder — or onto the empty space below, which is the vault root. New
- * notes/folders get their name in an inline input.
+ * Vault sidebar: the search field, a row of tools (new note, new folder, the
+ * vault in the Finder, collapse all), then notes grouped by folder (root
+ * first). Notes and folders can be dragged onto a folder — or onto the empty
+ * space below, which is the vault root. New notes/folders get their name in an
+ * inline input.
  */
 export function NoteList(p: Props) {
   const t = useT()
   const [input, setInput] = useState(p.query)
-  const [searching, setSearching] = useState(!!p.query)
   const [dropTarget, setDropTarget] = useState<string | null>(null) // '' = root
 
   const { onSearch } = p
@@ -64,14 +66,12 @@ export function NoteList(p: Props) {
     )
   }, [p.notes, p.folders])
 
-  const dot = (folder: string) =>
-    p.style.mode === 'colorful' ? slotColor(p.folderSlots.get(folder) ?? 0) : `rgb(var(--graph-${p.style.color}))`
+  // Like the graph: a hue per folder, or all in the accent.
+  const dot = (folder: string) => (p.style.mode === 'colorful' ? slotColor(p.folderSlots.get(folder) ?? 0) : 'rgb(var(--accent-cyan))')
 
-  // Closing the search empties it and brings the tools back.
-  const closeSearch = () => {
+  const clearSearch = () => {
     setInput('')
     p.onSearch('')
-    setSearching(false)
   }
 
   // --- drag & drop ---------------------------------------------------------
@@ -118,70 +118,73 @@ export function NoteList(p: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={cn('flex h-12 shrink-0 items-center px-2', searching ? 'gap-1' : 'justify-around')}>
-        {searching ? (
-          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-hud/60 bg-surface/50 px-2.5 py-1.5 focus-within:border-cyan/50">
-            <Search size={13} className="shrink-0 text-text-muted" />
-            <input
-              autoFocus
-              aria-label={t.memory.search}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && closeSearch()}
-              placeholder={t.memory.search}
-              spellCheck={false}
-              className="min-w-0 flex-1 bg-transparent font-sans text-[12px] text-text-primary outline-hidden placeholder:text-text-muted/70"
-            />
-            <button type="button" title={t.memory.closeSearch} aria-label={t.memory.closeSearch} onClick={closeSearch}>
-              <X size={13} className="text-text-muted hover:text-text-primary" />
+      <div className="shrink-0 px-2.5 pt-1">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-hud/50 bg-surface px-2.5 transition-colors focus-within:border-cyan/50">
+          <Search size={14} className="shrink-0 text-text-muted" />
+          <input
+            aria-label={t.memory.search}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && clearSearch()}
+            placeholder={t.memory.search}
+            spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent font-sans text-[12.5px] text-text-primary outline-hidden placeholder:text-text-muted"
+          />
+          {input && (
+            <button type="button" title={t.memory.clearSearch} aria-label={t.memory.clearSearch} onClick={clearSearch} className="text-text-muted hover:text-text-primary">
+              <X size={13} />
             </button>
-          </label>
-        ) : (
-          <>
-            <Tool label={t.memory.search} onClick={() => setSearching(true)}>
-              <Search size={15} />
-            </Tool>
-            {p.onShowInFinder && (
-              <Tool label={t.memory.showInFinder} aria={t.memory.showVault} onClick={p.onShowInFinder}>
-                <FolderOpen size={15} />
-              </Tool>
-            )}
-            <Tool label={t.memory.newNote} onClick={() => p.onStartCreate('note', '')}>
-              <FilePlus2 size={15} />
-            </Tool>
-            <Tool label={t.memory.newFolder} onClick={() => p.onStartCreate('folder', '')}>
-              <FolderPlus size={15} />
-            </Tool>
-          </>
-        )}
+          )}
+        </label>
       </div>
+
+      {!p.query.trim() && (
+        <div className="flex h-9 shrink-0 items-center gap-0.5 pl-4 pr-2.5">
+          <span className="min-w-0 flex-1 truncate font-sans text-[11.5px] font-medium text-text-muted">{t.memory.notesHeading}</span>
+          <Tool label={t.memory.newNote} onClick={() => p.onStartCreate('note', '')}>
+            <FilePlus2 size={14} strokeWidth={1.8} />
+          </Tool>
+          <Tool label={t.memory.newFolder} onClick={() => p.onStartCreate('folder', '')}>
+            <FolderPlus size={14} strokeWidth={1.8} />
+          </Tool>
+          {p.onShowInFinder && (
+            <Tool label={t.memory.showInFinder} aria={t.memory.showVault} onClick={p.onShowInFinder}>
+              <FolderOpen size={14} strokeWidth={1.8} />
+            </Tool>
+          )}
+          <Tool label={t.memory.collapseAll} onClick={p.onCollapseAll} disabled={!p.canCollapse}>
+            <CopyMinus size={14} strokeWidth={1.8} />
+          </Tool>
+        </div>
+      )}
 
       {/* The whole scroll area is the vault-root drop zone; folders override it. */}
       <div
         {...dropProps('')}
         className={cn(
           'min-h-0 flex-1 overflow-y-auto px-2 pb-3 transition-colors',
+          p.query.trim() && 'pt-2',
           dropTarget === '' && 'bg-cyan/4 outline-dashed outline-1 -outline-offset-4 outline-cyan/40'
         )}
       >
         {p.query.trim() ? (
           <div className="space-y-1">
-            <TechLabel className="block px-1.5 py-1 text-text-muted">{t.memory.results(p.hits.length)}</TechLabel>
+            <p className="px-2 pb-1 font-sans text-[11.5px] font-medium text-text-muted">{t.memory.results(p.hits.length)}</p>
             {p.hits.map((h) => (
               <button
                 key={h.path}
                 type="button"
                 onClick={() => p.onOpen(h.path)}
                 className={cn(
-                  'w-full rounded-md border px-2.5 py-2 text-left transition-colors',
-                  h.path === p.activePath ? 'border-cyan/40 bg-cyan/6' : 'border-transparent hover:bg-elevated/50'
+                  'w-full rounded-md px-2.5 py-2 text-left transition-colors',
+                  h.path === p.activePath ? 'bg-cyan/8' : 'hover:bg-elevated/60'
                 )}
               >
                 <span className="block truncate font-sans text-[12.5px] font-medium text-text-primary">
                   <Marked text={h.title} ranges={h.titleMatches} />
                 </span>
                 {h.snippet && (
-                  <span className="mt-0.5 line-clamp-3 font-sans text-[11px] text-text-muted">
+                  <span className="mt-0.5 line-clamp-3 font-sans text-[11.5px] leading-snug text-text-muted">
                     <Marked text={h.snippet} ranges={h.matches} />
                   </span>
                 )}
@@ -200,7 +203,7 @@ export function NoteList(p: Props) {
                     draggable
                     onDragStart={dragFolder(dir)}
                     className={cn(
-                      'group flex items-center gap-1.5 rounded-sm px-1.5 py-1 transition-colors',
+                      'group flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-elevated/40',
                       dropTarget === dir && 'bg-cyan/8 ring-1 ring-cyan/40'
                     )}
                   >
@@ -210,24 +213,26 @@ export function NoteList(p: Props) {
                         className={cn('shrink-0 text-text-muted transition-transform', isCollapsed && '-rotate-90')}
                       />
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot(top) }} />
-                      <span className="truncate font-sans text-[12px] font-medium text-text-secondary">{dir}</span>
-                      <span className="font-mono text-[11px] text-text-muted">{items.length}</span>
+                      <span className="truncate font-sans text-[12.5px] font-medium text-text-secondary">{dir}</span>
+                      <span className="font-sans text-[11.5px] tabular-nums text-text-muted">{items.length}</span>
                     </button>
                     <button
                       type="button"
                       title={t.memory.newNoteIn(dir)}
+                      aria-label={t.memory.newNoteIn(dir)}
                       onClick={() => p.onStartCreate('note', dir)}
-                      className="opacity-0 transition-opacity group-hover:opacity-100"
+                      className="text-text-muted opacity-0 transition-opacity hover:text-text-primary focus-visible:opacity-100 group-hover:opacity-100"
                     >
-                      <FilePlus2 size={13} className="text-text-muted hover:text-text-primary" />
+                      <FilePlus2 size={13} />
                     </button>
                     <button
                       type="button"
                       title={t.memory.newFolderIn(dir)}
+                      aria-label={t.memory.newFolderIn(dir)}
                       onClick={() => p.onStartCreate('folder', dir)}
-                      className="opacity-0 transition-opacity group-hover:opacity-100"
+                      className="text-text-muted opacity-0 transition-opacity hover:text-text-primary focus-visible:opacity-100 group-hover:opacity-100"
                     >
-                      <FolderPlus size={13} className="text-text-muted hover:text-text-primary" />
+                      <FolderPlus size={13} />
                     </button>
                   </div>
                 )}
@@ -245,7 +250,7 @@ export function NoteList(p: Props) {
                         dir ? 'pl-7' : 'pl-2',
                         n.path === p.activePath
                           ? 'bg-cyan/8 text-text-primary'
-                          : 'text-text-secondary hover:bg-elevated/50 hover:text-text-primary'
+                          : 'text-text-secondary hover:bg-elevated/60 hover:text-text-primary'
                       )}
                     >
                       {n.path === p.activePath && (
@@ -253,7 +258,11 @@ export function NoteList(p: Props) {
                       )}
                       <FileText size={13} className="shrink-0 text-text-muted" />
                       <span className="min-w-0 flex-1 truncate font-sans text-[12.5px]">{n.title}</span>
-                      {n.linkCount > 0 && <span className="font-mono text-[11px] text-text-muted">{n.linkCount}</span>}
+                      {n.linkCount > 0 && (
+                        <span title={t.memory.linkCount(n.linkCount)} className="font-sans text-[11.5px] tabular-nums text-text-muted">
+                          {n.linkCount}
+                        </span>
+                      )}
                     </button>
                   ))}
                 {dir && !isCollapsed && items.length === 0 && !(p.creating?.parent === dir) && (
@@ -324,15 +333,21 @@ function CreateInput({
 }
 
 /** One of the tools in the row over the notes. */
-function Tool({ label, aria, onClick, children }: { label: string; aria?: string; onClick: () => void; children: React.ReactNode }) {
+function Tool({
+  label,
+  aria,
+  onClick,
+  disabled,
+  children
+}: {
+  label: string
+  aria?: string
+  onClick: () => void
+  disabled?: boolean
+  children: React.ReactNode
+}) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={aria ?? label}
-      onClick={onClick}
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-elevated/60 hover:text-text-primary"
-    >
+    <button type="button" title={label} aria-label={aria ?? label} onClick={onClick} disabled={disabled} className={iconButton}>
       {children}
     </button>
   )

@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarCog } from 'lucide-react'
 import { TEMPLATES_FOLDER, type DailyNotesSettings, type NoteMeta } from '@shared/types/memory'
 import { Select } from '@/components/ui/Select'
-import { TechLabel } from '@/components/ui/TechLabel'
+import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
+import { iconButton, popover } from './parts'
 
 /** Where daily notes go and which template starts them — Obsidian's "Daily notes" options. */
 export function DailySettings({
@@ -44,22 +45,22 @@ export function DailySettings({
         aria-label={t.memory.dailyNotes}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-elevated/60 hover:text-text-primary"
+        className={iconButton}
       >
-        <CalendarCog size={14} />
+        <CalendarCog size={14} strokeWidth={1.8} />
       </button>
       {open && (
-        <div role="dialog" aria-label={t.memory.dailyNotes} className="absolute left-0 top-full z-30 mt-1 w-64 space-y-2.5 rounded-md border border-hud/60 bg-panel p-3 shadow-lg">
-          <TechLabel className="block text-text-secondary">{t.memory.dailyNotes}</TechLabel>
+        <div role="dialog" aria-label={t.memory.dailyNotes} className={cn(popover, 'absolute left-0 top-full mt-1.5 w-72 space-y-3 p-3.5')}>
+          <p className="font-sans text-[13px] font-semibold text-text-primary">{t.memory.dailyNotes}</p>
           <div className="space-y-1">
-            <span className="block font-sans text-[11px] text-text-muted">{t.memory.dailyFolder}</span>
+            <span className="block font-sans text-[12px] text-text-muted">{t.memory.dailyFolder}</span>
             <Select label={t.memory.dailyFolder} value={daily.folder} options={folderOptions} onChange={(folder) => onChange({ ...daily, folder })} />
           </div>
           <div className="space-y-1">
-            <span className="block font-sans text-[11px] text-text-muted">{t.memory.dailyTemplate}</span>
+            <span className="block font-sans text-[12px] text-text-muted">{t.memory.dailyTemplate}</span>
             <Select label={t.memory.dailyTemplate} value={daily.template} options={templateOptions} onChange={(template) => onChange({ ...daily, template })} />
           </div>
-          <p className="font-sans text-[11px] leading-snug text-text-muted">{t.memory.templatesHint(TEMPLATES_FOLDER)}</p>
+          <p className="font-sans text-[12px] leading-snug text-text-muted">{t.memory.templatesHint(TEMPLATES_FOLDER)}</p>
         </div>
       )}
     </div>

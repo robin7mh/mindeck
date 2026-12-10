@@ -149,7 +149,7 @@ export function AppShell() {
       void useMemory.getState().open(path)
     }
     if (id === 'projects') return <ProjectsView onNavigate={show} />
-    if (id === 'memory') return <MemoryView />
+    if (id === 'memory') return <MemoryView onNavigate={show} />
     if (id === 'agents')
       return (
         <AgentsView
