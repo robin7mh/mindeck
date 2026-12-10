@@ -14,20 +14,14 @@ import { useAgents } from '@/features/agents/sessions'
 import { folderColors } from '@/features/memory/store'
 import { slotColor } from '@/features/memory/components/GraphView'
 import { useT } from '@/lib/i18n'
-import { ReactorHalo, ReactorMark } from '@/components/brand/Reactor'
 import { greeting, isoWeek, longDate } from '../i18n'
 import { HudClock } from './HudClock'
-
-/** The phone's Core mark (50 px in a 230 px halo), at 0.6. */
-const MARK = 30
-const HALO = 138
 
 /** The user's first name, once known: the greeting has it from its first frame on. */
 let knownName: string | undefined
 
 /**
- * Core: the personal HUD. The reactor turning over the greeting (as on the
- * phone, smaller), greeting, date and a calm clock, plus three tiles
+ * Core: the personal HUD. Greeting, date and a calm clock, plus three tiles
  * with real data only — projects (live git state), the memory (vault), and a
  * one-line system verdict. Everything links into its module. It stays mounted
  * off screen (`active` false): the clock and the system stream rest, and the
@@ -48,11 +42,7 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
   return (
     <Panel title={t.dashboard.panel} className="min-h-0 flex-1" bodyClassName="flex min-h-0 flex-col overflow-y-auto">
       <div className="flex min-h-full flex-col items-center justify-between gap-8 px-6 py-8">
-        <header className="flex flex-col items-center text-center">
-          <div className="relative mb-11 mt-4 flex items-center justify-center">
-            <ReactorHalo size={HALO} paused={!active} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
-            <ReactorMark size={MARK} className="relative" />
-          </div>
+        <header className="text-center">
           <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary">
             {greeting(now, t)}
             {firstName && <span className="text-cyan">, {firstName}</span>}
