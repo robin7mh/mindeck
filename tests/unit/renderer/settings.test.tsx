@@ -1162,10 +1162,16 @@ describe('ContextSection', () => {
     act(() => bridge.emit('context:progress', { projectId: 'p1', filesScanned: 40, done: false }))
     expect(screen.getByText('Scanning · 40 files')).toBeInTheDocument()
     await act(async () => resolveIndex(ctx()))
-    expect(screen.getByText('12 files · 3 folders · scan truncated')).toBeInTheDocument()
+    const stat = (label: string) => screen.getByText(label, { selector: 'p' }).parentElement!
+    expect(stat('Files')).toHaveTextContent(/^12Files$/)
+    expect(stat('Folders')).toHaveTextContent(/^3Folders$/)
+    expect(stat('Dependencies')).toHaveTextContent(/^2Dependencies1 runtime · 1 dev$/)
+    expect(screen.getByText(/scan stopped early/)).toBeInTheDocument()
     expect(screen.getByText('Demo')).toBeInTheDocument()
-    expect(screen.getByText('tsconfig.json')).toBeInTheDocument()
-    expect(screen.getByText(/1 runtime · 1 dev/)).toBeInTheDocument()
+    expect(screen.getByText('Intro · Usage')).toBeInTheDocument()
+    expect(screen.getByText('tsconfig.json')).toHaveAttribute('title', 'TypeScript')
+    expect(screen.getByText('react')).toHaveAttribute('title', '18') // runtime dependencies by name
+    expect(screen.queryByText('vitest')).toBeNull()
     expect(screen.getByText('FIXME')).toBeInTheDocument()
     expect(screen.queryByText('item 9')).toBeNull()
     fireEvent.click(screen.getByText('Show all 10'))
@@ -1184,8 +1190,10 @@ describe('ContextSection', () => {
     render(<ContextSection projectId="p2" />)
     await act(settle)
     expect(screen.getByText('a.ts:2').tagName).toBe('SPAN')
-    expect(screen.getByText('12 files · 3 folders')).toBeInTheDocument()
+    expect(screen.getByText('Files')).toBeInTheDocument()
+    expect(screen.queryByText(/scan stopped early/)).toBeNull()
     expect(screen.queryByText(/Dependencies/)).toBeNull()
+    expect(screen.queryByText('README')).toBeNull() // an outline without a title or sections
 
     const failing = installRemote({ 'context:get': () => fail('scan broke') })
     render(<ContextSection projectId="p3" />)
@@ -1200,6 +1208,15 @@ describe('ContextSection', () => {
     act(() => useContextStore.setState({ byProject: { p3: { loading: false, indexing: false, context: ctx({ readme: { title: 'T', sections: [] }, dependencies: [{ name: 'd', version: '1', dev: true }] }) } } }))
     expect(screen.getByText('T')).toBeInTheDocument()
     expect(screen.getByText(/0 runtime · 1 dev/)).toBeInTheDocument()
+    expect(screen.queryByText('d')).toBeNull() // dev dependencies only in the count
+
+    // An outline without a title; more runtime dependencies than shown.
+    const many = Array.from({ length: 12 }, (_, i) => ({ name: `dep${i}`, version: '1', dev: false }))
+    act(() => useContextStore.setState({ byProject: { p3: { loading: false, indexing: false, context: ctx({ readme: { sections: ['Setup'] }, configFiles: [], dependencies: many }) } } }))
+    expect(screen.getByText('Setup')).toBeInTheDocument()
+    expect(screen.getByText('dep9')).toBeInTheDocument()
+    expect(screen.queryByText('dep10')).toBeNull()
+    expect(screen.getByText('+2')).toBeInTheDocument()
   })
 })
 
