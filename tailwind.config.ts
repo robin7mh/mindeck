@@ -57,14 +57,20 @@ export default {
           '92%': { opacity: '1' },
           '94%': { opacity: '0.72' },
           '96%': { opacity: '1' }
-        }
+        },
+        // The reactor's halo on Core (components/brand/Reactor.tsx): one full turn each way.
+        reactorTurn: { to: { transform: 'rotate(360deg)' } },
+        reactorTurnBack: { to: { transform: 'rotate(-360deg)' } }
       },
       animation: {
         // Stepped: a smooth infinite loop makes Chromium composite the whole
         // window at 60 fps (~20 % of a core in GPU + renderer); 8 steps ≈ 4 fps.
         'pulse-dot': 'pulseDot 2.2s steps(8, end) infinite',
         flicker: 'flicker 6s linear infinite',
-        loadbar: 'loadbar 1.1s ease-in-out infinite'
+        loadbar: 'loadbar 1.1s ease-in-out infinite',
+        // As slow as the phone's (2 and 4 minutes a turn), stepped like pulse-dot: a degree a third of a second.
+        'reactor-ring': 'reactorTurn 120s steps(360, end) infinite',
+        'reactor-dial': 'reactorTurnBack 240s steps(480, end) infinite'
       }
     }
   },

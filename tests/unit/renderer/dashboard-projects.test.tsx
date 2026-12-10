@@ -181,10 +181,14 @@ describe('Dashboard', () => {
     expect(screen.getByText('Project a')).toBeInTheDocument()
     expect([calls('projects:list'), calls('memory:status'), calls('system:subscribe')]).toEqual([1, 1, 1])
 
-    // off screen: the system stream ends, nothing is fetched
+    const turning = () => [...document.querySelectorAll<HTMLElement>('[data-reactor]')].map((e) => e.style.animationPlayState)
+    expect(turning()).toEqual(['running', 'running'])
+
+    // off screen: the system stream ends, nothing is fetched, the reactor rests
     view.rerender(<Dashboard onNavigate={vi.fn()} active={false} />)
     await act(settle)
     expect(calls('system:unsubscribe')).toBe(1)
+    expect(turning()).toEqual(['paused', 'paused'])
     expect([calls('projects:list'), calls('memory:status'), calls('system:snapshot')]).toEqual([1, 1, 1])
 
     // back: what it showed is there at once (no "Loading…"), while it fetches anew…

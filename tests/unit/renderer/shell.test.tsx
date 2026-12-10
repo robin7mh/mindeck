@@ -14,6 +14,7 @@ import { RadialGauge } from '@/components/monitor/RadialGauge'
 import { Sparkline } from '@/components/monitor/Sparkline'
 import { BootSequence, BOOT_TOTAL_MS } from '@/components/boot/BootSequence'
 import { MindeckMark } from '@/components/brand/MindeckMark'
+import { ReactorHalo, ReactorMark } from '@/components/brand/Reactor'
 import { useAppearance } from '@/lib/theme'
 import { useAssistant as staticAssistant } from '@/features/agents/store'
 import { useAgents as staticAgents } from '@/features/agents/sessions'
@@ -271,6 +272,56 @@ describe('MindeckMark', () => {
     act(() => useAppearance.setState({ theme: 'light' }))
     expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml|tile-light\.svg$/)
     expect(img.getAttribute('src')).not.toBe(dark)
+    act(() => useAppearance.setState({ theme: before }))
+  })
+})
+
+describe('Reactor', () => {
+  it('draws the logo without its tile in the accent: the ring in four arcs with a light on each diagonal, the deck fainter below', () => {
+    const { container } = render(<ReactorMark size={30} className="x" />)
+    const svg = container.querySelector('svg')!
+    expect([svg.getAttribute('width'), svg.getAttribute('height'), svg.getAttribute('viewBox'), svg.getAttribute('aria-hidden')]).toEqual(['30', '30', '0 0 1024 1024', 'true'])
+    expect(svg.getAttribute('class')).toBe('text-cyan x')
+    const [ring, ...dots] = container.querySelectorAll('circle')
+    // a quarter of the ring is π·398/2 ≈ 625.2: 79 % arc, 21 % gap, the arcs centred on the axes
+    const [dash, gap] = ring.getAttribute('stroke-dasharray')!.split(' ').map(Number)
+    expect(dash / (dash + gap)).toBeCloseTo(0.79)
+    expect(Number(ring.getAttribute('stroke-dashoffset'))).toBeCloseTo(dash / 2)
+    expect(dots.map((d) => [Math.round(Number(d.getAttribute('cx'))), Math.round(Number(d.getAttribute('cy')))])).toEqual([
+      [793, 793],
+      [231, 793],
+      [231, 231],
+      [793, 231]
+    ])
+    expect([...container.querySelectorAll('path')].map((p) => p.getAttribute('stroke-opacity'))).toEqual(['0.45', '0.72', null])
+  })
+
+  it('turns the halo — ring one way, dial the other — pauses it on request, and is lighter in the light theme', () => {
+    const before = useAppearance.getState().theme
+    act(() => useAppearance.setState({ theme: 'dark' }))
+    const view = render(<ReactorHalo size={138} className="absolute" />)
+    const root = view.container.firstElementChild as HTMLElement
+    expect([root.getAttribute('aria-hidden'), root.className, root.style.width, root.style.height]).toEqual(['true', 'pointer-events-none text-cyan absolute', '138px', '138px'])
+    const ring = view.container.querySelector<HTMLElement>('[data-reactor="ring"]')!
+    const dial = view.container.querySelector<HTMLElement>('[data-reactor="dial"]')!
+    expect(ring.className).toContain('animate-reactor-ring')
+    expect(dial.className).toContain('animate-reactor-dial')
+    expect([ring.style.animationPlayState, dial.style.animationPlayState]).toEqual(['running', 'running'])
+    // the ring at 0.32 of the halo with a light on each diagonal: a glow and a dot each
+    expect(ring.querySelectorAll('circle')).toHaveLength(9)
+    expect(ring.querySelector('circle')!.getAttribute('r')).toBe(String(230 * 0.32))
+    expect(ring.querySelector('circle')!.getAttribute('stroke-opacity')).toBe('0.42')
+    expect(dial.querySelector('circle')!.getAttribute('stroke-opacity')).toBe('0.22')
+    const glow = () => (root.firstElementChild!.firstElementChild as HTMLElement).style.background
+    expect(glow()).toContain('0.24')
+
+    act(() => useAppearance.setState({ theme: 'light' }))
+    view.rerender(<ReactorHalo size={138} paused />)
+    expect([ring.style.animationPlayState, dial.style.animationPlayState]).toEqual(['paused', 'paused'])
+    expect(ring.querySelector('circle')!.getAttribute('stroke-opacity')).toBe('0.4')
+    expect(dial.querySelector('circle')!.getAttribute('stroke-opacity')).toBe('0.26')
+    expect(glow()).toContain('0.16')
+    expect(root.className).toBe('pointer-events-none text-cyan')
     act(() => useAppearance.setState({ theme: before }))
   })
 })
