@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
@@ -8,6 +9,7 @@ const root = join(__dirname, '..', '..', '..')
 const builder = parse(readFileSync(join(root, 'electron-builder.yml'), 'utf8')) as {
   electronFuses?: Record<string, boolean>
   mac?: { hardenedRuntime?: boolean; entitlements?: string; entitlementsInherit?: string; sign?: string }
+  linux?: { maintainer?: string }
 }
 /** The entitlement keys a plist grants. */
 const granted = (file: string) => [...readFileSync(join(root, file), 'utf8').matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1])
@@ -25,6 +27,10 @@ describe('packaging', () => {
       onlyLoadAppFromAsar: true
     })
     expect(builder.mac?.hardenedRuntime).toBe(true)
+  })
+
+  it('a .deb names Mindeck’s support as its maintainer (dpkg shows it to everyone who installs it)', () => {
+    expect(builder.linux?.maintainer).toBe('Mindeck <support@mindeck.de>')
   })
 
   it('grants the signed macOS app only what it needs — the helpers JIT alone, the plugin helper native addons', () => {
@@ -57,6 +63,68 @@ describe('packaging', () => {
     expect(optionsForFile(`${fw}/Mindeck Helper (Renderer).app`)).toEqual({ entitlements: 'inherit.plist', hardenedRuntime: true })
     for (const file of [`${fw}/Mindeck Helper (Plugin).app`, `${fw}/Mindeck Helper (Plugin).app/Contents/MacOS/Mindeck Helper (Plugin)`])
       expect(optionsForFile(file)).toEqual({ entitlements: hook.PLUGIN_ENTITLEMENTS, hardenedRuntime: true })
+  })
+})
+
+describe('afterPack', () => {
+  type Context = { electronPlatformName: string; appOutDir: string; packager: { appInfo: { productFilename: string }; projectDir: string; platformSpecificBuildOptions: { identity?: string | null } } }
+  const hook = createRequire(__filename)(join(root, 'build/afterPack.cjs')) as { default: (context: Context) => Promise<void>; UPDATE_MODE_FILE: string; NOTICES_FILE: string }
+
+  /** A packed app's resources in a temp folder: node-pty's prebuilds and the unpacked typescript/lib. */
+  function packed(platform: 'darwin' | 'win32' | 'linux', identity?: string | null, prebuilds = true) {
+    const out = mkdtempSync(join(tmpdir(), 'afterpack-'))
+    const resources = platform === 'darwin' ? join(out, 'Mindeck.app', 'Contents', 'Resources') : join(out, 'resources')
+    const unpacked = join(resources, 'app.asar.unpacked', 'node_modules')
+    mkdirSync(join(unpacked, 'typescript', 'lib'), { recursive: true })
+    writeFileSync(join(unpacked, 'typescript', 'lib', 'typescript.js'), '')
+    if (prebuilds) for (const dir of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64']) mkdirSync(join(unpacked, 'node-pty', 'prebuilds', dir), { recursive: true })
+    const context: Context = { electronPlatformName: platform, appOutDir: out, packager: { appInfo: { productFilename: 'Mindeck' }, projectDir: root, platformSpecificBuildOptions: { identity } } }
+    return { context, resources, unpacked, done: () => rmSync(out, { recursive: true, force: true }) }
+  }
+
+  it('puts TypeScript’s standard library back (files drops every .d.ts) and keeps only this platform’s node-pty prebuilds', async () => {
+    const app = packed('darwin', 'Developer ID Application: X')
+    await hook.default(app.context)
+    const libs = readdirSync(join(app.unpacked, 'typescript', 'lib'))
+    expect(libs).toContain('lib.d.ts')
+    expect(libs).toContain('lib.es5.d.ts')
+    expect(libs).toContain('lib.dom.d.ts')
+    expect(libs.filter((f) => f.endsWith('.d.ts')).every((f) => f.startsWith('lib.'))).toBe(true)
+    expect(readFileSync(join(app.unpacked, 'typescript', 'lib', 'lib.es5.d.ts'), 'utf8')).toContain('interface Array<T>')
+    expect(readdirSync(join(app.unpacked, 'node-pty', 'prebuilds')).sort()).toEqual(['darwin-arm64', 'darwin-x64'])
+    // Signed with a Developer ID: Squirrel.Mac updates it, no marker.
+    expect(readdirSync(app.resources)).not.toContain(hook.UPDATE_MODE_FILE)
+    // The licenses of what it ships: the production packages, each with its license text — no build tools.
+    const notices = readFileSync(join(app.resources, hook.NOTICES_FILE), 'utf8')
+    expect(notices).toMatch(/^Mindeck \d+\.\d+\.\d+ — third-party software notices/)
+    expect(notices).toMatch(/\nreact \d+\.\d+\.\d+ — MIT\n/)
+    expect(notices).toContain('Permission is hereby granted, free of charge')
+    expect(notices).toMatch(/\nnode-pty \d/)
+    expect(notices).not.toMatch(/\n(vitest|electron-builder|eslint) \d/)
+    app.done()
+  })
+
+  it('marks a Mac build signed ad hoc to update by hand — and only that', async () => {
+    const adHoc = packed('darwin', '-')
+    await hook.default(adHoc.context)
+    expect(readFileSync(join(adHoc.resources, hook.UPDATE_MODE_FILE), 'utf8')).toBe('manual\n')
+    adHoc.done()
+    for (const [platform, identity] of [['darwin', undefined], ['win32', '-'], ['linux', '-']] as const) {
+      const app = packed(platform, identity, platform !== 'linux') // Linux compiles node-pty: no prebuilds
+      await hook.default(app.context)
+      expect(readdirSync(app.resources)).not.toContain(hook.UPDATE_MODE_FILE)
+      expect(readdirSync(join(app.unpacked, 'typescript', 'lib'))).toContain('lib.es5.d.ts')
+      app.done()
+    }
+  })
+
+  it('fails the build when TypeScript’s library isn’t where it should be', async () => {
+    const app = packed('linux', undefined, false)
+    const empty = mkdtempSync(join(tmpdir(), 'afterpack-project-'))
+    mkdirSync(join(empty, 'node_modules', 'typescript', 'lib'), { recursive: true })
+    await expect(hook.default({ ...app.context, packager: { ...app.context.packager, projectDir: empty } })).rejects.toThrow(/no lib\.\*\.d\.ts/)
+    rmSync(empty, { recursive: true, force: true })
+    app.done()
   })
 })
 

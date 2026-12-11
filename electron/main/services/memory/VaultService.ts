@@ -135,6 +135,8 @@ export class VaultService {
       platform: Platform
       defaultRoot: string
       onChange: (change: MemoryChanged) => void
+      /** The app's language, for the starter notes of a new vault (English without one). */
+      locale?: () => 'de' | 'en'
     }
   ) {}
 
@@ -154,12 +156,12 @@ export class VaultService {
     }
   }
 
-  /** Creates the default vault (with starter notes if it is new) and selects it. */
+  /** Creates the default vault (with starter notes in the app's language if it is new) and selects it. */
   async createVault(): Promise<VaultStatus> {
     const root = this.opts.defaultRoot
     await mkdir(root, { recursive: true })
     if ((await scan(root, 1)).length === 0) {
-      for (const note of starterNotes()) {
+      for (const note of starterNotes(this.opts.locale?.())) {
         const abs = join(root, ...note.path.split('/'))
         await mkdir(dirname(abs), { recursive: true })
         await writeFile(abs, note.content, { encoding: 'utf8', flag: 'wx' }).catch(() => {})

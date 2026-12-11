@@ -447,14 +447,18 @@ export interface IpcChannels {
   'cloud:status': { request: void; response: CloudStatus }
   'cloud:login': { request: { email: string; password: string }; response: CloudStatus }
   'cloud:register': {
-    request: { email: string; password: string; name?: string; locale: 'de' | 'en' }
+    /** `acceptTerms`/`termsVersion`: the user ticked the terms and privacy consent of that version. */
+    request: { email: string; password: string; name?: string; locale: 'de' | 'en'; acceptTerms?: true; termsVersion?: string }
     response: CloudStatus
   }
   'cloud:logout': { request: void; response: CloudStatus }
   'cloud:refresh': { request: void; response: CloudStatus }
   'cloud:resendVerification': { request: void; response: void }
   'cloud:forgotPassword': { request: { email: string }; response: void }
-  'cloud:checkout': { request: void; response: { url: string } }
+  /** `waiver`: the buyer ticked the waiver of the right of withdrawal (the words of cloud:waiver). */
+  'cloud:checkout': { request: { waiver?: true }; response: { url: string } }
+  /** The waiver of the right of withdrawal, word for word as the cloud stores it with a purchase. */
+  'cloud:waiver': { request: void; response: { de: string; en: string } }
   /** Settings Sync through the account (Profile): status, save to the account (force: over a newer copy), load from it. */
   /** A follower core (Remote-SSH, Dev Container) takes the desktop's entitlement over. */
   /** `revokedKids`: the signing key ids the desktop knows to be revoked (the follower never asks the cloud). */
@@ -473,6 +477,8 @@ export interface IpcChannels {
   'desktop:status': { request: void; response: DesktopStatus }
   'desktop:configure': { request: { closeBehavior: CloseBehavior }; response: DesktopStatus }
   'desktop:openLogs': { request: void; response: void }
+  /** The licenses of the open-source software Mindeck ships (THIRD_PARTY_NOTICES.txt), in the OS's text viewer. */
+  'desktop:openLicenses': { request: void; response: void }
   /** Version, OS and the latest errors as text for a bug report — no secrets or tokens. */
   'desktop:diagnostics': { request: void; response: string }
   /** The renderer reports an error it caught (an error boundary, an uncaught error) for the log. */
@@ -887,6 +893,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   // A reset mail to any address: not something every device may send.
   'cloud:forgotPassword': 'admin',
   'cloud:checkout': 'any',
+  'cloud:waiver': 'any',
   'cloud:adopt': 'admin',
   'cloud:installId': 'admin',
   'cloud:syncStatus': 'any',
@@ -901,6 +908,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'desktop:status': 'desktop',
   'desktop:configure': 'desktop',
   'desktop:openLogs': 'desktop',
+  'desktop:openLicenses': 'desktop',
   'desktop:diagnostics': 'desktop',
   'desktop:reportError': 'desktop',
   'browser:extensions': 'desktop',

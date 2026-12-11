@@ -196,10 +196,27 @@ describe('starterVault', () => {
     expect(frontmatter({})).not.toContain('type:')
   })
 
-  it('ships linked starter notes and folder types', () => {
-    const notes = starterNotes()
-    expect(notes.map((n) => n.path)).toContain('Willkommen.md')
-    expect(notes.every((n) => n.content.startsWith('---\nid: '))).toBe(true)
-    expect(FOLDER_TYPES).toMatchObject({ Ich: 'personal', Projekte: 'project' })
+  it('ships starter notes in the app’s language (English by default): a welcome, an empty “About me”, three templates', () => {
+    for (const [locale, welcome, me] of [
+      [undefined, 'Welcome.md', 'Me/About me.md'],
+      ['en', 'Welcome.md', 'Me/About me.md'],
+      ['de', 'Willkommen.md', 'Ich/Über mich.md']
+    ] as const) {
+      const notes = starterNotes(locale)
+      const paths = notes.map((n) => n.path)
+      expect(paths.slice(0, 2)).toEqual([welcome, me])
+      expect(paths.slice(2).every((p) => p.startsWith('Templates/'))).toBe(true)
+      // Notes get Mindeck's id; templates only their own fields (a note made from one gets a fresh id).
+      for (const n of notes) expect(n.content.startsWith(n.path.startsWith('Templates/') ? '---\ntype: ' : '---\nid: ')).toBe(true)
+      // Every [[link]] goes to a starter note (the one in `code` only shows the syntax).
+      const names = new Set(paths.map((p) => p.slice(p.lastIndexOf('/') + 1, -3)))
+      const targets = notes.flatMap((n) => [...n.content.replace(/`[^`]*`/g, '').matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]))
+      expect(targets.length).toBeGreaterThanOrEqual(4)
+      expect(targets.filter((x) => !names.has(x))).toEqual([])
+      // Agents read these as the user's memory: nothing in them may claim to know the user.
+      const bodies = notes.map((n) => n.content.slice(n.content.indexOf('---\n', 4) + 4)).join('\n')
+      expect(bodies).not.toMatch(/Electron|Gatekeeper|Command (Center|Deck)|Vorlieben|\d{4}-\d{2}-\d{2}/)
+    }
+    expect(FOLDER_TYPES).toMatchObject({ Ich: 'personal', Projekte: 'project', Me: 'personal', Projects: 'project', Decisions: 'decision', Knowledge: 'knowledge' })
   })
 })

@@ -581,7 +581,14 @@ describe('main process boot', () => {
 
   it('a packaged Mindeck takes its page from nothing but its own bundle: no dev server from the environment, no debugging port', async () => {
     h.packaged = true
+    Object.defineProperty(process, 'resourcesPath', { value: '/Applications/Mindeck.app/Contents/Resources', configurable: true })
+    h.core.router.register.mockClear()
     const win = await boot({ devUrl: 'http://127.0.0.1:9/evil' })
+    // The open-source licenses it ships (build/afterPack.cjs writes them into its resources).
+    const on = new Map(h.core.router.register.mock.calls.map(([channel, fn]) => [channel as string, fn as () => Promise<void>]))
+    await on.get('desktop:openLicenses')!()
+    expect(h.openPath).toHaveBeenCalledWith(join('/Applications/Mindeck.app/Contents/Resources', 'THIRD_PARTY_NOTICES.txt'))
+    delete (process as { resourcesPath?: string }).resourcesPath
     expect(win.loadURL).not.toHaveBeenCalled()
     expect(win.loadFile).toHaveBeenCalledWith(expect.stringMatching(/renderer[\\/]index\.html$/))
     expect(h.coreOpts).toMatchObject({ released: true }) // nor programs: see createCore
@@ -983,6 +990,8 @@ describe('stability', () => {
     // the logs folder goes to the system's file manager, looked up when asked (tests swap it in a running app)
     await on.get('desktop:openLogs')!()
     expect(h.openPath).toHaveBeenCalledWith(logsDir)
+    // A dev run has no notices file: it says so instead of opening nothing.
+    await expect(on.get('desktop:openLicenses')!()).rejects.toMatchObject({ code: 'not-found' })
     const text = on.get('desktop:diagnostics')!() as string
     expect(text).toContain('Mindeck 0.1.0 (dev)')
     expect(text).toContain('Locale: de-DE')

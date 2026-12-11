@@ -428,7 +428,9 @@ describe('createCore — Mindeck license', () => {
       ['cloud:register', { email: 'a@b.de', password: 'long enough!', locale: 'de' }],
       ['cloud:forgotPassword', { email: 'a@b.de' }],
       ['cloud:resendVerification', undefined],
-      ['cloud:checkout', undefined]
+      ['cloud:checkout', {}],
+      ['cloud:checkout', { waiver: true }],
+      ['cloud:waiver', undefined]
     ] as const) {
       expect((await ipcCall(channel, payload)).ok).toBe(false) // the fake cloud refuses everything — but it was asked
     }

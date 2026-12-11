@@ -47,9 +47,23 @@ describe('UpdateService', () => {
     expect(manualUpdateFile('linux', 'arm64', '/res', {}, marker('deb'))).toBe('Mindeck-arm64.deb')
     expect(manualUpdateFile('linux', 'x64', '/res', {}, marker('rpm'))).toBeUndefined()
     expect(manualUpdateFile('linux', 'x64', '/res', { APPIMAGE: '/a/Mindeck.AppImage' }, marker('deb'))).toBeUndefined()
-    expect(manualUpdateFile('darwin', 'arm64', '/res', {}, marker('deb'))).toBeUndefined()
+    expect(manualUpdateFile('darwin', 'arm64', '/res', {}, () => 'deb\n')).toBeUndefined()
     // Not packaged: no marker file.
     expect(manualUpdateFile('linux', 'x64', '/definitely/not/here')).toBeUndefined()
+  })
+
+  it('… and macOS builds signed ad hoc (marked update-mode "manual" when packed): their DMG, per architecture', () => {
+    const mode = (value: string) => (file: string) => {
+      expect(file).toBe('/res/update-mode')
+      return `${value}\n`
+    }
+    expect(manualUpdateFile('darwin', 'arm64', '/res', {}, mode('manual'))).toBe('Mindeck-mac-arm64.dmg')
+    expect(manualUpdateFile('darwin', 'x64', '/res', {}, mode('manual'))).toBe('Mindeck-mac-x64.dmg')
+    expect(manualUpdateFile('darwin', 'arm64', '/res', {}, mode('auto'))).toBeUndefined()
+    // Signed with a Developer ID: no marker, Squirrel.Mac updates it.
+    expect(manualUpdateFile('darwin', 'arm64', '/definitely/not/here')).toBeUndefined()
+    // The marker means nothing elsewhere.
+    expect(manualUpdateFile('win32', 'x64', '/res', {}, () => 'manual')).toBeUndefined()
   })
 
   it('does nothing without an updater (dev runs)', async () => {

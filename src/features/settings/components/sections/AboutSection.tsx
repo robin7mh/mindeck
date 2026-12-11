@@ -1,19 +1,41 @@
 import { useState } from 'react'
-import { Check, ClipboardCopy, FolderOpen } from 'lucide-react'
+import { Check, ClipboardCopy, FileText, FolderOpen, Mail } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
-import { useT } from '@/lib/i18n'
+import { useLocale, useT } from '@/lib/i18n'
+import { legalUrl, SUPPORT_EMAIL, type LegalPage } from '@/lib/legal'
 import { useSession } from '@/features/session/store'
+import { useCloud } from '@/features/cloud/store'
 import { Group, Row, SectionHeader, btn } from '../ui'
 
-/** Settings → About & diagnostics: the version, this core and client, the logs and diagnostics for support. */
+const link = 'font-sans text-[13px] text-cyan underline-offset-2 hover:underline'
+
+/**
+ * Settings → About & diagnostics: the version, this core and client, the logs and diagnostics for
+ * support — and who is behind Mindeck: support, the legal pages, the open-source licenses.
+ */
 export function AboutSection() {
   const t = useT()
   const s = t.settings
   const info = useSession((st) => st.info)
+  const locale = useLocale((st) => st.locale)
+  const webUrl = useCloud((st) => st.status?.webUrl)
   const desktop = isDesktop()
   const [copied, setCopied] = useState(false)
   /** No file manager took the logs folder: where it is, instead. */
   const [logsAt, setLogsAt] = useState<string>()
+  /** The notices file couldn't be opened (a dev run has none): why. */
+  const [licensesError, setLicensesError] = useState<string>()
+  const legal: { page: LegalPage; label: string }[] = [
+    { page: 'imprint', label: s.imprint },
+    { page: 'privacy', label: s.privacy },
+    { page: 'terms', label: s.terms },
+    { page: 'withdrawal', label: s.withdrawal }
+  ]
+  const openLicenses = () =>
+    void ipc('desktop:openLicenses').then(
+      () => setLicensesError(undefined),
+      (err: { code?: string; message?: string }) => setLicensesError(err.code === 'not-found' ? s.licensesInstalled : err.message)
+    )
 
   const value = (text: string) => <span className="font-mono text-[12.5px] text-text-secondary">{text}</span>
   const openLogs = () =>
@@ -68,6 +90,41 @@ export function AboutSection() {
           </Row>
         </Group>
       )}
+      <Group>
+        <Row label={s.support} hint={s.supportHint}>
+          <a href={`mailto:${SUPPORT_EMAIL}`} className={btn}>
+            <Mail size={14} /> {SUPPORT_EMAIL}
+          </a>
+        </Row>
+        <Row label={s.legal}>
+          <span className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+            {legal.map(({ page, label }) => (
+              <a key={page} href={legalUrl(page, locale, webUrl ?? undefined)} target="_blank" rel="noreferrer" className={link}>
+                {label}
+              </a>
+            ))}
+          </span>
+        </Row>
+        {desktop && (
+          <Row
+            label={s.licenses}
+            hint={
+              <>
+                {s.licensesHint}
+                {licensesError && (
+                  <span role="status" className="mt-1 block text-amber">
+                    {licensesError}
+                  </span>
+                )}
+              </>
+            }
+          >
+            <button type="button" className={btn} onClick={openLicenses}>
+              <FileText size={14} /> {s.showLicenses}
+            </button>
+          </Row>
+        )}
+      </Group>
     </>
   )
 }

@@ -28,9 +28,9 @@ files:
   # Bundled into the renderer by Vite — not needed again as node_modules.
   - "!node_modules/{monaco-editor,react,react-dom,framer-motion,lucide-react,@xterm,d3-force,marked,dompurify,zustand,qrcode,@fontsource,@fontsource-variable}/**"
   - "!node_modules/node-pty/{src,deps,scripts,typings,binding.gyp}/**"
+  # TypeScript's standard library (lib.*.d.ts), which the editor's TypeScript service needs, goes back in
+  # in build/afterPack.cjs: a later pattern here can't undo this one.
   - "!**/*.{map,md,d.ts}"
-  # The editor's TypeScript service needs its standard library declarations.
-  - node_modules/typescript/lib/*.d.ts
 
 # Electron's fuses, flipped in the binary before signing. Mindeck's main process can't be
 # started as plain Node with NODE_OPTIONS or --inspect, its code only comes from app.asar
@@ -147,7 +147,7 @@ linux:
   syncDesktopName: true
   synopsis: Command center for code, agents and projects
   description: Mindeck — editor, terminal, agents, memory and projects in one app.
-  maintainer: Robin Hinkelmann <robin.hinkelmann@webma.one>
+  maintainer: Mindeck <support@mindeck.de>
   desktop:
     entry:
       StartupWMClass: Mindeck

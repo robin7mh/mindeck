@@ -46,6 +46,7 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "cloud:resendVerification",
     "cloud:status",
     "cloud:syncStatus",
+    "cloud:waiver",
     "context:get",
     "context:reindex",
     "editor:settings",

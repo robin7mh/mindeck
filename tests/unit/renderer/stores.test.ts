@@ -499,12 +499,17 @@ describe('memory store', () => {
   }
   const m = () => useMemory.getState()
 
-  it('init loads index, opens Willkommen (falling back to the first note) and shows the graph', async () => {
+  it('init loads index, opens the welcome note (falling back to the first note) and shows the graph', async () => {
     vault(['Ich/A.md', 'Willkommen.md'])
     await m().init()
     expect(m()).toMatchObject({ loading: false, view: 'graph', folders: ['Ich'], note: { path: 'Willkommen.md' } })
     await m().init() // a note is open → stays
     expect(m().note!.path).toBe('Willkommen.md')
+
+    useMemory.setState(initial.memory, true)
+    vault(['Me/A.md', 'Welcome.md']) // the English starter
+    await m().init()
+    expect(m().note!.path).toBe('Welcome.md')
 
     useMemory.setState(initial.memory, true)
     vault(['Ich/A.md'])

@@ -220,9 +220,18 @@ export const de: Dict = {
       `Das Offline-Zertifikat läuft ${days === 0 ? 'in weniger als einem Tag' : `in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`} ab (${date}). Verbinde Mindeck einmal mit dem Internet, um es zu erneuern — sonst sperrt Mindeck, sobald es abgelaufen und die Cloud nicht erreichbar ist.`,
     offlineChip: (days) => `Offline-Lizenz endet ${days === 0 ? 'in weniger als einem Tag' : `in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`}`,
     suspendedTitle: 'Zahlung angefochten – Lizenz pausiert',
-    suspendedIntro: 'Eine Zahlung für deine Lifetime-Lizenz wurde angefochten (Rückbuchung). Bis die Anfechtung geklärt ist, ist Mindeck pausiert. Falls das ein Irrtum ist, kläre es mit deiner Bank oder wende dich an den Mindeck-Support — und prüfe hier danach erneut.',
+    suspendedIntro: 'Eine Zahlung für deine Lifetime-Lizenz wurde angefochten (Rückbuchung). Bis die Anfechtung geklärt ist, ist Mindeck pausiert. Falls das ein Irrtum ist, kläre es mit deiner Bank oder schreib an support@mindeck.de — und prüfe hier danach erneut.',
     manageDevices: 'Geräte verwalten',
     devBuild: 'Entwickler-Build — hier läuft Mindeck ohne Lizenz.',
+    consentBefore: 'Ich akzeptiere die',
+    consentTerms: 'AGB',
+    consentMiddle: 'und habe die',
+    consentPrivacy: 'Datenschutzerklärung',
+    consentAfter: 'gelesen.',
+    waiverFallback:
+      'Ich stimme ausdrücklich zu, dass mit der Ausführung des Vertrags vor Ablauf der Widerrufsfrist begonnen und meine Mindeck-Lizenz sofort freigeschaltet wird. Mir ist bekannt, dass ich durch diese Zustimmung mit Beginn der Ausführung des Vertrags mein Widerrufsrecht verliere.',
+    withdrawal: 'Widerrufsbelehrung',
+    terms: 'AGB',
     errors: {
       invalid_credentials: 'E-Mail oder Passwort ist falsch.',
       email_taken: 'Mit dieser E-Mail gibt es schon ein Konto.',
@@ -237,7 +246,9 @@ export const de: Dict = {
       invalid_input: 'Bitte prüfe deine Eingaben.',
       'bad-request': 'Bitte prüfe deine Eingaben.',
       'cloud-unreachable': 'Mindeck Cloud ist nicht erreichbar.',
-      'bad-entitlement': 'Die Lizenz konnte nicht geprüft werden.'
+      'bad-entitlement': 'Die Lizenz konnte nicht geprüft werden.',
+      email_not_accepted: 'Bitte nutze eine dauerhafte E-Mail-Adresse.',
+      terms_required: 'Bitte akzeptiere die AGB.'
     }
   },
 
@@ -564,7 +575,7 @@ agents: {
       'license-required': 'Die KI braucht eine aktive Testversion oder Lizenz.',
       'ai-unavailable': 'Die KI ist gerade nicht verfügbar — bitte versuch es gleich noch einmal.',
       'rate-limited': 'Die KI ist gerade ausgelastet — bitte versuch es gleich noch einmal.',
-      'ai-blocked': 'Die KI über Mindeck Cloud ist für dein Konto abgeschaltet. Wende dich an den Mindeck-Support — oder hinterlege in den Einstellungen einen eigenen API-Schlüssel.',
+      'ai-blocked': 'Die KI über Mindeck Cloud ist für dein Konto abgeschaltet. Schreib an support@mindeck.de — oder hinterlege in den Einstellungen einen eigenen API-Schlüssel.',
       'ai-unsupported-content': 'Diese Anfrage enthält Inhalte, die die KI über Mindeck Cloud nicht annimmt (ein Dokument per URL oder eine Datei aus der Files API). Häng stattdessen die Datei selbst an.',
       session_expired: 'Bitte melde dich erneut mit deinem Mindeck-Konto an.',
       'transcript-damaged': 'Die früheren Nachrichten dieser Sitzung konnten nicht gelesen werden – die Datei wurde im Agenten-Datenordner beiseitegelegt. Die Sitzung selbst kann weiterlaufen.'
@@ -1937,7 +1948,7 @@ agents: {
     cloudDefault: 'schnell · schont das Guthaben',
     costFactor: (n) => `etwa ${n}× so viel Guthaben`,
     ownKeyWins: 'Ein eigener API-Schlüssel ist hinterlegt: Der Assistent nutzt ihn statt dieses Guthabens.',
-    cloudBlocked: 'Die KI über Mindeck Cloud ist für dein Konto abgeschaltet — wende dich an den Mindeck-Support oder hinterlege unten einen eigenen API-Schlüssel.',
+    cloudBlocked: 'Die KI über Mindeck Cloud ist für dein Konto abgeschaltet — schreib an support@mindeck.de oder hinterlege unten einen eigenen API-Schlüssel.',
     ownKeyTitle: 'Eigener API-Schlüssel (optional)',
     ownKeyHint: 'Für Vielnutzer: Anfragen gehen direkt an Anthropic, auf deine Rechnung — ohne Guthaben, mit allen Modellen und Vorschlägen beim Tippen.',
     keyFrom: (env, hint) => `Anthropic-Key ${env ? 'aus der Umgebung' : 'gespeichert'} · …${hint}`,
@@ -2174,6 +2185,18 @@ agents: {
     logs: 'Logs',
     logsHint: 'Logs und Absturzberichte bleiben auf diesem Computer – es wird nichts verschickt.',
     diagnostics: 'Diagnose für den Support',
-    diagnosticsHint: 'Version, System und letzte Fehler – keine Schlüssel, Tokens oder Dateiinhalte.'
+    diagnosticsHint: 'Version, System und letzte Fehler – keine Schlüssel, Tokens oder Dateiinhalte.',
+    support: 'Support',
+    supportHint: 'Fragen, ein Problem, deine Lizenz: Schreib uns — mit der Diagnose, wenn etwas kaputt ist.',
+    writeEmail: 'E-Mail schreiben',
+    legal: 'Rechtliches',
+    imprint: 'Impressum',
+    privacy: 'Datenschutzerklärung',
+    terms: 'AGB',
+    withdrawal: 'Widerrufsbelehrung',
+    licenses: 'Open-Source-Lizenzen',
+    licensesHint: 'Mindeck baut auf Open-Source-Software auf: ihre Lizenzen und Urheberrechtshinweise.',
+    showLicenses: 'Lizenzen anzeigen',
+    licensesInstalled: 'Die Lizenzhinweise liegen der installierten App bei.'
   }
 }

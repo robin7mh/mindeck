@@ -227,9 +227,20 @@ export const en = {
       `The offline certificate runs out ${days === 0 ? 'within a day' : `in ${days} ${days === 1 ? 'day' : 'days'}`} (${date}). Connect Mindeck to the internet once to renew it — without it, Mindeck locks once it has run out and the cloud can't be reached.`,
     offlineChip: (days: number) => `Offline license ends ${days === 0 ? 'within a day' : `in ${days} ${days === 1 ? 'day' : 'days'}`}`,
     suspendedTitle: 'Payment disputed — license paused',
-    suspendedIntro: 'A payment for your lifetime license was disputed (a chargeback). Mindeck is paused until the dispute is closed. If this is a mistake, settle it with your bank or contact Mindeck support — then check again here.',
+    suspendedIntro: 'A payment for your lifetime license was disputed (a chargeback). Mindeck is paused until the dispute is closed. If this is a mistake, settle it with your bank or write to support@mindeck.de — then check again here.',
     manageDevices: 'Manage devices',
     devBuild: 'Developer build — Mindeck runs without a license here.',
+    // Sign-up: "I accept the terms and have read the privacy policy." — the two links in between.
+    consentBefore: 'I accept the',
+    consentTerms: 'terms',
+    consentMiddle: 'and have read the',
+    consentPrivacy: 'privacy policy',
+    consentAfter: '.',
+    /** The waiver as the cloud words it (cloud:waiver), shown until the cloud's own words are here. */
+    waiverFallback:
+      'I expressly agree that performance of the contract begins before the withdrawal period ends and that my Mindeck license is unlocked right away. I acknowledge that by agreeing, I lose my right of withdrawal once performance has begun.',
+    withdrawal: 'Right of withdrawal',
+    terms: 'Terms',
     errors: {
       invalid_credentials: 'Email or password is wrong.',
       email_taken: 'An account with this email already exists.',
@@ -244,7 +255,9 @@ export const en = {
       invalid_input: 'Please check your input.',
       'bad-request': 'Please check your input.',
       'cloud-unreachable': 'Mindeck Cloud is not reachable.',
-      'bad-entitlement': 'The license could not be verified.'
+      'bad-entitlement': 'The license could not be verified.',
+      email_not_accepted: 'Please use a permanent email address.',
+      terms_required: 'Please accept the terms.'
     }
   },
 
@@ -573,7 +586,7 @@ agents: {
       'license-required': 'The AI needs an active trial or license.',
       'ai-unavailable': 'The AI is not available right now — please try again in a moment.',
       'rate-limited': 'The AI is busy — please try again in a moment.',
-      'ai-blocked': 'The AI through Mindeck Cloud is switched off for your account. Contact Mindeck support — or add your own API key in Settings.',
+      'ai-blocked': 'The AI through Mindeck Cloud is switched off for your account. Write to support@mindeck.de — or add your own API key in Settings.',
       'ai-unsupported-content': 'This request contains content the AI through Mindeck Cloud doesn’t take (a document by URL or a file from the Files API). Attach the file itself instead.',
       session_expired: 'Please sign in to your Mindeck account again.',
       'transcript-damaged': 'The earlier messages of this session could not be read — the file was set aside in the agents data folder. The session itself can go on.'
@@ -1963,7 +1976,7 @@ agents: {
     cloudDefault: 'fast · light on credit',
     costFactor: (n: number) => `about ${n}× the credit`,
     ownKeyWins: 'Your own API key is set: the assistant uses it instead of this credit.',
-    cloudBlocked: 'The AI through Mindeck Cloud is switched off for your account — contact Mindeck support, or add your own API key below.',
+    cloudBlocked: 'The AI through Mindeck Cloud is switched off for your account — write to support@mindeck.de, or add your own API key below.',
     ownKeyTitle: 'Your own API key (optional)',
     ownKeyHint: 'For heavy use: requests go straight to Anthropic, on your bill — no credit, every model, suggestions while typing.',
     keyFrom: (env: boolean, hint?: string) => `Anthropic key ${env ? 'from the environment' : 'stored'} · …${hint}`,
@@ -2201,7 +2214,19 @@ agents: {
     logs: 'Logs',
     logsHint: 'Logs and crash reports stay on this computer — nothing is sent anywhere.',
     diagnostics: 'Diagnostics for support',
-    diagnosticsHint: 'Version, system and the latest errors — no keys, tokens or file contents.'
+    diagnosticsHint: 'Version, system and the latest errors — no keys, tokens or file contents.',
+    support: 'Support',
+    supportHint: 'Questions, a problem, your license: write to us — with the diagnostics if something broke.',
+    writeEmail: 'Write an email',
+    legal: 'Legal',
+    imprint: 'Imprint',
+    privacy: 'Privacy policy',
+    terms: 'Terms',
+    withdrawal: 'Right of withdrawal',
+    licenses: 'Open-source licenses',
+    licensesHint: 'Mindeck is built on open-source software: its licenses and copyright notices.',
+    showLicenses: 'Show licenses',
+    licensesInstalled: 'The license notices come with the installed app.'
   }
 }
 
