@@ -6,6 +6,7 @@ import { AppBoundary, installErrorReporting, ModuleBoundary, reportError } from 
 import { AboutSection } from '@/features/settings/components/sections/AboutSection'
 import { GeneralSection } from '@/features/settings/components/sections/GeneralSection'
 import { useLocale } from '@/lib/i18n'
+import { useCloud } from '@/features/cloud/store'
 import type { DesktopStatus } from '@shared/types/desktop'
 
 let healthy = false
@@ -235,6 +236,47 @@ describe('Settings → the desktop app (General, About)', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument() // opened this time: the note goes
   })
 
+  it('About: support, the legal pages (in the UI’s language, on the cloud’s website), the open-source licenses', async () => {
+    let opens = 0
+    const bridge = installBridge({
+      'desktop:openLicenses': () => {
+        opens++
+        if (opens === 1) throw Object.assign(new Error('The license notices come with the installed app'), { code: 'not-found' })
+        if (opens === 2) throw new Error('No application knows .txt')
+      }
+    })
+    const { unmount } = render(<AboutSection />)
+    expect(screen.getByRole('link', { name: /support@mindeck\.de/ })).toHaveAttribute('href', 'mailto:support@mindeck.de')
+    expect(['Imprint', 'Privacy policy', 'Terms', 'Right of withdrawal'].map((name) => screen.getByRole('link', { name }).getAttribute('href'))).toEqual([
+      'https://mindeck.de/en/imprint',
+      'https://mindeck.de/en/privacy',
+      'https://mindeck.de/en/terms',
+      'https://mindeck.de/en/withdrawal'
+    ])
+    const show = screen.getByRole('button', { name: /Show licenses/ })
+    fireEvent.click(show)
+    await settle()
+    expect(bridge.invoke).toHaveBeenCalledWith('desktop:openLicenses', undefined)
+    expect(screen.getByRole('status')).toHaveTextContent('The license notices come with the installed app.')
+    fireEvent.click(show)
+    await settle()
+    expect(screen.getByRole('status')).toHaveTextContent('No application knows .txt')
+    fireEvent.click(show)
+    await settle()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    unmount()
+
+    act(() => {
+      useLocale.setState({ locale: 'de' })
+      useCloud.setState({ status: { webUrl: 'https://staging.mindeck.test' } as never })
+    })
+    render(<AboutSection />)
+    expect(screen.getByRole('link', { name: 'Impressum' })).toHaveAttribute('href', 'https://staging.mindeck.test/imprint')
+    expect(screen.getByRole('link', { name: 'Widerrufsbelehrung' })).toHaveAttribute('href', 'https://staging.mindeck.test/withdrawal')
+    expect(screen.getByRole('button', { name: /Lizenzen anzeigen/ })).toBeInTheDocument()
+    act(() => useCloud.setState({ status: null }))
+  })
+
   it('a failing configure keeps the old choice; nothing shows outside the desktop app or without an answer', async () => {
     installBridge({ 'desktop:status': () => status(), 'desktop:configure': () => Promise.reject(new Error('no')) }, 'win32')
     const { unmount } = render(<GeneralSection />)
@@ -267,6 +309,8 @@ describe('Settings → the desktop app (General, About)', () => {
     expect(screen.queryByRole('heading', { name: 'App behaviour' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Open logs folder/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Copy diagnostics/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Show licenses/ })).not.toBeInTheDocument() // the notices come with the app
+    expect(screen.getByRole('link', { name: 'Imprint' })).toBeInTheDocument() // who is behind it: on every client
     web.unmount()
 
     installBridge({ 'desktop:status': () => Promise.reject(new Error('no')) })

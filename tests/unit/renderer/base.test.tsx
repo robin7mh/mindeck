@@ -1,10 +1,11 @@
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { installBridge, settle } from './bridge'
+import { installBridge, installRemote, settle } from './bridge'
 
 import { cn } from '@/lib/cn'
 import { clamp, formatDate, formatTime, formatUptime, pad2 } from '@/lib/format'
-import { ACCENTS, applyAppearance, DEFAULT_APPEARANCE, loadAppearance, resolveTheme, startAppearance, surfaceTokens, useAppearance } from '@/lib/theme'
+import { ACCENTS, applyAppearance, DEFAULT_APPEARANCE, loadAppearance, resolveTheme, startAppearance, surfaceTokens, syncAppearance, useAppearance } from '@/lib/theme'
+import type { SharedAppearance } from '@shared/types/appearance'
 import { useClock } from '@/hooks/useClock'
 import { useBoot } from '@/hooks/useBoot'
 import { NAV_ITEMS } from '@/data/navigation'
@@ -126,6 +127,63 @@ describe('lib', () => {
     expect(s().appearance).toEqual(DEFAULT_APPEARANCE)
     set.mockRestore()
     window.matchMedia = real
+  })
+  it('syncAppearance: takes the core\'s look over, gives a core without one its own, and shares only accent and background', async () => {
+    useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
+    const sent: SharedAppearance[] = []
+    let core: SharedAppearance | null = { accent: 'green', surface: 'black' }
+    const bridge = installBridge({
+      'appearance:get': () => core,
+      'appearance:set': (look: SharedAppearance) => {
+        sent.push(look)
+        return look
+      }
+    })
+    const s = () => useAppearance.getState()
+
+    const off = syncAppearance()
+    await vi.waitFor(() => expect(s().appearance).toEqual({ mode: 'system', accent: 'green', surface: 'black' }))
+    expect(JSON.parse(localStorage.getItem('mindeck.appearance')!)).toMatchObject({ accent: 'green', surface: 'black' })
+    // Another device's change arrives: taken over, not sent back.
+    bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
+    expect([s().appearance.accent, s().appearance.surface, document.documentElement.dataset.accent]).toEqual(['pink', 'cyber', 'pink'])
+    expect(sent).toEqual([])
+    // The same look again (its own change coming back): nothing to do.
+    const before = s().appearance
+    bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
+    expect(s().appearance).toBe(before)
+    // Light or dark stays this device's; a new accent goes to every device.
+    s().update({ mode: 'light' })
+    expect(sent).toEqual([])
+    s().update({ accent: 'amber' })
+    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'amber', surface: 'cyber' }]))
+    off()
+    expect(bridge.listenerCount('appearance:changed')).toBe(0)
+
+    // A core without a look yet gets this device's.
+    core = null
+    const again = syncAppearance()
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toEqual({ accent: 'amber', surface: 'cyber' })
+    again()
+  })
+
+  it('syncAppearance in the web UI: an older core leaves the look alone; after a reconnect the core is asked again', async () => {
+    useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
+    let older = true
+    const remote = installRemote({
+      'appearance:get': () => {
+        if (older) throw Object.assign(new Error('Unknown channel'), { code: 'unknown-channel' })
+        return { accent: 'violet', surface: 'graphite' }
+      }
+    })
+    const off = syncAppearance()
+    await settle()
+    expect(useAppearance.getState().appearance).toEqual(DEFAULT_APPEARANCE)
+    older = false
+    remote.resync()
+    await vi.waitFor(() => expect(useAppearance.getState().appearance).toEqual({ ...DEFAULT_APPEARANCE, accent: 'violet', surface: 'graphite' }))
+    off()
   })
 })
 
@@ -252,7 +310,8 @@ describe('data & shared constants', () => {
       'browser:reveal',
       'browser:bookmarks',
       'browser:import',
-      'finder:progress'
+      'finder:progress',
+      'appearance:changed'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.

@@ -208,6 +208,7 @@ export class CloudService {
   private offline: EntitlementClaims | null = null
   private offlineToken: string | null = null
   private keys: TrustedKeys | null = null
+  private waiverText?: { de: string; en: string }
   /** `revokedKids` as a set. */
   private revoked = new Set<string>()
   /** The revocation list is not asked for before this. */
@@ -337,7 +338,7 @@ export class CloudService {
     return this.signIn('/v1/auth/login', req)
   }
 
-  register(req: { email: string; password: string; name?: string; locale: 'de' | 'en' }): Promise<CloudStatus> {
+  register(req: { email: string; password: string; name?: string; locale: 'de' | 'en'; acceptTerms?: true; termsVersion?: string }): Promise<CloudStatus> {
     return this.signIn('/v1/auth/register', req)
   }
 
@@ -483,9 +484,19 @@ export class CloudService {
     return this.call<T>(method, path, body)
   }
 
-  async checkout(): Promise<{ url: string }> {
-    const res = await this.call<{ url: string }>('POST', '/v1/billing/checkout', {})
+  /** A Stripe Checkout for this account; `waiver`: the buyer ticked the waiver of the right of withdrawal. */
+  async checkout(waiver = false): Promise<{ url: string }> {
+    const res = await this.call<{ url: string }>('POST', '/v1/billing/checkout', waiver ? { waiver: true } : {})
     return { url: res.url }
+  }
+
+  /** The waiver's words as the cloud stores them with a purchase (GET /v1/billing/price), asked once. */
+  async waiver(): Promise<{ de: string; en: string }> {
+    if (this.waiverText) return this.waiverText
+    const res = await this.call<{ waiver?: { de?: unknown; en?: unknown } }>('GET', '/v1/billing/price', undefined, false)
+    const { de, en } = res.waiver ?? {}
+    if (typeof de !== 'string' || typeof en !== 'string' || !de || !en) throw coded('bad-response', 'Mindeck Cloud sent no waiver text')
+    return (this.waiverText = { de, en })
   }
 
   // ── heartbeat ──────────────────────────────────────────────────────────

@@ -26,7 +26,7 @@ import { BrowserView } from '@/features/browser/components/BrowserView'
 import { useBrowser } from '@/features/browser/store'
 import { FilesView } from '@/features/files/components/FilesView'
 import { getT, useLocale, useT } from '@/lib/i18n'
-import { useAppearance } from '@/lib/theme'
+import { syncAppearance, useAppearance } from '@/lib/theme'
 import { useSession } from '@/features/session/store'
 import { BootSequence, BOOT_TOTAL_MS } from '@/components/boot/BootSequence'
 import { ModuleBoundary } from '@/components/shell/ErrorBoundary'
@@ -84,6 +84,9 @@ export function AppShell() {
   useEffect(() => {
     if (booted) setBootedAt(Date.now())
   }, [booted])
+
+  // Accent and background, the same on every device of this core (phones, web UI).
+  useEffect(() => syncAppearance(), [])
 
   const zen = useWorkspace((s) => s.zen)
   // The module in the focused pane (the side navigation marks it), and every module on screen.
@@ -149,7 +152,7 @@ export function AppShell() {
       void useMemory.getState().open(path)
     }
     if (id === 'projects') return <ProjectsView onNavigate={show} />
-    if (id === 'memory') return <MemoryView />
+    if (id === 'memory') return <MemoryView onNavigate={show} />
     if (id === 'agents')
       return (
         <AgentsView

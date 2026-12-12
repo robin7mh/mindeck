@@ -173,6 +173,13 @@ describe('createCore', () => {
     expect(await c.router.dispatch('cloud:syncStatus', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: { signedIn: false, remote: null, local: null } })
     expect(await c.router.dispatch('cloud:syncPush', { force: true }, { transport: 'ipc' })).toMatchObject({ error: { code: 'session_expired' } })
     expect(await c.router.dispatch('cloud:syncPull', undefined, { transport: 'ipc' })).toMatchObject({ error: { code: 'session_expired' } })
+    // The shared look: none until a device brings one; a change is kept and goes out to every device.
+    expect(await c.router.dispatch('appearance:get', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: null })
+    expect(await c.router.dispatch('appearance:set', { accent: 'green', surface: 'cyber' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber' } })
+    expect(await c.router.dispatch('appearance:get', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber' } })
+    expect(c.settings.get().appearance).toEqual({ accent: 'green', surface: 'cyber' })
+    expect(pushed).toContain('appearance:changed')
+    expect(await c.router.dispatch('appearance:set', { accent: 'gold', surface: 'cyber' } as never, { transport: 'ipc' })).toMatchObject({ ok: false })
     // Remote: none yet; an unknown project has no container; the follower channel refuses a core that signs in itself.
     expect(await c.router.dispatch('remote:list', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
     // The user's ssh, nobody listening: the connection fails (and the license knows no remote window is open).
@@ -428,7 +435,9 @@ describe('createCore — Mindeck license', () => {
       ['cloud:register', { email: 'a@b.de', password: 'long enough!', locale: 'de' }],
       ['cloud:forgotPassword', { email: 'a@b.de' }],
       ['cloud:resendVerification', undefined],
-      ['cloud:checkout', undefined]
+      ['cloud:checkout', {}],
+      ['cloud:checkout', { waiver: true }],
+      ['cloud:waiver', undefined]
     ] as const) {
       expect((await ipcCall(channel, payload)).ok).toBe(false) // the fake cloud refuses everything — but it was asked
     }

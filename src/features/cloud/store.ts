@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { errorMessage, ipc, onEvent } from '@shared/ipc/client'
 import type { CloudStatus } from '@shared/types/cloud'
 import { getT, useLocale } from '@/lib/i18n'
+import { TERMS_VERSION } from '@/lib/legal'
 import { openExternal } from '@/lib/links'
 
 export interface CloudMessage {
@@ -33,16 +34,22 @@ interface CloudState {
   message: CloudMessage | null
   /** Last Stripe Checkout, in case the browser blocked the new tab. */
   checkoutUrl: string | null
+  /** The waiver of the right of withdrawal in the cloud's words (loadWaiver), null until asked. */
+  waiver: { de: string; en: string } | null
   /** Loads the status and follows the core's updates; returns the unsubscribe. */
   connect: () => () => void
   load: () => Promise<void>
   login: (email: string, password: string) => Promise<boolean>
+  /** Only after the user ticked the terms and privacy consent (the form requires it). */
   register: (email: string, password: string, name: string) => Promise<boolean>
   forgot: (email: string) => Promise<boolean>
   logout: () => Promise<boolean>
   refresh: () => Promise<boolean>
   resend: () => Promise<boolean>
-  buy: () => Promise<boolean>
+  /** `waiver`: the buyer ticked the waiver of the right of withdrawal. */
+  buy: (waiver: boolean) => Promise<boolean>
+  /** Asks the cloud for the waiver's words once (the UI shows its own copy until then). */
+  loadWaiver: () => Promise<void>
   clearMessage: () => void
 }
 
@@ -67,6 +74,7 @@ export const useCloud = create<CloudState>((set, get) => {
     busy: false,
     message: null,
     checkoutUrl: null,
+    waiver: null,
 
     connect: () => {
       void get().load()
@@ -89,7 +97,9 @@ export const useCloud = create<CloudState>((set, get) => {
           email: email.trim(),
           password,
           ...(name.trim() ? { name: name.trim() } : {}),
-          locale: useLocale.getState().locale
+          locale: useLocale.getState().locale,
+          acceptTerms: true,
+          termsVersion: TERMS_VERSION
         })
       ),
 
@@ -109,16 +119,25 @@ export const useCloud = create<CloudState>((set, get) => {
         () => getT().cloud.resent
       ),
 
-    buy: () =>
+    buy: (waiver) =>
       run(
         async () => {
-          const { url } = await ipc('cloud:checkout')
+          const { url } = await ipc('cloud:checkout', waiver ? { waiver: true } : {})
           set({ checkoutUrl: url })
           // Desktop: opens in the OS browser (the window's open handler).
           openExternal(url)
         },
         () => getT().cloud.checkoutOpened
       ),
+
+    loadWaiver: async () => {
+      if (get().waiver) return
+      try {
+        set({ waiver: await ipc('cloud:waiver') })
+      } catch {
+        /* the UI keeps its own copy of the same words */
+      }
+    },
 
     clearMessage: () => set({ message: null })
   }

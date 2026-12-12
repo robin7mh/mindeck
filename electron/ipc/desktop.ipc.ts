@@ -12,6 +12,8 @@ export interface DesktopIpcDeps {
   secretsEncrypted: boolean
   /** Opens a folder in the OS file manager; resolves to an error message, or '' (shell.openPath). */
   openPath(path: string): Promise<string>
+  /** THIRD_PARTY_NOTICES.txt in the packaged app's resources (build/afterPack.cjs); none in dev runs. */
+  licensesFile?: string
   /** The facts for "Copy diagnostics", gathered by the desktop app. */
   diagnostics(): Omit<DiagnosticsInfo, 'logsDir' | 'secretsEncrypted'>
 }
@@ -34,6 +36,11 @@ export function registerDesktopIpc(router: Router, deps: DesktopIpcDeps): void {
   router.register('desktop:openLogs', async () => {
     await mkdir(logger.dir, { recursive: true })
     const err = await deps.openPath(logger.dir)
+    if (err) throw Object.assign(new Error(err), { code: 'open-failed' })
+  })
+  router.register('desktop:openLicenses', async () => {
+    if (!deps.licensesFile) throw Object.assign(new Error('The license notices come with the installed app'), { code: 'not-found' })
+    const err = await deps.openPath(deps.licensesFile)
     if (err) throw Object.assign(new Error(err), { code: 'open-failed' })
   })
   router.register('desktop:diagnostics', () =>

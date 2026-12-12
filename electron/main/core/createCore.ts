@@ -187,7 +187,9 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     settings,
     platform,
     defaultRoot: paths.defaultVaultRoot,
-    onChange: (change) => hub.publish('memory:changed', change)
+    onChange: (change) => hub.publish('memory:changed', change),
+    // The desktop UI reports its language to the browser service at start (browser:ui).
+    locale: () => browser.hostEvents().locale()
   })
 
   // The browser (§12.9): tabs, history and sessions here; the desktop app attaches the web views.
@@ -516,7 +518,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   router.register('cloud:refresh', () => cloud.refresh())
   router.register('cloud:resendVerification', () => cloud.resendVerification())
   router.register('cloud:forgotPassword', (req) => cloud.forgotPassword(req))
-  router.register('cloud:checkout', () => cloud.checkout())
+  router.register('cloud:checkout', ({ waiver }) => cloud.checkout(waiver === true))
+  router.register('cloud:waiver', () => cloud.waiver())
   router.register('cloud:adopt', ({ token, account, revokedKids }) => cloud.adopt(token, account, revokedKids))
   router.register('cloud:installId', () => ({ installId: cloud.installId() }))
   // Settings Sync: the account keeps one copy of the editor settings, snippets, look and language.
@@ -524,6 +527,14 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   router.register('cloud:syncStatus', () => sync.status())
   router.register('cloud:syncPush', ({ force, ...ui }) => sync.push(ui, force))
   router.register('cloud:syncPull', () => sync.pull())
+  // The look the desktop, its web UI and the paired phones share: who changes it, changes it everywhere.
+  router.register('appearance:get', () => settings.get().appearance ?? null)
+  router.register('appearance:set', async ({ accent, surface }) => {
+    const appearance = { accent, surface }
+    await settings.update({ appearance })
+    hub.publish('appearance:changed', appearance)
+    return appearance
+  })
   // Remote-SSH and Dev Containers: this core starts Mindeck elsewhere and opens a window on it.
   const remote = new RemoteService({
     version: opts.version,

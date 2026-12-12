@@ -259,20 +259,30 @@ describe('Dashboard', () => {
 })
 
 describe('ProjectsView', () => {
-  it('loading, empty, error and the selected detail', async () => {
+  it('loading, empty (with its own add button), error and nothing selected', async () => {
     let resolve: (v: Project[]) => void = () => {}
-    installBridge({ 'projects:list': () => new Promise((r) => (resolve = r)) })
+    const bridge = installBridge({ 'projects:list': () => new Promise((r) => (resolve = r)), 'projects:pickFolder': () => null })
     render(<ProjectsView onNavigate={vi.fn()} />)
     expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Add project' })).toHaveLength(1) // the header's, while loading
     await act(async () => resolve([]))
     expect(screen.getByText('No projects yet')).toBeInTheDocument()
-    expect(screen.getByText('Select a project')).toBeInTheDocument()
+    expect(screen.getByText('Add a folder to get started')).toBeInTheDocument()
+    // Only the empty page's button: the header's would be a second one.
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await act(settle)
+    expect(bridge.invoke).toHaveBeenCalledWith('projects:pickFolder', undefined)
 
     act(() => useProjects.setState({ error: 'boom' }))
-    expect(screen.getByText('boom')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
+
+    // Projects, none of them chosen.
+    act(() => useProjects.setState({ projects: [proj('a')], selectedId: 'gone', error: undefined }))
+    expect(screen.getByText('Select a project')).toBeInTheDocument()
+    expect(screen.getByText('1 registered')).toBeInTheDocument()
   })
 
-  it('lists projects (repo / no repo / frameworks), selects, adds', async () => {
+  it('lists projects (branch, changes, no repo), selects, adds', async () => {
     const list = [
       proj('a', { git: { isRepo: true, branch: 'dev', dirty: true }, stack: { languages: [], frameworks: ['React', 'Vite', 'X'], hasReadme: false } }),
       proj('b', { git: { isRepo: true } }),
@@ -282,19 +292,94 @@ describe('ProjectsView', () => {
     render(<ProjectsView onNavigate={vi.fn()} />)
     await act(settle)
     expect(screen.getByText('3 registered')).toBeInTheDocument()
-    expect(screen.getByText('•dirty')).toBeInTheDocument()
-    expect(screen.getByText('detached')).toBeInTheDocument()
-    expect(screen.getByText('no repo')).toBeInTheDocument()
-    expect(screen.getAllByText('Vite')).toHaveLength(2) // list item + detail
-    expect(screen.getAllByText('X')).toHaveLength(1) // list shows two frameworks, detail all
+    // A row: the name, the branch and whether there are changes; the path is in its tooltip.
+    const row = (id: string) => document.querySelector<HTMLButtonElement>(`button[title="/p/${id}"]`)!
+    expect(row('a')).toHaveTextContent('Project a')
+    expect(row('a')).toHaveAttribute('aria-current', 'true')
+    expect(row('b')).not.toHaveAttribute('aria-current')
+    expect(row('a')).toHaveTextContent('dev')
+    expect(row('a')).toHaveTextContent('dirty')
+    expect(row('b')).toHaveTextContent('detached')
+    expect(row('b')).toHaveTextContent('clean')
+    expect(row('c')).toHaveTextContent('no repo')
+    expect(row('c')).not.toHaveTextContent('clean')
+    expect(screen.getAllByText('Vite')).toHaveLength(1) // frameworks: on the page, not in the list
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Project a')
+    expect(screen.queryByLabelText('Filter projects')).toBeNull() // a short list needs no filter
 
-    fireEvent.click(screen.getByText('Project c'))
+    fireEvent.click(row('c'))
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Project c')
 
     fireEvent.click(screen.getByText('Add project'))
     await act(settle)
     expect(bridge.invoke).toHaveBeenCalledWith('projects:pickFolder', undefined)
+  })
+
+  it('filters a long list by name, path or branch', async () => {
+    const list = [
+      proj('a', { name: 'alpha', git: { isRepo: true, branch: 'feature/login' } }),
+      proj('b', { name: 'beta', path: '/work/client/beta' }),
+      ...['c', 'd', 'e', 'f'].map((id) => proj(id))
+    ]
+    installBridge({ 'projects:list': () => list, 'projects:refresh': () => new Promise(() => {}) })
+    render(<ProjectsView onNavigate={vi.fn()} />)
+    await act(settle)
+    const filter = screen.getByLabelText('Filter projects')
+    const names = () => [...document.querySelectorAll('button[title^="/"]')].map((b) => b.querySelector('.truncate')?.textContent)
+
+    fireEvent.change(filter, { target: { value: 'LOGIN' } })
+    expect(names()).toEqual(['alpha'])
+    fireEvent.change(filter, { target: { value: 'client' } })
+    expect(names()).toEqual(['beta'])
+    fireEvent.change(filter, { target: { value: 'nothing like it' } })
+    expect(names()).toEqual([])
+    expect(screen.getByText('No project matches')).toBeInTheDocument()
+
+    fireEvent.keyDown(filter, { key: 'a' })
+    expect(filter).toHaveValue('nothing like it')
+    fireEvent.keyDown(filter, { key: 'Escape' })
+    expect(filter).toHaveValue('')
+    expect(names()).toHaveLength(6)
+
+    fireEvent.change(filter, { target: { value: 'beta' } })
+    fireEvent.click(screen.getByLabelText('Close'))
+    expect(filter).toHaveValue('')
+    expect(screen.queryByLabelText('Close')).toBeNull()
+  })
+
+  it('in a narrow pane: the list, then the chosen project, then back to the list', async () => {
+    let picked: { path: string } | null = null
+    installBridge({
+      'projects:list': () => [proj('a'), proj('b')],
+      'projects:refresh': () => new Promise(() => {}),
+      'projects:pickFolder': () => picked,
+      'projects:add': () => proj('z')
+    })
+    render(<ProjectsView onNavigate={vi.fn()} />)
+    await act(settle)
+    const rowB = () => document.querySelector<HTMLButtonElement>('button[title="/p/b"]')!
+    const list = () => rowB().parentElement!.parentElement!
+    const detail = () => screen.getByRole('heading', { level: 2 }).closest('.bg-surface')!
+    expect(list()).not.toHaveClass('hidden')
+    expect(detail()).toHaveClass('hidden')
+
+    fireEvent.click(rowB())
+    expect(list()).toHaveClass('hidden')
+    expect(detail()).not.toHaveClass('hidden')
+
+    fireEvent.click(screen.getByText('All projects'))
+    expect(list()).not.toHaveClass('hidden')
+    expect(detail()).toHaveClass('hidden')
+
+    // A cancelled pick stays on the list; a project just added opens.
+    fireEvent.click(screen.getByText('Add project'))
+    await act(settle)
+    expect(detail()).toHaveClass('hidden')
+    picked = { path: '/p/z' }
+    fireEvent.click(screen.getByText('Add project'))
+    await act(settle)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Project z')
+    expect(detail()).not.toHaveClass('hidden')
   })
 })
 
@@ -324,14 +409,21 @@ describe('ProjectDetailPanel', () => {
     render(<ProjectDetailPanel project={p} onNavigate={onNavigate} />)
     expect(bridge.invoke).toHaveBeenCalledWith('projects:refresh', { id: 'a' }) // re-detected when shown
     expect(screen.getByText('clean')).toBeInTheDocument()
+    expect(screen.getByTitle('Branch')).toHaveTextContent('main')
     expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByTitle('2 to push')).toBeInTheDocument()
     expect(screen.getByText('0')).toBeInTheDocument() // behind ?? 0
+    expect(screen.getByTitle('0 to pull')).toBeInTheDocument()
+    expect(screen.queryByText('up to date')).toBeNull() // 2 to push
     expect(screen.getByText('abcdef1 · Ro')).toBeInTheDocument()
+    expect(screen.queryByText(/^· /)).toBeNull() // no date
     expect(screen.getByText('TypeScript, CSS')).toBeInTheDocument()
     expect(screen.getByText('npm')).toBeInTheDocument()
     expect(screen.getByText('present')).toBeInTheDocument()
     expect(screen.getByText('f')).toBeInTheDocument()
-    expect(screen.queryByText('g')).toBeNull() // max 8 scripts
+    expect(screen.queryByText('g')).toBeNull() // max 8 scripts…
+    expect(screen.getByText('+1')).toHaveAttribute('title', 'g') // …the rest in the tooltip
+    expect(screen.queryByText('All projects')).toBeNull() // no way back without a list to go back to
 
     expect(screen.queryByText('VS Code')).toBeNull() // the project stays in Mindeck
 
@@ -347,9 +439,64 @@ describe('ProjectDetailPanel', () => {
     fireEvent.click(screen.getByText('GitHub Desktop'))
     expect(bridge.invoke).toHaveBeenCalledWith('projects:openInGitHubDesktop', { id: 'a' })
 
-    expect(screen.getByText('Refreshing…').closest('button')).toBeDisabled()
+    const refreshing = screen.getByRole('button', { name: 'Refreshing…' })
+    expect(refreshing).toBeDisabled()
+    expect(refreshing.querySelector('svg')).toHaveClass('animate-spin')
     expect(screen.queryByText('Pull')).toBeNull() // no git pull here, upstream or not
-    expect(screen.getByText('Remove').closest('button')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled()
+  })
+
+  it('the path: copied (when there is a clipboard) and shown in the file manager', async () => {
+    const bridge = installBridge({ 'projects:refresh': () => new Promise(() => {}), 'finder:reveal': () => undefined })
+    const P = proj('a', { path: '/work/a', git: { isRepo: true, branch: 'main', ahead: 0, behind: 0, lastCommit: { hash: '1234567', subject: 's', author: 'Ro', date: new Date().toISOString() } } })
+    render(<ProjectDetailPanel project={P} onNavigate={vi.fn()} />)
+    expect(screen.getByText('up to date')).toBeInTheDocument()
+    expect(screen.getByText('· just now')).toBeInTheDocument()
+
+    // No clipboard (an insecure page): nothing happens.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy path' }))
+    await act(settle)
+    expect(screen.queryByRole('button', { name: 'Path copied' })).toBeNull()
+
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    try {
+      writeText.mockRejectedValueOnce(new Error('denied'))
+      fireEvent.click(screen.getByRole('button', { name: 'Copy path' }))
+      await act(settle)
+      expect(screen.queryByRole('button', { name: 'Path copied' })).toBeNull()
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      fireEvent.click(screen.getByRole('button', { name: 'Copy path' }))
+      await act(async () => {})
+      expect(writeText).toHaveBeenLastCalledWith('/work/a')
+      expect(screen.getByRole('button', { name: 'Path copied' })).toBeInTheDocument()
+      act(() => vi.advanceTimersByTime(1500))
+      expect(screen.getByRole('button', { name: 'Copy path' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+
+    const reveal = screen.getByRole('button', { name: /^Show in (Finder|folder)$/ })
+    fireEvent.click(reveal)
+    expect(bridge.invoke).toHaveBeenCalledWith('finder:reveal', { path: '/work/a' })
+    bridge.invoke.mockRejectedValueOnce(new Error('gone'))
+    fireEvent.click(reveal)
+    await act(settle)
+  })
+
+  it('a repo without commits or upstream has no git card; a commit date that does not parse is left out', async () => {
+    installBridge({ 'projects:refresh': () => new Promise(() => {}) })
+    const { rerender } = render(<ProjectDetailPanel project={proj('a', { git: { isRepo: true, branch: 'main' } })} onNavigate={vi.fn()} />)
+    expect(screen.queryByText('Git')).toBeNull()
+    expect(screen.getByText('Stack').closest('section')).toHaveClass('@3xl:col-span-2')
+    rerender(<ProjectDetailPanel project={proj('a', { git: { isRepo: true, lastCommit: { hash: 'abcdef1', subject: 's', author: 'Ro', date: 'yesterday-ish' } } })} onNavigate={vi.fn()} />)
+    expect(screen.getByText('Git')).toBeInTheDocument()
+    expect(screen.getByText('abcdef1 · Ro').parentElement).toHaveTextContent(/^abcdef1 · Ro$/)
+    expect(screen.queryByText('Upstream')).toBeNull()
+    expect(screen.getByText('Stack').closest('section')).not.toHaveClass('@3xl:col-span-2')
+    await act(settle)
   })
 
   it("the terminal menu lists this project's shells — free or busy — and opens a new one on request", async () => {
@@ -454,6 +601,7 @@ describe('ProjectDetailPanel', () => {
     expect(screen.getByText('dirty')).toBeInTheDocument()
     expect(screen.getByText('detached')).toBeInTheDocument()
     expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.queryByText('up to date')).toBeNull() // 1 to pull
     await act(settle)
 
     expect(screen.queryByText('GitHub')).toBeNull() // no origin → no repo link
@@ -470,10 +618,10 @@ describe('ProjectDetailPanel', () => {
     expect(screen.getByText('none')).toBeInTheDocument()
     await act(settle)
     bridge.invoke.mockClear()
-    fireEvent.click(screen.getByText('Refresh'))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(bridge.invoke).toHaveBeenCalledWith('projects:refresh', { id: 'm' })
     await act(settle)
-    fireEvent.click(screen.getByText('Remove'))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     await act(settle)
     expect(bridge.invoke).toHaveBeenCalledWith('projects:remove', { id: 'm' })
   })

@@ -14,6 +14,7 @@ import { CLOSE_BEHAVIORS } from '@shared/types/desktop'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_REFS } from '@shared/types/composer'
 import { TERMINAL_CURSORS, TERMINAL_LIMITS } from '@shared/types/terminal'
 import { EXTENSION_SOURCES } from '@shared/types/browserExtensions'
+import { SHARED_ACCENTS, SHARED_SURFACES } from '@shared/types/appearance'
 import type { IpcChannel, IpcChannels } from './contract'
 
 const id = z.string().min(1).max(200)
@@ -460,13 +461,16 @@ export const REQUEST_SCHEMAS: Schemas = {
     email,
     password: z.string().min(10).max(200),
     name: z.string().trim().min(1).max(100).optional(),
-    locale: z.enum(['de', 'en'])
+    locale: z.enum(['de', 'en']),
+    acceptTerms: z.literal(true).optional(),
+    termsVersion: z.string().trim().min(1).max(40).optional()
   }),
   'cloud:logout': none,
   'cloud:refresh': none,
   'cloud:resendVerification': none,
   'cloud:forgotPassword': z.object({ email }),
-  'cloud:checkout': none,
+  'cloud:checkout': z.object({ waiver: z.literal(true).optional() }),
+  'cloud:waiver': none,
   'cloud:installId': none,
   'cloud:adopt': z.object({
     token: z.string().min(10).max(10_000),
@@ -476,6 +480,8 @@ export const REQUEST_SCHEMAS: Schemas = {
   'cloud:syncStatus': none,
   'cloud:syncPush': z.object({ appearance: z.unknown().optional(), locale: z.enum(['de', 'en']).optional(), force: z.boolean().optional() }),
   'cloud:syncPull': none,
+  'appearance:get': none,
+  'appearance:set': z.object({ accent: z.enum(SHARED_ACCENTS), surface: z.enum(SHARED_SURFACES) }),
 
   'update:status': none,
   'update:check': none,
@@ -484,6 +490,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'desktop:status': none,
   'desktop:configure': z.object({ closeBehavior: z.enum(CLOSE_BEHAVIORS) }),
   'desktop:openLogs': none,
+  'desktop:openLicenses': none,
   'desktop:diagnostics': none,
   'desktop:reportError': z.object({
     kind: z.enum(['module', 'app', 'error', 'rejection']),

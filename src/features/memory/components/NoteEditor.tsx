@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDownLeft, ArrowUpRight, BookOpen, Check, Code2, FileStack, Link2, Loader2, PencilLine, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, BookOpen, Check, ChevronDown, Code2, FileStack, Loader2, PencilLine, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
 import type { Note, NoteMeta } from '@shared/types/memory'
-import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { intlLocale, useT } from '@/lib/i18n'
 import { openExternal } from '@/lib/links'
 import { renderMarkdown } from '../markdown'
 import { usePaneFocused } from '@/features/workspace/pane'
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor'
+import { Segmented, menuItem, popover, primaryButton, quietButton, squareButton } from './parts'
 
 interface Props {
   note: Note
@@ -39,6 +39,8 @@ interface Props {
   onLink: (to: string) => void
   onUnlink: (from: string, to: string) => void
   onTrash: () => void
+  /** Hand the note to an agent (the agent dialog, prompt filled in). */
+  onAskAgent?: () => void
 }
 
 function safeDecode(s: string): string {
@@ -52,11 +54,16 @@ function safeDecode(s: string): string {
 /** Shown elsewhere in the header (type badge, tag chips) or internal (id). */
 const HIDDEN_PROPS = new Set(['id', 'type', 'tags', 'tag'])
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
+const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 function formatValue(v: unknown): string {
   if (v instanceof Date) return v.toLocaleString(intlLocale())
   if (typeof v === 'string' && ISO_DATE.test(v) && !Number.isNaN(Date.parse(v))) {
     return new Date(v).toLocaleString(intlLocale())
+  }
+  // A day ("start: 2026-09-01") reads like one, in the user's own format.
+  if (typeof v === 'string' && DAY.test(v) && !Number.isNaN(Date.parse(v))) {
+    return new Date(`${v}T00:00:00`).toLocaleDateString(intlLocale(), { dateStyle: 'medium' })
   }
   if (Array.isArray(v)) return v.join(', ')
   if (v && typeof v === 'object') return JSON.stringify(v)
@@ -73,6 +80,7 @@ export function NoteEditor(p: Props) {
   const t = useT()
   const { note } = p
   const [confirmTrash, setConfirmTrash] = useState(false)
+  const [showLinks, setShowLinks] = useState(true)
   const editor = useRef<MarkdownEditorHandle>(null)
   const preview = useRef<HTMLDivElement>(null)
   const { mode, onMode, onSave } = p
@@ -89,6 +97,10 @@ export function NoteEditor(p: Props) {
         .sort((a, b) => a.title.localeCompare(b.title)),
     [note.links, note.path, byPath]
   )
+
+  // Backlinks the note links back to already show once, as outgoing.
+  const incoming = useMemo(() => note.backlinks.filter((b) => !outgoing.some((o) => o.path === b.path)), [note.backlinks, outgoing])
+  const linkCount = outgoing.length + incoming.length
 
   // Not on every keystroke: a big vault is a lot of notes.
   const connectable = useMemo(() => {
@@ -158,29 +170,26 @@ export function NoteEditor(p: Props) {
     followHref(a.getAttribute('href') ?? '')
   }
 
-  const seg = 'flex items-center gap-1.5 rounded-sm px-2 py-1 font-sans text-[11px] font-medium transition-colors'
-  const quietButton = 'rounded-md border border-hud/60 px-2.5 py-1 text-[12px] font-medium text-text-secondary transition-colors hover:border-hud-strong hover:text-text-primary'
+  const view = mode === 'preview' ? 'read' : p.source ? 'source' : 'live'
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* note header */}
-      <div className="flex items-start gap-3 border-b border-hud/50 px-5 py-3">
-        <div className="min-w-0 flex-1">
+    <div className="@container flex h-full min-h-0 flex-col">
+      {/* note header: the title keeps its room — the tools wrap below it in a narrow pane */}
+      <div className="flex shrink-0 flex-wrap items-start gap-x-4 gap-y-2 border-b border-hud/45 px-5 py-3">
+        <div className="min-w-[12rem] flex-1">
           {note.folder && (
-            <TechLabel className="mb-1 block truncate text-text-muted">
+            <p className="mb-0.5 truncate font-sans text-[12px] text-text-muted">
               {note.path.slice(0, note.path.lastIndexOf('/')).replace(/\//g, ' / ')}
-            </TechLabel>
+            </p>
           )}
           <TitleInput key={note.path} title={note.title} onRename={p.onRename} />
           {(note.type || note.tags.length > 0) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {note.type && (
-                <span className="rounded-sm border border-cyan/30 bg-cyan/6 px-1.5 py-px font-mono text-[11px] text-cyan">
-                  {note.type}
-                </span>
+                <span className="rounded-full bg-cyan/12 px-2 py-0.5 font-sans text-[11.5px] font-medium text-cyan">{note.type}</span>
               )}
               {note.tags.map((tag) => (
-                <span key={tag} className="rounded-sm border border-hud/60 bg-elevated/50 px-1.5 py-px font-mono text-[11px] text-purple">
+                <span key={tag} className="rounded-full bg-purple/12 px-2 py-0.5 font-sans text-[11.5px] text-purple">
                   #{tag}
                 </span>
               ))}
@@ -188,59 +197,47 @@ export function NoteEditor(p: Props) {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="flex items-center gap-1 font-mono text-[11px] text-text-muted">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <span className="mr-1 flex items-center gap-1 font-sans text-[12px] text-text-muted">
             {p.saving ? (
               <>
-                <Loader2 size={11} className="animate-spin" /> {t.memory.saving}
+                <Loader2 size={12} className="animate-spin" /> {t.memory.saving}
               </>
             ) : dirty ? (
               t.memory.unsaved
             ) : (
               <>
-                <Check size={11} /> {t.memory.saved}
+                <Check size={12} /> {t.memory.saved}
               </>
             )}
           </span>
+          {p.onAskAgent && (
+            <button type="button" onClick={p.onAskAgent} title={t.memory.askAgentTitle} aria-label={t.memory.askAgent} className={quietButton}>
+              <Sparkles size={14} strokeWidth={1.8} className="text-cyan" />
+              <span className="hidden @4xl:inline">{t.memory.askAgent}</span>
+            </button>
+          )}
           {mode === 'edit' && p.templates.length > 0 && (
             <TemplatePicker templates={p.templates} onPick={(path) => void p.onInsertTemplate(path).then((text) => text && editor.current?.insert(text))} />
           )}
-          <div className="flex rounded-md border border-hud/60 bg-surface/50 p-0.5">
-            <button
-              type="button"
-              title={t.memory.liveTitle}
-              aria-pressed={mode === 'edit' && !p.source}
-              onClick={() => p.onSource(false)}
-              className={cn(seg, mode === 'edit' && !p.source ? 'bg-cyan/10 text-cyan' : 'text-text-muted hover:text-text-secondary')}
-            >
-              <PencilLine size={12} /> {t.memory.live}
-            </button>
-            <button
-              type="button"
-              title={t.memory.sourceTitle}
-              aria-pressed={mode === 'edit' && p.source}
-              onClick={() => p.onSource(true)}
-              className={cn(seg, mode === 'edit' && p.source ? 'bg-cyan/10 text-cyan' : 'text-text-muted hover:text-text-secondary')}
-            >
-              <Code2 size={12} /> {t.memory.source}
-            </button>
-            <button
-              type="button"
-              title={t.memory.readTitle}
-              aria-pressed={mode === 'preview'}
-              onClick={() => onMode('preview')}
-              className={cn(seg, mode === 'preview' ? 'bg-cyan/10 text-cyan' : 'text-text-muted hover:text-text-secondary')}
-            >
-              <BookOpen size={12} /> {t.memory.read}
-            </button>
-          </div>
+          <Segmented
+            label={t.memory.noteMode}
+            value={view}
+            labelClassName="hidden @2xl:inline"
+            options={[
+              { id: 'live', label: t.memory.live, title: t.memory.liveTitle, icon: PencilLine },
+              { id: 'source', label: t.memory.source, title: t.memory.sourceTitle, icon: Code2 },
+              { id: 'read', label: t.memory.read, title: t.memory.readTitle, icon: BookOpen }
+            ]}
+            onChange={(v) => (v === 'read' ? onMode('preview') : p.onSource(v === 'source'))}
+          />
           {confirmTrash ? (
             <button
               type="button"
               onClick={p.onTrash}
               onBlur={() => setConfirmTrash(false)}
               autoFocus
-              className="rounded-md border border-danger/50 bg-danger/10 px-2 py-1 font-sans text-[11px] font-medium text-danger"
+              className="inline-flex h-8 items-center rounded-md border border-danger/50 bg-danger/10 px-2.5 font-sans text-[12px] font-medium text-danger"
             >
               {t.memory.trashConfirm}
             </button>
@@ -248,24 +245,25 @@ export function NoteEditor(p: Props) {
             <button
               type="button"
               title={t.memory.trash}
+              aria-label={t.memory.trash}
               onClick={() => setConfirmTrash(true)}
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-hud/60 text-text-muted transition-colors hover:border-danger/50 hover:text-danger"
+              className={cn(squareButton, 'hover:border-danger/50 hover:bg-danger/6 hover:text-danger')}
             >
-              <Trash2 size={13} />
+              <Trash2 size={14} strokeWidth={1.8} />
             </button>
           )}
         </div>
       </div>
 
       {dirty && (p.conflict || p.saveFailed) && (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-amber/30 bg-amber/[0.07] px-5 py-1.5 font-sans text-[12.5px] text-text-primary">
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-amber/30 bg-amber/[0.07] px-5 py-2 font-sans text-[12.5px] text-text-primary">
           <span className="mr-auto">{p.conflict ? t.editor.changedOnDisk(note.title) : t.memory.notSaved(note.title)}</span>
           {p.conflict ? (
             <>
               <button type="button" onClick={p.onLoadDisk} className={quietButton}>
                 {t.editor.loadDisk}
               </button>
-              <button type="button" onClick={p.onKeepMine} className="rounded-md border border-cyan bg-cyan px-2.5 py-1 text-[12px] font-semibold text-void transition-colors hover:opacity-90">
+              <button type="button" onClick={p.onKeepMine} className={cn(primaryButton, 'rounded-md')}>
                 {t.editor.keepMine}
               </button>
             </>
@@ -294,13 +292,13 @@ export function NoteEditor(p: Props) {
             loadImage={p.loadImage}
           />
         ) : (
-          <div className="mx-auto max-w-3xl px-5 py-4">
+          <div className="mx-auto max-w-3xl px-6 py-5">
             {props.length > 0 && (
-              <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md border border-hud/50 bg-surface/40 px-3 py-2">
+              <dl className="mb-5 divide-y divide-hud/35 rounded-lg border border-hud/45 bg-panel/60">
                 {props.map(([k, v]) => (
-                  <div key={k} className="contents">
-                    <dt className="font-mono text-[11px] text-text-muted">{k}</dt>
-                    <dd className="truncate font-mono text-[11px] text-text-secondary">{formatValue(v)}</dd>
+                  <div key={k} className="flex gap-4 px-3.5 py-2">
+                    <dt className="w-28 shrink-0 truncate font-sans text-[12px] text-text-muted">{k}</dt>
+                    <dd className="min-w-0 flex-1 break-words font-sans text-[13px] text-text-secondary">{formatValue(v)}</dd>
                   </div>
                 ))}
               </dl>
@@ -318,32 +316,35 @@ export function NoteEditor(p: Props) {
 
       {/* connections, both directions — only the chips scroll, so the
           "Connect" menu (opening upward) is never clipped */}
-      <div className="shrink-0 border-t border-hud/50 px-5 py-2.5">
-        <div className="mb-1.5 flex items-center gap-1.5">
-          <Link2 size={12} className="text-text-muted" />
-          <TechLabel className="text-text-secondary">{t.memory.connections}</TechLabel>
-          <span className="font-mono text-[11px] text-text-muted">{outgoing.length + note.backlinks.length}</span>
-          <ConnectPicker
-            notes={connectable}
-            onPick={p.onLink}
-          />
+      <div className="shrink-0 border-t border-hud/45 px-5 py-1.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={showLinks}
+            onClick={() => setShowLinks((o) => !o)}
+            className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 font-sans text-[12.5px] font-medium text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary"
+          >
+            <ChevronDown size={13} className={cn('text-text-muted transition-transform', !showLinks && '-rotate-90')} />
+            {t.memory.connections}
+            <span className="font-normal tabular-nums text-text-muted">{linkCount}</span>
+          </button>
+          <ConnectPicker notes={connectable} onPick={p.onLink} />
         </div>
-        {outgoing.length === 0 && note.backlinks.length === 0 ? (
-          <p className="font-sans text-[12px] text-text-muted">{t.memory.notConnected}</p>
-        ) : (
-          <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
-            {outgoing.map((n) => (
-              <ConnectionChip
-                key={`out-${n.path}`}
-                title={n.title}
-                direction="out"
-                onOpen={() => p.onOpen(n.path)}
-                onRemove={() => p.onUnlink(note.path, n.path)}
-              />
-            ))}
-            {note.backlinks
-              .filter((b) => !outgoing.some((o) => o.path === b.path))
-              .map((b) => (
+        {showLinks &&
+          (linkCount === 0 ? (
+            <p className="pb-1.5 font-sans text-[12px] text-text-muted">{t.memory.notConnected}</p>
+          ) : (
+            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pb-1.5 pt-0.5">
+              {outgoing.map((n) => (
+                <ConnectionChip
+                  key={`out-${n.path}`}
+                  title={n.title}
+                  direction="out"
+                  onOpen={() => p.onOpen(n.path)}
+                  onRemove={() => p.onUnlink(note.path, n.path)}
+                />
+              ))}
+              {incoming.map((b) => (
                 <ConnectionChip
                   key={`in-${b.path}`}
                   title={b.title}
@@ -352,8 +353,8 @@ export function NoteEditor(p: Props) {
                   onRemove={() => p.onUnlink(b.path, note.path)}
                 />
               ))}
-          </div>
-        )}
+            </div>
+          ))}
       </div>
     </div>
   )
@@ -378,7 +379,7 @@ function TitleInput({ title, onRename }: { title: string; onRename: (title: stri
       }}
       title={t.memory.renameHint}
       spellCheck={false}
-      className="-mx-1 w-full truncate rounded-sm bg-transparent px-1 font-sans text-[18px] font-semibold text-text-primary outline-hidden transition-colors hover:bg-elevated/40 focus:bg-elevated/60 focus:ring-1 focus:ring-cyan/40"
+      className="-mx-1 w-full truncate rounded-md bg-transparent px-1 font-sans text-[19px] font-semibold tracking-[-0.01em] text-text-primary outline-hidden transition-colors hover:bg-elevated/40 focus:bg-elevated/60 focus:ring-1 focus:ring-cyan/40"
     />
   )
 }
@@ -397,14 +398,14 @@ function ConnectionChip({
   const t = useT()
   const Icon = direction === 'out' ? ArrowUpRight : ArrowDownLeft
   return (
-    <span className="group flex items-center rounded-md border border-hud/60 bg-surface/50 text-text-secondary transition-colors hover:border-cyan/40">
+    <span className="group inline-flex h-7 items-center rounded-full border border-hud/50 bg-surface text-text-secondary transition-colors hover:border-hud-strong/70">
       <button
         type="button"
         onClick={onOpen}
         title={direction === 'out' ? t.memory.linksTo : t.memory.linkedFrom}
-        className="flex items-center gap-1 py-1 pl-2 pr-1 font-sans text-[12px] hover:text-text-primary"
+        className="flex items-center gap-1 pl-2.5 pr-1 font-sans text-[12px] hover:text-text-primary"
       >
-        <Icon size={11} className="text-text-muted" />
+        <Icon size={12} className="text-text-muted" />
         {title}
       </button>
       <button
@@ -412,7 +413,7 @@ function ConnectionChip({
         onClick={onRemove}
         title={t.memory.disconnectHint}
         aria-label={t.memory.disconnect(title)}
-        className="mr-1 rounded-sm p-0.5 text-text-muted opacity-0 transition-opacity hover:bg-elevated hover:text-danger group-hover:opacity-100"
+        className="mr-1 rounded-full p-0.5 text-text-muted opacity-0 transition-opacity hover:bg-elevated hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
       >
         <X size={11} />
       </button>
@@ -456,13 +457,14 @@ function ConnectPicker({ notes, onPick }: { notes: NoteMeta[]; onPick: (path: st
           setOpen((o) => !o)
           setQ('')
         }}
-        className="flex items-center gap-1 rounded-md border border-cyan bg-cyan px-2 py-0.5 font-sans text-[11px] font-semibold text-void transition-colors hover:opacity-90"
+        aria-expanded={open}
+        className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-[12px] font-medium text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary"
       >
-        <Plus size={12} /> {t.memory.connect}
+        <Plus size={13} className="text-cyan" /> {t.memory.connect}
       </button>
       {open && (
-        <div className="absolute bottom-full right-0 z-30 mb-1 w-72 rounded-md border border-hud/60 bg-panel shadow-lg">
-          <label className="flex items-center gap-2 border-b border-hud/50 px-2.5 py-2">
+        <div className={cn(popover, 'absolute bottom-full right-0 mb-1.5 w-72 overflow-hidden')}>
+          <label className="flex items-center gap-2 border-b border-hud/50 px-3 py-2">
             <Search size={12} className="text-text-muted" />
             <input
               autoFocus
@@ -490,10 +492,10 @@ function ConnectPicker({ notes, onPick }: { notes: NoteMeta[]; onPick: (path: st
                   onPick(n.path)
                   setOpen(false)
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-elevated/60"
+                className={menuItem}
               >
-                <span className="min-w-0 flex-1 truncate font-sans text-[12.5px] text-text-secondary">{n.title}</span>
-                {n.folder && <span className="font-mono text-[11px] text-text-muted">{n.folder}</span>}
+                <span className="min-w-0 flex-1 truncate">{n.title}</span>
+                {n.folder && <span className="shrink-0 text-[11.5px] text-text-muted">{n.folder}</span>}
               </button>
             ))}
           </div>
@@ -528,12 +530,12 @@ function TemplatePicker({ templates, onPick }: { templates: NoteMeta[]; onPick: 
         // Keep the editor's cursor where it is.
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-7 w-7 items-center justify-center rounded-md border border-hud/60 text-text-muted transition-colors hover:border-cyan/40 hover:text-text-primary"
+        className={squareButton}
       >
-        <FileStack size={13} />
+        <FileStack size={14} strokeWidth={1.8} />
       </button>
       {open && (
-        <div role="menu" aria-label={t.memory.insertTemplate} className="absolute right-0 top-full z-30 mt-1 w-60 rounded-md border border-hud/60 bg-panel py-1 shadow-lg">
+        <div role="menu" aria-label={t.memory.insertTemplate} className={cn(popover, 'absolute right-0 top-full mt-1.5 w-60 py-1')}>
           {templates.map((n) => (
             <button
               key={n.path}
@@ -544,7 +546,7 @@ function TemplatePicker({ templates, onPick }: { templates: NoteMeta[]; onPick: 
                 setOpen(false)
                 onPick(n.path)
               }}
-              className="flex w-full items-center px-3 py-1.5 text-left font-sans text-[12.5px] text-text-secondary transition-colors hover:bg-elevated/60 hover:text-text-primary"
+              className={menuItem}
             >
               <span className="truncate">{n.title}</span>
             </button>
