@@ -1,12 +1,14 @@
 import { create } from 'zustand'
+import { ipc, onEvent, onResync } from '@shared/ipc/client'
+import type { SharedAccent, SharedAppearance, SharedSurface } from '@shared/types/appearance'
 
 /** The token set in use (index.css). */
 export type Theme = 'dark' | 'light'
 /** What the user picked: a fixed theme, or follow the OS. */
 export type Mode = Theme | 'system'
-export type Accent = 'cyan' | 'blue' | 'violet' | 'pink' | 'red' | 'green' | 'amber' | 'mono'
+export type Accent = SharedAccent
 /** Background of the dark theme: tinted in the accent's hue, or neutral. */
-export type Surface = 'cyber' | 'black' | 'graphite'
+export type Surface = SharedSurface
 
 export interface Appearance {
   mode: Mode
@@ -180,11 +182,24 @@ interface AppearanceState {
   reset: () => void
 }
 
-/** The appearance — remembered per device, like the language. */
+/** The part every device of the core shares; light or dark stays this device's. */
+const sharedPart = (a: Appearance): SharedAppearance => ({ accent: a.accent, surface: a.surface })
+const sameShared = (a: SharedAppearance, b: SharedAppearance) => a.accent === b.accent && a.surface === b.surface
+
+/** Hands this device's accent and background to the core, which passes them on to every other device. */
+function share(appearance: Appearance): void {
+  ipc('appearance:set', sharedPart(appearance)).catch(() => {
+    /* no core yet (a browser before pairing), or an older one: the look stays this device's */
+  })
+}
+
+/** The appearance — remembered per device; accent and background shared with the core's other devices. */
 export const useAppearance = create<AppearanceState>((set, get) => {
   const commit = (appearance: Appearance) => {
+    const before = get().appearance
     saveAppearance(appearance)
     set({ appearance, theme: applyAppearance(appearance) })
+    if (!sameShared(sharedPart(before), sharedPart(appearance))) share(appearance)
   }
   const appearance = loadAppearance()
   return {
@@ -194,6 +209,37 @@ export const useAppearance = create<AppearanceState>((set, get) => {
     reset: () => commit(DEFAULT_APPEARANCE)
   }
 })
+
+/** Another device's look (or the core's at the start): taken over here, not sent back. */
+function adoptShared(shared: SharedAppearance): void {
+  const current = useAppearance.getState().appearance
+  if (sameShared(sharedPart(current), shared)) return
+  const appearance = toAppearance({ ...current, ...shared })
+  saveAppearance(appearance)
+  useAppearance.setState({ appearance, theme: applyAppearance(appearance) })
+}
+
+/**
+ * Keeps the look in step with the core: its look at the start (a core without one
+ * gets this device's), every other device's change as it happens, and again after
+ * a reconnect (the web UI). Returns the unsubscribe.
+ */
+export function syncAppearance(): () => void {
+  const load = () =>
+    ipc('appearance:get').then(
+      (shared) => (shared ? adoptShared(shared) : share(useAppearance.getState().appearance)),
+      () => {
+        /* an older core: the look stays this device's */
+      }
+    )
+  void load()
+  const offChanged = onEvent('appearance:changed', adoptShared)
+  const offResync = onResync(() => void load())
+  return () => {
+    offChanged()
+    offResync()
+  }
+}
 
 /** Before the first paint: apply the saved appearance and follow OS changes while on `system`. */
 export function startAppearance(): void {

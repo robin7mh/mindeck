@@ -4,6 +4,7 @@ import { chmod, lstat, mkdir, open, readFile, readdir, rm, stat, symlink, utimes
 import { join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tempDir, tick } from './helpers'
+import { exampleVault } from './vaultFixtures'
 
 // --- doubles -------------------------------------------------------------------
 const h = vi.hoisted(() => ({
@@ -63,14 +64,21 @@ import { SettingsService } from '../../../electron/main/services/settings/Settin
 
 const FLUSH = 260 // > the service's 200 ms debounce
 
-async function setup(opts: { create?: boolean } = { create: true }) {
+/** A vault service on a temp folder; `create` fills it with the example vault (vaultFixtures.ts) and selects it. */
+async function setup(opts: { create?: boolean; locale?: 'de' | 'en' } = { create: true }) {
   const base = await tempDir()
   const settings = new SettingsService(join(base, 'settings.json'))
   await settings.init()
   const onChange = vi.fn()
-  const v = new VaultService({ settings, platform: electronPlatform, defaultRoot: join(base, 'vault'), onChange })
-  if (opts.create) await v.createVault()
   const root = join(base, 'vault')
+  const v = new VaultService({ settings, platform: electronPlatform, defaultRoot: root, onChange, ...(opts.locale ? { locale: () => opts.locale! } : {}) })
+  if (opts.create) {
+    for (const note of exampleVault()) {
+      await mkdir(join(root, note.path, '..'), { recursive: true })
+      await writeFile(join(root, note.path), note.content)
+    }
+    await v.createVault() // not empty: selects it, seeds nothing
+  }
   return { base, root, settings, onChange, v, read: (p: string) => readFile(join(root, p), 'utf8') }
 }
 const lastWatcher = () => h.watchers[h.watchers.length - 1]
@@ -83,15 +91,33 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('VaultService — vault lifecycle', () => {
-  it('reports a missing vault, then creates the default one with starter notes', async () => {
+  it('reports a missing vault, then creates the default one with starter notes — in English without a language', async () => {
     const { v, onChange } = await setup({ create: false })
     expect(await v.status()).toMatchObject({ exists: false, isDefault: true, name: 'Mindeck', noteCount: 0, graphStyle: { mode: 'colorful' } })
     expect(await v.list()).toEqual([])
     expect(await v.folders()).toEqual([])
     const st = await v.createVault()
-    expect(st).toMatchObject({ exists: true, noteCount: 6 })
+    expect(st).toMatchObject({ exists: true, noteCount: 5 })
     expect(onChange).toHaveBeenCalledWith({})
-    expect(await v.status()).toMatchObject({ noteCount: 6 }) // cached index
+    expect(await v.status()).toMatchObject({ noteCount: 5 }) // cached index
+    expect((await v.list()).map((n) => n.path).sort()).toEqual(['Me/About me.md', 'Templates/Decision.md', 'Templates/Meeting.md', 'Templates/Project.md', 'Welcome.md'])
+    // The welcome links the rest: nothing unresolved in a fresh graph.
+    const welcome = await v.read('Welcome.md')
+    expect(welcome.links).toEqual({ 'About me': 'Me/About me.md', Project: 'Templates/Project.md', Decision: 'Templates/Decision.md', Meeting: 'Templates/Meeting.md' })
+    expect((await v.graph()).nodes.some((n) => n.ghost)).toBe(false)
+  })
+
+  it('seeds a new vault in the app’s language', async () => {
+    const { v, read } = await setup({ create: false, locale: 'de' })
+    await v.createVault()
+    expect((await v.list()).map((n) => n.path).sort()).toEqual(['Ich/Über mich.md', 'Templates/Entscheidung.md', 'Templates/Meeting.md', 'Templates/Projekt.md', 'Willkommen.md'])
+    expect((await v.read('Willkommen.md')).links['Über mich']).toBe('Ich/Über mich.md')
+    // A note from the starter template: its type, a fresh id and the date filled in.
+    const meta = await v.create('Umzug', undefined, 'Templates/Projekt.md', '2026-12-11T09:30')
+    const raw = await read(meta.path)
+    expect(raw).toMatch(/^---\nid: [0-9a-f-]{36}\n/)
+    expect(raw).toContain('\ntype: project\n')
+    expect(raw).toContain('**Start:** 11.12.2026')
   })
 
   it('does not seed a vault that already has notes, and survives a blocked starter path', async () => {
@@ -101,8 +127,8 @@ describe('VaultService — vault lifecycle', () => {
     expect((await a.v.createVault()).noteCount).toBe(1)
 
     const b = await setup({ create: false })
-    await mkdir(join(b.root, 'Willkommen.md'), { recursive: true }) // a folder where a starter note goes
-    expect((await b.v.createVault()).noteCount).toBe(5)
+    await mkdir(join(b.root, 'Welcome.md'), { recursive: true }) // a folder where a starter note goes
+    expect((await b.v.createVault()).noteCount).toBe(4)
   })
 
   it('picks another vault (or the default) via the dialog; cancel keeps the current', async () => {

@@ -1,8 +1,9 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Loader2 } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Loader2, ShoppingCart } from 'lucide-react'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
-import { useT } from '@/lib/i18n'
+import { useLocale, useT } from '@/lib/i18n'
+import { legalUrl, type LegalPage } from '@/lib/legal'
 import { useCloud } from '../store'
 
 const input =
@@ -15,6 +16,52 @@ export const quietButton =
   'flex items-center justify-center gap-2 rounded-md border border-hud/70 px-3 py-2 font-sans text-[12.5px] text-text-secondary transition-colors hover:border-cyan/40 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40'
 
 const linkButton = 'font-sans text-[12px] text-text-muted underline-offset-2 hover:text-text-primary hover:underline'
+
+const check = 'mt-[3px] h-3.5 w-3.5 shrink-0 cursor-pointer accent-cyan'
+const inlineLink = 'text-cyan underline-offset-2 hover:underline'
+
+/** A legal page of the website (the cloud names it; mindeck.de before that), in the UI's language. */
+function useLegalUrl(): (page: LegalPage) => string {
+  const locale = useLocale((s) => s.locale)
+  const webUrl = useCloud((s) => s.status?.webUrl)
+  return (page) => legalUrl(page, locale, webUrl ?? undefined)
+}
+
+/**
+ * Buying the lifetime license: the waiver of the right of withdrawal on its own checkbox (never ticked
+ * for the user), in the cloud's own words, which it stores with the purchase — Buy only once it is
+ * ticked. Without the waiver, the license would be a purchase with 14 days to withdraw.
+ */
+export function BuyAction({ className }: { className?: string }) {
+  const t = useT()
+  const locale = useLocale((s) => s.locale)
+  const busy = useCloud((s) => s.busy)
+  const words = useCloud((s) => s.waiver)
+  const url = useLegalUrl()
+  const [waived, setWaived] = useState(false)
+  useEffect(() => void useCloud.getState().loadWaiver(), [])
+  return (
+    <div className={cn('flex flex-col gap-2.5', className)}>
+      <label className="flex items-start gap-2.5 font-sans text-[12px] leading-relaxed text-text-secondary">
+        <input type="checkbox" checked={waived} onChange={(e) => setWaived(e.target.checked)} className={check} />
+        <span>{words?.[locale] ?? t.cloud.waiverFallback}</span>
+      </label>
+      <button type="button" disabled={busy || !waived} onClick={() => void useCloud.getState().buy(true)} className={primaryButton}>
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <ShoppingCart size={14} />}
+        {t.cloud.buy}
+      </button>
+      <p className="font-sans text-[11.5px] text-text-muted">
+        <a href={url('terms')} target="_blank" rel="noreferrer" className={inlineLink}>
+          {t.cloud.terms}
+        </a>
+        <span className="mx-1.5">·</span>
+        <a href={url('withdrawal')} target="_blank" rel="noreferrer" className={inlineLink}>
+          {t.cloud.withdrawal}
+        </a>
+      </p>
+    </div>
+  )
+}
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -62,6 +109,8 @@ export function SignInForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
+  const [accepted, setAccepted] = useState(false)
+  const url = useLegalUrl()
 
   const switchTo = (next: Mode) => {
     useCloud.getState().clearMessage()
@@ -72,7 +121,9 @@ export function SignInForm() {
     e.preventDefault()
     const cloud = useCloud.getState()
     if (mode === 'login') void cloud.login(email, password)
-    else if (mode === 'register') void cloud.register(email, password, name)
+    else if (mode === 'register') {
+      if (accepted) void cloud.register(email, password, name) // the checkbox is required: the form doesn't submit without it
+    }
     else void cloud.forgot(email)
   }
 
@@ -112,6 +163,22 @@ export function SignInForm() {
             className={input}
           />
         </Field>
+      )}
+      {mode === 'register' && (
+        <label className="flex items-start gap-2.5 font-sans text-[12px] leading-relaxed text-text-secondary">
+          <input type="checkbox" required checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className={check} />
+          <span>
+            {t.cloud.consentBefore}{' '}
+            <a href={url('terms')} target="_blank" rel="noreferrer" className={inlineLink}>
+              {t.cloud.consentTerms}
+            </a>{' '}
+            {t.cloud.consentMiddle}{' '}
+            <a href={url('privacy')} target="_blank" rel="noreferrer" className={inlineLink}>
+              {t.cloud.consentPrivacy}
+            </a>
+            {t.cloud.consentAfter.startsWith('.') ? t.cloud.consentAfter : ` ${t.cloud.consentAfter}`}
+          </span>
+        </label>
       )}
       <CloudNotice />
       <button type="submit" disabled={busy} className={primaryButton}>

@@ -8,6 +8,7 @@ import type { EditorSettings } from './migrate'
 import type { BrowserSettings } from './browser'
 import type { CloseBehavior } from './desktop'
 import type { TerminalSettings } from './terminal'
+import type { SharedAppearance } from './appearance'
 
 export interface AppSettings {
   /**
@@ -33,6 +34,8 @@ export interface AppSettings {
   agents?: { pushToPhone?: boolean }
   /** The Terminal: font, cursor, scrollback, profiles, restore and shell integration. */
   terminal?: Partial<TerminalSettings>
+  /** The look the core's devices share (accent, background); unset until a device brings its own. */
+  appearance?: SharedAppearance
   /** Settings Sync: the account copy's version this core last saved or loaded. */
   sync?: { version: number; syncedAt: string }
 }

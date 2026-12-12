@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus, TerminalSquare } from 'lucide-react'
 import { ipc } from '@shared/ipc/client'
 import type { TerminalInfo } from '@shared/types/terminal'
-import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { tabLabels, useTerminals } from '@/features/terminal/store'
@@ -70,8 +69,8 @@ export function ProjectTerminalMenu({ projectId, onShow }: { projectId: string; 
     <div ref={ref} className="relative">
       <ActionButton icon={TerminalSquare} label={t.projects.terminal} title={t.projects.terminalHint} expanded={!!shells} onClick={() => void toggle()} />
       {shells && (
-        <div className="absolute bottom-full left-0 z-30 mb-1.5 w-64 rounded-md border border-hud/60 bg-panel py-1 shadow-lg">
-          <TechLabel className="block px-3 pb-1 pt-1.5 text-text-muted">{t.projects.shellsHere}</TechLabel>
+        <div className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-lg border border-hud/60 bg-panel py-1 shadow-panel">
+          <p className="px-3 pb-1 pt-1.5 font-sans text-[12px] font-medium text-text-muted">{t.projects.shellsHere}</p>
           {shells.map((sh) => (
             <button key={sh.id} type="button" onClick={() => show(sh.id)} className={item}>
               <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', sh.running ? 'bg-amber' : 'bg-green')} />

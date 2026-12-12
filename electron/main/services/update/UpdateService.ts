@@ -20,8 +20,12 @@ export const RELEASES_URL = 'https://github.com/robin7mh/mindeck/releases'
 
 /**
  * The release file to download by hand on installs that can't update
- * themselves: Linux .deb packages (electron-builder marks them in
- * resources/package-type). AppImages, macOS and Windows update on their own.
+ * themselves:
+ * - Linux .deb packages (electron-builder marks them in resources/package-type);
+ * - macOS builds signed ad hoc, without a Developer ID (build/afterPack.cjs marks them in
+ *   resources/update-mode): Squirrel.Mac takes only an update signed like the running app, and an
+ *   ad hoc signature is unique to its build, so it would download every update and reject it.
+ * AppImages, Windows and signed macOS builds update on their own.
  */
 export function manualUpdateFile(
   platform: NodeJS.Platform,
@@ -30,14 +34,16 @@ export function manualUpdateFile(
   env: Record<string, string | undefined> = process.env,
   read: (file: string) => string = (file) => readFileSync(file, 'utf8')
 ): string | undefined {
-  if (platform !== 'linux' || env.APPIMAGE) return undefined
-  let type = ''
-  try {
-    type = read(join(resourcesPath, 'package-type')).trim()
-  } catch {
-    /* not a package: no marker */
+  const marker = (name: string) => {
+    try {
+      return read(join(resourcesPath, name)).trim()
+    } catch {
+      return '' // not packaged, or not marked
+    }
   }
-  if (type !== 'deb') return undefined
+  if (platform === 'darwin') return marker('update-mode') === 'manual' ? `Mindeck-mac-${arch}.dmg` : undefined
+  if (platform !== 'linux' || env.APPIMAGE) return undefined
+  if (marker('package-type') !== 'deb') return undefined
   return arch === 'x64' ? 'Mindeck.deb' : `Mindeck-${arch}.deb`
 }
 

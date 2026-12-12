@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CirclePause, Hourglass, Loader2, LogOut, MailCheck, Monitor, RefreshCw, ShoppingCart, UserRound, WifiOff } from 'lucide-react'
+import { CirclePause, Hourglass, Loader2, LogOut, MailCheck, Monitor, RefreshCw, UserRound, WifiOff } from 'lucide-react'
 import type { CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { TechLabel } from '@/components/ui/TechLabel'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useOverlay } from '@/lib/overlay'
 import { useCloud } from '../store'
-import { CloudNotice, primaryButton, quietButton, SignInForm } from './CloudForms'
+import { BuyAction, CloudNotice, primaryButton, quietButton, SignInForm } from './CloudForms'
 
 function Frame({ children, overlay }: { children: ReactNode; overlay?: boolean }) {
   const t = useT()
@@ -55,6 +55,7 @@ function Locked({
   intro,
   email,
   primary,
+  action,
   secondary,
   signOut = true
 }: {
@@ -62,14 +63,16 @@ function Locked({
   title: string
   intro: string
   email?: string
-  primary: { label: string; icon: typeof WifiOff; run: () => void }
+  /** The main button — or, as `action`, something of its own in its place (buying: BuyAction). */
+  primary?: { label: string; icon: typeof WifiOff; run: () => void }
+  action?: ReactNode
   secondary?: { label: string; run: () => void }
   signOut?: boolean
 }) {
   const t = useT()
   const busy = useCloud((s) => s.busy)
   const checkoutUrl = useCloud((s) => s.checkoutUrl)
-  const Primary = primary.icon
+  const Primary = primary?.icon
   return (
     <Panel title={title} corners>
       <div className="flex flex-col gap-3.5 py-1">
@@ -83,10 +86,13 @@ function Locked({
             {t.cloud.openCheckout}
           </a>
         )}
-        <button type="button" disabled={busy} onClick={primary.run} className={primaryButton}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Primary size={14} />}
-          {primary.label}
-        </button>
+        {action}
+        {primary && Primary && (
+          <button type="button" disabled={busy} onClick={primary.run} className={primaryButton}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Primary size={14} />}
+            {primary.label}
+          </button>
+        )}
         <div className="flex flex-wrap gap-2">
           {secondary && (
             <button type="button" disabled={busy} onClick={secondary.run} className={cn(quietButton, 'flex-1')}>
@@ -172,7 +178,7 @@ export function CloudScreen({ status, overlay }: { status: CloudStatus; overlay?
         title={t.cloud.expiredTitle}
         intro={t.cloud.expiredIntro}
         email={status.account?.email}
-        primary={{ label: t.cloud.buy, icon: ShoppingCart, run: () => void cloud.buy() }}
+        action={<BuyAction />}
         secondary={{ label: t.cloud.checkAgain, run: refresh }}
       />
     )

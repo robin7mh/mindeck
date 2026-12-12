@@ -10,6 +10,7 @@ import { useWorkspace } from '@/features/workspace/store'
 import { AccountView } from '@/features/account/components/AccountView'
 import { SideNavigation } from '@/components/nav/SideNavigation'
 import { useLocale } from '@/lib/i18n'
+import { TERMS_VERSION } from '@/lib/legal'
 import { fail, installBridge, OPEN_CLOUD, settle } from './bridge'
 
 const status = (over: Partial<CloudStatus> = {}): CloudStatus => ({ ...(OPEN_CLOUD as CloudStatus), ...over })
@@ -21,7 +22,7 @@ const locked = (state: CloudStatus['state'], over: Partial<CloudStatus> = {}) =>
 
 beforeEach(() => {
   act(() => useLocale.setState({ locale: 'en' }))
-  useCloud.setState({ status: null, loadError: null, busy: false, message: null, checkoutUrl: null })
+  useCloud.setState({ status: null, loadError: null, busy: false, message: null, checkoutUrl: null, waiver: null })
 })
 
 describe('helpers', () => {
@@ -76,7 +77,8 @@ describe('cloud store', () => {
       'cloud:register': () => locked('email_unverified'),
       'cloud:logout': () => locked('signed_out'),
       'cloud:refresh': () => status({ state: 'active', account: ACCOUNT }),
-      'cloud:checkout': () => ({ url: 'https://checkout.stripe.test/1' })
+      'cloud:checkout': () => ({ url: 'https://checkout.stripe.test/1' }),
+      'cloud:waiver': () => fail('an older cloud: no words')
     })
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const s = useCloud.getState()
@@ -86,10 +88,12 @@ describe('cloud store', () => {
     expect(useCloud.getState().status?.state).toBe('checking')
 
     act(() => useLocale.setState({ locale: 'de' }))
+    // Signing up carries the consent to the terms the form showed (it can't be sent without the tick).
+    const consent = { acceptTerms: true, termsVersion: TERMS_VERSION }
     await s.register('new@mindeck.test', 'long enough!', '  Robin ')
-    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:register', { email: 'new@mindeck.test', password: 'long enough!', name: 'Robin', locale: 'de' })
+    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:register', { email: 'new@mindeck.test', password: 'long enough!', name: 'Robin', locale: 'de', ...consent })
     await s.register('new@mindeck.test', 'long enough!', '   ')
-    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:register', { email: 'new@mindeck.test', password: 'long enough!', locale: 'de' })
+    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:register', { email: 'new@mindeck.test', password: 'long enough!', locale: 'de', ...consent })
 
     await s.forgot(' a@b.de ')
     expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:forgotPassword', { email: 'a@b.de' })
@@ -100,8 +104,18 @@ describe('cloud store', () => {
     expect(useCloud.getState().message?.text).toContain('Sent.')
     await s.refresh()
     expect(useCloud.getState()).toMatchObject({ status: { state: 'active' }, message: null })
-    await s.buy()
+    await s.buy(true)
+    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:checkout', { waiver: true })
     expect(open).toHaveBeenCalledWith('https://checkout.stripe.test/1', '_blank', 'noopener,noreferrer')
+    await s.buy(false) // without the waiver: a purchase with 14 days to withdraw
+    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:checkout', {})
+    // The waiver's words: asked once, kept; a cloud that has none leaves the UI's copy.
+    bridge.invoke.mockClear()
+    await s.loadWaiver()
+    expect(useCloud.getState().waiver).toBeNull()
+    act(() => useCloud.setState({ waiver: { de: 'd', en: 'e' } }))
+    await s.loadWaiver()
+    expect(bridge.invoke).toHaveBeenCalledTimes(1)
     expect(useCloud.getState()).toMatchObject({ checkoutUrl: 'https://checkout.stripe.test/1', message: { kind: 'info' } })
     await s.logout()
     expect(useCloud.getState().status?.state).toBe('signed_out')
@@ -169,9 +183,28 @@ describe('SignInForm', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('minLength', '10')
     fireEvent.change(screen.getByLabelText('Name (optional)'), { target: { value: 'Robin' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long enough!' } })
+    // The terms and privacy consent: required, never ticked for the user, its links to the website's pages.
+    const consent = screen.getByRole('checkbox')
+    expect(consent).toBeRequired()
+    expect(consent).not.toBeChecked()
+    expect(screen.getByRole('link', { name: 'terms' })).toHaveAttribute('href', 'https://mindeck.de/en/terms')
+    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', 'https://mindeck.de/en/privacy')
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    fireEvent.submit(screen.getByRole('form', { name: 'Create account' })) // past the browser's own check, too
+    await settle()
+    expect(bridge.invoke).not.toHaveBeenCalledWith('cloud:register', expect.anything()) // not without the tick
+    fireEvent.click(consent)
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     await settle()
-    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:register', expect.objectContaining({ name: 'Robin', password: 'long enough!' }))
+    expect(bridge.invoke).toHaveBeenLastCalledWith('cloud:register', expect.objectContaining({ name: 'Robin', password: 'long enough!', acceptTerms: true, termsVersion: TERMS_VERSION }))
+    // German: the cloud's website, and the pages at its root.
+    act(() => {
+      useLocale.setState({ locale: 'de' })
+      useCloud.setState({ status: locked('signed_out', { webUrl: 'https://staging.mindeck.test/' }) })
+    })
+    expect(screen.getByRole('link', { name: 'AGB' })).toHaveAttribute('href', 'https://staging.mindeck.test/terms')
+    expect(screen.getByLabelText(/Ich akzeptiere die/)).toBeChecked()
+    act(() => useLocale.setState({ locale: 'en' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }))
     fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
@@ -286,12 +319,27 @@ describe('CloudScreen', () => {
     expect(bridge.invoke).toHaveBeenCalledWith('cloud:resendVerification', undefined)
   })
 
-  it('trial over: buy (with a fallback link to the checkout) or check again', async () => {
-    const bridge = installBridge({ 'cloud:checkout': () => ({ url: 'https://checkout.stripe.test/9' }) })
+  it('trial over: buy — once the waiver of the right of withdrawal is ticked — (with a fallback link to the checkout) or check again', async () => {
+    const words = { de: 'Ich verzichte (Wortlaut der Cloud).', en: 'I waive it (the cloud’s words).' }
+    const bridge = installBridge({ 'cloud:checkout': () => ({ url: 'https://checkout.stripe.test/9' }), 'cloud:waiver': () => words })
     vi.spyOn(window, 'open').mockReturnValue(null)
     show(locked('trial_expired'))
-    fireEvent.click(screen.getByRole('button', { name: 'Buy lifetime license' }))
+    // The UI's own copy until the cloud's words are here, then those — word for word, as the cloud stores them.
+    expect(screen.getByLabelText(/I expressly agree that performance of the contract begins/)).not.toBeChecked()
+    const waiver = await screen.findByLabelText(words.en)
+    const buy = screen.getByRole('button', { name: 'Buy lifetime license' })
+    expect(buy).toBeDisabled()
+    expect(screen.getByRole('link', { name: 'Right of withdrawal' })).toHaveAttribute('href', 'https://mindeck.de/en/withdrawal')
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://mindeck.de/en/terms')
+    fireEvent.click(waiver)
+    fireEvent.click(buy)
     expect(await screen.findByRole('link', { name: 'Open checkout' })).toHaveAttribute('href', 'https://checkout.stripe.test/9')
+    expect(bridge.invoke).toHaveBeenCalledWith('cloud:checkout', { waiver: true })
+    // Asked once.
+    act(() => useLocale.setState({ locale: 'de' }))
+    expect(screen.getByLabelText(words.de)).toBeChecked()
+    expect(bridge.invoke.mock.calls.filter(([channel]) => channel === 'cloud:waiver')).toHaveLength(1)
+    act(() => useLocale.setState({ locale: 'en' }))
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
     await settle()
     expect(bridge.invoke).toHaveBeenCalledWith('cloud:refresh', undefined)
@@ -337,11 +385,14 @@ describe('AccountView account card', () => {
     expect(card().getByText('6 h 0 min of trial left')).toBeInTheDocument()
     expect(card().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '14')
     expect(card().queryByText(/Developer build/)).not.toBeInTheDocument()
+    // The cloud doesn't answer for the waiver's words: the UI's own copy of them stays.
+    await settle()
+    fireEvent.click(card().getByLabelText(/I expressly agree that performance of the contract begins/))
     for (const name of ['Buy lifetime license', 'Check again', 'Sign out']) {
       fireEvent.click(card().getByRole('button', { name }))
       await settle() // one action at a time: the others wait while it runs
     }
-    expect(bridge.invoke).toHaveBeenCalledWith('cloud:checkout', undefined)
+    expect(bridge.invoke).toHaveBeenCalledWith('cloud:checkout', { waiver: true })
     expect(bridge.invoke).toHaveBeenCalledWith('cloud:refresh', undefined)
     expect(bridge.invoke).toHaveBeenCalledWith('cloud:logout', undefined)
   })

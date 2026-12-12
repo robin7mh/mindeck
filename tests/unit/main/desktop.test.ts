@@ -461,7 +461,7 @@ describe('DesktopLifecycle', () => {
 })
 
 describe('desktop:* channels', () => {
-  async function setup(over: { encrypted?: boolean; openError?: string } = {}) {
+  async function setup(over: { encrypted?: boolean; openError?: string; licensesFile?: string } = {}) {
     const dir = join(await tempDir(), 'logs')
     const logger = new Logger({ dir, now: at })
     let settings: AppSettings = {}
@@ -472,6 +472,7 @@ describe('desktop:* channels', () => {
       settings: { get: () => settings, update: async (p) => (settings = { ...settings, ...p }) },
       secretsEncrypted: over.encrypted ?? true,
       openPath,
+      licensesFile: over.licensesFile,
       diagnostics: () => ({
         version: '1.0.0',
         platform: 'linux',
@@ -510,6 +511,18 @@ describe('desktop:* channels', () => {
     expect((await stat(t.dir)).isDirectory()).toBe(true)
     const bad = await setup({ openError: 'No application' })
     expect(await bad.call('desktop:openLogs')).toEqual({ ok: false, error: { code: 'open-failed', message: 'No application' } })
+  })
+
+  it('opens the open-source licenses the app ships — none in a dev run — and says when that failed', async () => {
+    const dev = await setup()
+    expect(await dev.call('desktop:openLicenses')).toMatchObject({ ok: false, error: { code: 'not-found' } })
+    expect(dev.openPath).not.toHaveBeenCalled()
+    const app = await setup({ licensesFile: '/res/THIRD_PARTY_NOTICES.txt' })
+    expect(await app.call('desktop:openLicenses')).toEqual({ ok: true, data: undefined })
+    expect(app.openPath).toHaveBeenCalledWith('/res/THIRD_PARTY_NOTICES.txt')
+    const bad = await setup({ licensesFile: '/res/THIRD_PARTY_NOTICES.txt', openError: 'No application' })
+    expect(await bad.call('desktop:openLicenses')).toEqual({ ok: false, error: { code: 'open-failed', message: 'No application' } })
+    expect(await app.call('desktop:openLicenses', undefined, 'remote')).toMatchObject({ ok: false, error: { code: 'desktop-only' } })
   })
 
   it('diagnostics carry the latest errors, including what the renderer reported', async () => {
