@@ -46,6 +46,7 @@ import type { LanguageStatus, RuntimeInfo, ToolProgress } from '@shared/types/la
 import type { LiveServerStatus, SassResult } from '@shared/types/live'
 import type { SftpEntry, SftpProgress, SftpTarget } from '@shared/types/sftp'
 import type { SyncStatus, SyncUi } from '@shared/types/sync'
+import type { SharedAppearance } from '@shared/types/appearance'
 import type { RemoteConnection, SshHost } from '@shared/types/remote'
 import type { LintResult } from '@shared/types/lint'
 import type { TestItem, TestRunState } from '@shared/types/tests'
@@ -468,6 +469,10 @@ export interface IpcChannels {
   'cloud:syncStatus': { request: void; response: SyncStatus }
   'cloud:syncPush': { request: SyncUi & { force?: boolean }; response: SyncStatus }
   'cloud:syncPull': { request: void; response: SyncUi }
+  /** The look every device of this core shares — null until the first device brings its own. */
+  'appearance:get': { request: void; response: SharedAppearance | null }
+  /** Change it everywhere: every connected device takes it over at once (`appearance:changed`). */
+  'appearance:set': { request: SharedAppearance; response: SharedAppearance }
 
   'update:status': { request: void; response: UpdateStatus }
   'update:check': { request: void; response: UpdateStatus }
@@ -900,6 +905,9 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   // Overwriting the account's settings copy (or this core's settings from it): admins only.
   'cloud:syncPush': 'admin',
   'cloud:syncPull': 'admin',
+  // Only colors: what the desktop, the web UI and the phones show, nothing they reach.
+  'appearance:get': 'any',
+  'appearance:set': 'any',
   // The desktop app updates itself; nothing a remote client should trigger.
   'update:status': 'desktop',
   'update:check': 'desktop',
@@ -1051,6 +1059,8 @@ export interface IpcEvents {
   'browser:import': ImportProgress
   /** A copy, archive or size count moving on. */
   'finder:progress': FinderProgress
+  /** A device changed the shared look: everyone takes it over. */
+  'appearance:changed': SharedAppearance
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1093,7 +1103,8 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'browser:reveal',
   'browser:bookmarks',
   'browser:import',
-  'finder:progress'
+  'finder:progress',
+  'appearance:changed'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */

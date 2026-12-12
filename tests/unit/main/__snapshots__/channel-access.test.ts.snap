@@ -41,6 +41,8 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "ai:status",
     "ai:tools",
     "app:info",
+    "appearance:get",
+    "appearance:set",
     "cloud:checkout",
     "cloud:refresh",
     "cloud:resendVerification",

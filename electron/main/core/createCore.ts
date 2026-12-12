@@ -527,6 +527,14 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   router.register('cloud:syncStatus', () => sync.status())
   router.register('cloud:syncPush', ({ force, ...ui }) => sync.push(ui, force))
   router.register('cloud:syncPull', () => sync.pull())
+  // The look the desktop, its web UI and the paired phones share: who changes it, changes it everywhere.
+  router.register('appearance:get', () => settings.get().appearance ?? null)
+  router.register('appearance:set', async ({ accent, surface }) => {
+    const appearance = { accent, surface }
+    await settings.update({ appearance })
+    hub.publish('appearance:changed', appearance)
+    return appearance
+  })
   // Remote-SSH and Dev Containers: this core starts Mindeck elsewhere and opens a window on it.
   const remote = new RemoteService({
     version: opts.version,
