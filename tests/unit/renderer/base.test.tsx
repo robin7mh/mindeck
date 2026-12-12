@@ -1,6 +1,6 @@
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { installBridge, settle } from './bridge'
+import { installBridge, installRemote, settle } from './bridge'
 
 import { cn } from '@/lib/cn'
 import { clamp, formatDate, formatTime, formatUptime, pad2 } from '@/lib/format'
@@ -148,6 +148,10 @@ describe('lib', () => {
     bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
     expect([s().appearance.accent, s().appearance.surface, document.documentElement.dataset.accent]).toEqual(['pink', 'cyber', 'pink'])
     expect(sent).toEqual([])
+    // The same look again (its own change coming back): nothing to do.
+    const before = s().appearance
+    bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
+    expect(s().appearance).toBe(before)
     // Light or dark stays this device's; a new accent goes to every device.
     s().update({ mode: 'light' })
     expect(sent).toEqual([])
@@ -162,6 +166,24 @@ describe('lib', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]).toEqual({ accent: 'amber', surface: 'cyber' })
     again()
+  })
+
+  it('syncAppearance in the web UI: an older core leaves the look alone; after a reconnect the core is asked again', async () => {
+    useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
+    let older = true
+    const remote = installRemote({
+      'appearance:get': () => {
+        if (older) throw Object.assign(new Error('Unknown channel'), { code: 'unknown-channel' })
+        return { accent: 'violet', surface: 'graphite' }
+      }
+    })
+    const off = syncAppearance()
+    await settle()
+    expect(useAppearance.getState().appearance).toEqual(DEFAULT_APPEARANCE)
+    older = false
+    remote.resync()
+    await vi.waitFor(() => expect(useAppearance.getState().appearance).toEqual({ ...DEFAULT_APPEARANCE, accent: 'violet', surface: 'graphite' }))
+    off()
   })
 })
 
