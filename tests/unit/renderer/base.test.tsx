@@ -9,7 +9,6 @@ import type { SharedAppearance } from '@shared/types/appearance'
 import { useClock } from '@/hooks/useClock'
 import { useBoot } from '@/hooks/useBoot'
 import { NAV_ITEMS } from '@/data/navigation'
-import { BOOT_LINES } from '@/data/bootLines'
 import { errorMessage, ipc, IpcError, onEvent, setTransport } from '@shared/ipc/client'
 import { useLocale } from '@/lib/i18n'
 import { blameHover } from '@/features/editor/blame'
@@ -265,9 +264,8 @@ describe('hooks', () => {
 })
 
 describe('data & shared constants', () => {
-  it('navigation and boot lines', () => {
+  it('navigation', () => {
     expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
-    expect(BOOT_LINES.length).toBeGreaterThan(3)
   })
 
   it('contract allowlists, graph palette and event catalog', async () => {

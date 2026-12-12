@@ -275,24 +275,6 @@ export const en = {
     maximize: 'Maximize'
   },
 
-  boot: {
-    bootstrap: 'System bootstrap',
-    initializing: 'Initializing',
-    skip: 'click to skip',
-    lines: [
-      'Mindeck KERNEL v0.1.0 — cold start',
-      'mounting core services ............ ok',
-      'initializing HUD compositor ....... ok',
-      'loading design tokens ............. ok',
-      'probing system sensors ............ mock',
-      'registering agents [CORE·SCOUT·FORGE·VAULT]',
-      'memory vault ...................... standby',
-      'network link ...................... LOCAL',
-      'command interface ................. online',
-      'Mindeck COMMAND CENTER READY'
-    ]
-  },
-
 
   pair: {
     web: 'Command Center · Web',

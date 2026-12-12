@@ -52,8 +52,7 @@ test('first start: the whole setup, step by step — then Settings: diagnostics 
   await setup.getByRole('button', { name: 'Start working' }).click()
   await expect(setup).toBeHidden()
   expect(await page.evaluate(() => localStorage.getItem('mindeck.onboarding'))).toContain('"done":true')
-  const boot = page.getByText('click to skip')
-  if (await boot.isVisible()) await boot.click()
+  await page.locator('[data-boot]').waitFor({ state: 'detached' })
   await page.getByTitle('Projects', { exact: true }).click()
   await expect(page.getByText('first-project').first()).toBeVisible()
 

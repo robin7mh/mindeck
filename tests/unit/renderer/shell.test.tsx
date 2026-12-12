@@ -241,19 +241,12 @@ describe('gauges', () => {
 })
 
 describe('BootSequence', () => {
-  it('reveals lines over time, then completes; click skips', () => {
-    vi.useFakeTimers()
+  it('shows the logo and the name for under a second; a click skips', () => {
     const onSkip = vi.fn()
     const { container } = render(<BootSequence onSkip={onSkip} />)
-    expect(screen.getByText('0%')).toBeInTheDocument()
-    expect(container.querySelector('.animate-pulse')).not.toBeNull()
-    act(() => {
-      vi.advanceTimersByTime(BOOT_TOTAL_MS)
-    })
-    expect(screen.getByText('100%')).toBeInTheDocument()
-    expect(screen.getByText(en.boot.lines[0])).toBeInTheDocument()
-    expect(container.querySelector('.animate-pulse')).toBeNull()
-    fireEvent.click(screen.getByText('click to skip'))
+    expect(container.querySelector('[data-boot] img')).not.toBeNull()
+    expect(BOOT_TOTAL_MS).toBeLessThan(1000)
+    fireEvent.click(container.querySelector('[data-boot]')!)
     expect(onSkip).toHaveBeenCalled()
   })
 })
@@ -327,8 +320,8 @@ describe('AppShell', () => {
 
     vi.useFakeTimers()
     render(<AppShell />)
-    expect(screen.getByText('click to skip')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('click to skip'))
+    expect(document.querySelector('[data-boot]')).not.toBeNull()
+    fireEvent.click(document.querySelector('[data-boot]')!)
     act(() => {
       vi.advanceTimersByTime(2000)
     })
@@ -480,7 +473,7 @@ describe('AppShell with the Browser and Files', () => {
     const view = render(<AppShell />)
     // The browser learns Mindeck's look and language at once — not only once the Browser is opened.
     expect(bridge.invoke).toHaveBeenCalledWith('browser:ui', { theme: expect.stringMatching(/^(system|dark|light)$/), locale: expect.stringMatching(/^(de|en)$/) })
-    fireEvent.click(screen.getByText('click to skip'))
+    fireEvent.click(document.querySelector('[data-boot]')!)
     act(() => {
       vi.advanceTimersByTime(BOOT_TOTAL_MS)
     })
@@ -565,7 +558,7 @@ describe('AppShell with panes', () => {
     vi.useFakeTimers()
     render(<AppShell />)
     expect(screen.getByText('BROWSER OFF')).toBeInTheDocument() // not over the boot screen
-    fireEvent.click(screen.getByText('click to skip'))
+    fireEvent.click(document.querySelector('[data-boot]')!)
     act(() => {
       vi.advanceTimersByTime(BOOT_TOTAL_MS)
     })
