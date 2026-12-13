@@ -241,13 +241,23 @@ describe('gauges', () => {
 })
 
 describe('BootSequence', () => {
-  it('shows the logo and the name for under a second; a click skips', () => {
+  it('shows the logo and the name for under a second; a click skips; leaving, it fades and lets clicks through, then says it is gone', () => {
     const onSkip = vi.fn()
-    const { container } = render(<BootSequence onSkip={onSkip} />)
-    expect(container.querySelector('[data-boot] img')).not.toBeNull()
+    const onGone = vi.fn()
+    const { container, rerender } = render(<BootSequence leaving={false} onSkip={onSkip} onGone={onGone} />)
+    const screenEl = container.querySelector('[data-boot]')!
+    expect(screenEl.querySelector('img')).not.toBeNull()
     expect(BOOT_TOTAL_MS).toBeLessThan(1000)
-    fireEvent.click(container.querySelector('[data-boot]')!)
+    fireEvent.click(screenEl)
     expect(onSkip).toHaveBeenCalled()
+    fireEvent.transitionEnd(screenEl) // not leaving: nothing ends
+    expect(onGone).not.toHaveBeenCalled()
+
+    rerender(<BootSequence leaving onSkip={onSkip} onGone={onGone} />)
+    expect(screenEl.className).toContain('opacity-0')
+    expect(screenEl.className).toContain('pointer-events-none')
+    fireEvent.transitionEnd(screenEl)
+    expect(onGone).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -322,6 +332,10 @@ describe('AppShell', () => {
     render(<AppShell />)
     expect(document.querySelector('[data-boot]')).not.toBeNull()
     fireEvent.click(document.querySelector('[data-boot]')!)
+    // Skipped, it fades out first and goes once the fade has ended (never back over the app).
+    expect(document.querySelector('[data-boot]')!.className).toContain('opacity-0')
+    fireEvent.transitionEnd(document.querySelector('[data-boot]')!)
+    expect(document.querySelector('[data-boot]')).toBeNull()
     act(() => {
       vi.advanceTimersByTime(2000)
     })
