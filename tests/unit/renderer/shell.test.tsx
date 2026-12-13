@@ -259,6 +259,24 @@ describe('BootSequence', () => {
     fireEvent.transitionEnd(screenEl)
     expect(onGone).toHaveBeenCalledTimes(1)
   })
+
+  it('one entrance for the screens before the shell: a later logo goes on where the first one stood; a long wait says what for', async () => {
+    vi.resetModules()
+    const { StartScreen, BootSequence: Boot } = await import('@/components/boot/BootSequence')
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const first = render(<StartScreen caption="Checking your license…" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Checking your license…')
+    expect(first.container.querySelector<HTMLElement>('.start-mark')!.style.animationDelay).toBe('0ms')
+    expect(first.container.querySelector('[data-boot]')).toBeNull() // waiting is not the start screen: nothing to skip
+    first.unmount()
+
+    now.mockReturnValue(1300)
+    const { container } = render(<Boot leaving={false} onSkip={() => {}} onGone={() => {}} />)
+    expect(container.querySelector<HTMLElement>('.start-mark')!.style.animationDelay).toBe('-300ms')
+    expect(container.querySelector<HTMLElement>('.start-name')!.style.animationDelay).toBe('-150ms')
+    expect(container.querySelector('[role=status]')).toBeNull()
+    now.mockRestore()
+  })
 })
 
 describe('MindeckMark', () => {

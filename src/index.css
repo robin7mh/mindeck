@@ -459,6 +459,38 @@
   text-shadow: 0 0 10px rgb(var(--accent-cyan) / calc(0.45 * var(--glow)));
 }
 
+/*
+ * The start screen's logo and name coming in (BootSequence.tsx). Each screen before the shell
+ * shows them again with a negative animation-delay: the entrance goes on where it stood.
+ */
+@keyframes start-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@keyframes start-name-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes start-caption-in {
+  from {
+    opacity: 0;
+  }
+}
+.start-mark {
+  animation: start-mark-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.start-name {
+  animation: start-name-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Only a wait that takes a while says what it waits for. */
+.start-caption {
+  animation: start-caption-in 300ms ease-out 600ms both;
+}
+
 /* Respect users who prefer reduced motion — kill decorative loops. */
 @media (prefers-reduced-motion: reduce) {
   *,
