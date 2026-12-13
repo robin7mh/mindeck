@@ -11,7 +11,7 @@ type Fixtures = {
   /** Extra command-line switches for the app (set with `test.use({ args: … })`). */
   args: string[]
   app: ElectronApplication
-  /** The main window, past the boot overlay. */
+  /** The main window, past the start screen. */
   page: Page
   /** Everything the main process printed so far. */
   mainLog: () => string
@@ -60,14 +60,12 @@ function launch(home: string, extra: Record<string, string>, switches: string[])
   })
 }
 
-/** The main window, past the setup and the boot overlay. */
+/** The main window, past the setup and the start screen. */
 async function mainWindow(app: ElectronApplication): Promise<Page> {
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await skipSetup(page)
-  const boot = page.getByText('click to skip')
-  if (await boot.isVisible()) await boot.click()
-  await boot.waitFor({ state: 'detached' })
+  await page.locator('[data-boot]').waitFor({ state: 'detached' })
   await dismissTips(page)
   return page
 }

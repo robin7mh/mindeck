@@ -266,24 +266,6 @@ export const de: Dict = {
     maximize: 'Maximieren'
   },
 
-  boot: {
-    bootstrap: 'Systemstart',
-    initializing: 'Initialisiere',
-    skip: 'Klicken zum Überspringen',
-    lines: [
-      'Mindeck KERNEL v0.1.0 — Kaltstart',
-      'Core-Dienste einbinden ............ ok',
-      'HUD-Compositor starten ............ ok',
-      'Design-Tokens laden ............... ok',
-      'Systemsensoren prüfen ............. mock',
-      'Agents registrieren [CORE·SCOUT·FORGE·VAULT]',
-      'Gedächtnis-Vault .................. Bereitschaft',
-      'Netzwerk-Link ..................... LOKAL',
-      'Befehlsschnittstelle .............. online',
-      'Mindeck COMMAND CENTER BEREIT'
-    ]
-  },
-
 
   pair: {
     web: 'Command Center · Web',

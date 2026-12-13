@@ -4,6 +4,7 @@ import { formatFingerprint, normalizeFingerprint } from '@shared/ipc/transport'
 import { Panel } from '@/components/ui/Panel'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { GlowBackground } from '@/components/shell/GlowBackground'
+import { StartScreen } from '@/components/boot/BootSequence'
 import { useT } from '@/lib/i18n'
 import { defaultDeviceName, useSession } from '../store'
 
@@ -35,15 +36,10 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 /** Shown while checking the stored token. */
+/** Reaching the core: the start screen's picture, which goes on into the start screen (in the desktop window for a moment only). */
 export function ConnectingScreen() {
   const t = useT()
-  return (
-    <Frame>
-      <div className="flex items-center justify-center gap-2 font-mono text-[12px] text-text-muted">
-        <Loader2 size={14} className="animate-spin text-cyan" /> {t.pair.connecting}
-      </div>
-    </Frame>
-  )
+  return <StartScreen caption={t.pair.connecting} />
 }
 
 export function UnreachableScreen() {

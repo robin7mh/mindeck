@@ -205,7 +205,7 @@ Jede App bekommt ihr eigenes Dockerfile, CI und CD laufen pro Workspace.
 
 | Bereich | Komponente | Hinweise |
 | --- | --- | --- |
-| Boot-Overlay | `BootSequence` | Ein getipptes Boot-Log mit Fortschritt, das zur Oberfläche überblendet (Klick überspringt). |
+| Startbildschirm | `BootSequence` | Logo und Name blenden kurz ein (unter einer Sekunde), dann blendet er zur Oberfläche über (Klick überspringt). |
 | Obere Leiste | `TopStatusBar` | Codename, Live-Uhr und Modus/Laufzeit/Verbindung. Native Fensterknöpfe unter macOS, eigene unter Windows/Linux. Ziehbarer Bereich. |
 | Linke Leiste | `SideNavigation` | Core · Editor · Terminal · Projects · Memory · Agents · System · Settings, dazu der verbundene Core. Bei schmalen Fenstern nur Icons. |
 | Mitte | das aktive Modul | Siehe [Module](#module) unten. |
@@ -480,7 +480,7 @@ Each app gets its own Dockerfile, and CI and CD run per workspace.
 
 | Region | Component | Notes |
 | --- | --- | --- |
-| Boot overlay | `BootSequence` | A typed boot log with progress that fades to reveal the shell (click to skip). |
+| Start screen | `BootSequence` | The logo and the name fade in briefly (under a second), then it fades to the shell (click to skip). |
 | Top bar | `TopStatusBar` | Codename, live clock and mode/uptime/link status. Native traffic lights on macOS, custom window controls on Windows/Linux. Draggable region. |
 | Left rail | `SideNavigation` | Core · Editor · Terminal · Projects · Memory · Agents · System · Settings, plus which core it is linked to. Collapses to icons only on narrow widths. |
 | Center | the active module | See [Modules](#modules) below. |

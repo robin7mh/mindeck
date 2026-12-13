@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { TerminalSquare } from 'lucide-react'
 import { GlowBackground } from './GlowBackground'
 import { Panel } from '@/components/ui/Panel'
@@ -78,6 +78,8 @@ const show = (id: ModuleId) => useWorkspace.getState().show(id)
 export function AppShell() {
   const t = useT()
   const { booted, skip } = useBoot(BOOT_TOTAL_MS)
+  // The start screen stays until its fade-out has ended (it goes invisible first, then away).
+  const [bootGone, setBootGone] = useState(false)
   // Session uptime counts from boot. Only the top bar's indicator ticks — a
   // per-second state here would re-render every module, editor included.
   const [bootedAt, setBootedAt] = useState<number>()
@@ -195,7 +197,7 @@ export function AppShell() {
     <div className="relative flex h-screen min-h-[560px] w-screen flex-col overflow-hidden">
       <GlowBackground />
 
-      <AnimatePresence>{!booted && <BootSequence onSkip={skip} />}</AnimatePresence>
+      {!bootGone && <BootSequence leaving={booted} onSkip={skip} onGone={() => setBootGone(true)} />}
 
       {/* Top bar (zen mode: a slim strip) */}
       {zen ? (

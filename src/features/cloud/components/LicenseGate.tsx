@@ -4,6 +4,7 @@ import type { CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { MindeckMark } from '@/components/brand/MindeckMark'
+import { StartScreen } from '@/components/boot/BootSequence'
 import { GlowBackground } from '@/components/shell/GlowBackground'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
@@ -195,6 +196,7 @@ export function CloudScreen({ status, overlay }: { status: CloudStatus; overlay?
  * and terminals survive until the license is back.
  */
 export function LicenseGate({ children }: { children: ReactNode }) {
+  const t = useT()
   const status = useCloud((s) => s.status)
   const loadError = useCloud((s) => s.loadError)
   const [opened, setOpened] = useState(false)
@@ -218,7 +220,8 @@ export function LicenseGate({ children }: { children: ReactNode }) {
     )
   }
   if (status) return <CloudScreen status={status} />
-  return <Frame>{loadError ? <LoadFailed error={loadError} /> : <Checking />}</Frame>
+  // Waiting for the answer: the start screen's picture (it goes on into the start screen).
+  return loadError ? <Frame><LoadFailed error={loadError} /></Frame> : <StartScreen caption={t.cloud.checking} />
 }
 
 /** The core did not answer the status question (rare: it is the same process on desktop). */
