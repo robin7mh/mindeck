@@ -81,6 +81,8 @@ function fakeCloud(clock: { now: number }, k: KeyPair = keys()) {
     dev: undefined as string | undefined,
     certDev: undefined as string | undefined,
     fail: {} as Record<string, { status: number; body?: unknown }>,
+    /** What GET /v1/billing/price answers (the price and the waiver's words). */
+    price: { configured: true, price: { amount: 4900, currency: 'eur' }, waiver: { de: 'Ich verzichte.', en: 'I waive.' } } as Record<string, unknown>,
     /** Follower leases (POST /v1/license/follower-lease): how long, for whom, how marked; 'none' answers without one. */
     leaseTtl: 3600,
     leaseDev: undefined as string | undefined,
@@ -152,6 +154,8 @@ function fakeCloud(clock: { now: number }, k: KeyPair = keys()) {
       }
       case '/v1/billing/checkout':
         return json({ url: 'https://checkout.stripe.test/1' })
+      case '/v1/billing/price':
+        return json(s.price)
       case '/v1/me/ai':
         return json(s.ai)
       default:
@@ -888,11 +892,31 @@ describe('CloudService', () => {
     await t.svc.resendVerification()
     expect(t.cloud.last('/v1/auth/resend-verification')!.auth).toBe('Bearer ws_secret')
     expect(await t.svc.checkout()).toEqual({ url: 'https://checkout.stripe.test/1' })
+    expect(t.cloud.last('/v1/billing/checkout')!.body).toEqual({})
+    // Ticked: the cloud stores the waiver (in its own words) with the purchase.
+    await t.svc.checkout(true)
+    expect(t.cloud.last('/v1/billing/checkout')!.body).toEqual({ waiver: true })
     t.cloud.s.fail['/v1/billing/checkout'] = { status: 503, body: { error: { code: 'billing_unavailable' } } }
     await expect(t.svc.checkout()).rejects.toMatchObject({ code: 'billing_unavailable' })
     t.cloud.s.fail['/v1/billing/checkout'] = { status: 502 }
     await expect(t.svc.checkout()).rejects.toMatchObject({ code: 'http-502', message: 'Broken' })
     expect(t.svc.status().state).toBe('active')
+  })
+
+  it('the waiver’s words, as the cloud stores them: asked without a session, once', async () => {
+    const t = await setup()
+    t.cloud.s.price = { configured: false, price: null }
+    await expect(t.svc.waiver()).rejects.toMatchObject({ code: 'bad-response' }) // an older cloud: none
+    t.cloud.s.price = { configured: true, waiver: { de: 'Ich verzichte.', en: '' } }
+    await expect(t.svc.waiver()).rejects.toMatchObject({ code: 'bad-response' })
+    t.cloud.s.price = { configured: true, waiver: { de: 7, en: 'I waive.' } }
+    await expect(t.svc.waiver()).rejects.toMatchObject({ code: 'bad-response' })
+    t.cloud.s.price = { configured: true, waiver: { de: 'Ich verzichte.', en: 'I waive.' } }
+    expect(await t.svc.waiver()).toEqual({ de: 'Ich verzichte.', en: 'I waive.' })
+    expect(t.cloud.last('/v1/billing/price')).toMatchObject({ method: 'GET', auth: undefined })
+    const asked = t.cloud.s.calls.filter((c) => c.path === '/v1/billing/price').length
+    expect(await t.svc.waiver()).toEqual({ de: 'Ich verzichte.', en: 'I waive.' })
+    expect(t.cloud.s.calls.filter((c) => c.path === '/v1/billing/price')).toHaveLength(asked)
   })
 
   it('authenticated API calls for other features (Settings Sync): any method, signed in only', async () => {

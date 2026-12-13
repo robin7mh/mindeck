@@ -60,8 +60,7 @@ const test = base.extend<{ core: Core; paired: Page; shells: boolean }>({
     await page.goto(core.url)
     await page.getByLabel('Pairing code').fill(await core.code())
     await page.getByRole('button', { name: 'Pair device' }).click()
-    await page.getByText('click to skip').click()
-    await page.getByText('click to skip').waitFor({ state: 'detached' })
+    await page.locator('[data-boot]').waitFor({ state: 'detached' })
     await dismissTips(page)
     await use(page)
   }
@@ -130,7 +129,7 @@ test('adds a project and a vault through the folder browser; the editor reads it
 
   await paired.getByTitle('Memory', { exact: true }).click()
   await paired.getByText('Create Mindeck vault').click()
-  await expect(paired.getByText('Willkommen', { exact: true }).first()).toBeVisible()
+  await expect(paired.getByText('Welcome', { exact: true }).first()).toBeVisible()
   await expect(paired.getByLabel('Show vault in Finder')).toHaveCount(0)
 })
 
@@ -148,7 +147,7 @@ test.describe('with remote shells', () => {
   test('agents: streamed answer, a tool call behind an approval, the note lands in the vault', async ({ paired, core }) => {
     await paired.getByTitle('Memory', { exact: true }).click()
     await paired.getByText('Create Mindeck vault').click()
-    await expect(paired.getByText('Willkommen', { exact: true }).first()).toBeVisible()
+    await expect(paired.getByText('Welcome', { exact: true }).first()).toBeVisible()
 
     // ask from the Core dashboard — it opens the Agents module
     await paired.getByTitle('Core', { exact: true }).click()
@@ -207,7 +206,7 @@ test.describe('with remote shells', () => {
 
     await paired.getByTitle('Memory', { exact: true }).click()
     await paired.getByText('Create Mindeck vault').click()
-    await expect(paired.getByText('Willkommen', { exact: true }).first()).toBeVisible()
+    await expect(paired.getByText('Welcome', { exact: true }).first()).toBeVisible()
     await paired.getByTitle('Core', { exact: true }).click()
     await paired.getByLabel('Ask Mindeck').fill('Hallo Mindeck')
     await paired.getByLabel('Ask Mindeck').press('Enter')

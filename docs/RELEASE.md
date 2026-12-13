@@ -43,6 +43,12 @@ Repository → Settings → Secrets and variables → Actions.
 - `CSC_LINK` but incomplete `APPLE_*`: signed, not notarized — Gatekeeper still warns.
 - no Windows signing: the installer works, SmartScreen warns ("Windows protected your PC") until it gains reputation.
 
+**A beta before the certificates:** set the repository **variable** `ALLOW_UNSIGNED` to `true` (Settings → Secrets and variables → Actions → Variables), and a tag publishes those builds as a release:
+
+- macOS: signed ad hoc, not notarized. Users open it once via System Settings → Privacy & Security → *Open Anyway* (right-click → Open no longer does it since macOS 15). Squirrel.Mac only installs an update signed like the running app, and an ad hoc signature is unique to each build — so `build/afterPack.cjs` marks these builds (`Resources/update-mode` = `manual`) and they offer each new version as a DMG download instead of installing it (`manualUpdateFile` in `UpdateService.ts`, as for the `.deb`). The first build with a Developer ID updates itself again; users of an ad hoc build install it once by hand. macOS asks for the keychain password after each such install — tell users to choose *Always Allow*.
+- Windows: unsigned, SmartScreen warns; updates still install (no publisher to check).
+- Remove the variable once the certificates are in, so a missing secret stops a release again.
+
 Before anything is built, the workflow runs `npm run typecheck` and the unit tests (`npm run test:coverage`); the CD workflow does the same before it publishes the Docker image. Make both CI checks required for `main` and `develop` (Settings → Branches → branch protection) so nothing lands there untested.
 
 ## One-time setup
@@ -60,6 +66,8 @@ Before anything is built, the workflow runs `npm run typecheck` and the unit tes
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
 ```
+
+The tag must match `version` in `package.json` (and `package-lock.json`) — and carry no `-` for a release everyone gets.
 
 3. The workflow runs the tests, builds the Remote-SSH / Dev Containers server packages (linux x64 + arm64, each started once as a check), then the four app jobs (macOS ~20 min with notarization) with the packages' SHA-256 baked in, checks that every download, feed and server package is there, and publishes the release (a tag with `-`, like `v1.1.0-beta.1`, becomes a pre-release — the updater skips those).
 4. Check once on a second Mac and a Windows PC: download from the website, open — no Gatekeeper / SmartScreen warning — and sign in.

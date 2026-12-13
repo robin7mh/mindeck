@@ -347,7 +347,7 @@ async function startCore(): Promise<void> {
     updater: app.isPackaged ? autoUpdater : null,
     currentVersion: app.getVersion(),
     onStatus: (status) => broadcast('update:status', status),
-    // A .deb can't replace itself: the user downloads the new version.
+    // A .deb and a Mac build signed ad hoc can't replace themselves: the user downloads the new version.
     manualDownload: manualUpdateFile(process.platform, process.arch, process.resourcesPath)
   })
   const u = updates
@@ -361,6 +361,7 @@ async function startCore(): Promise<void> {
     settings: core.settings,
     secretsEncrypted: !!cipher && secretsProtected(),
     openPath: (path) => shell.openPath(path),
+    licensesFile: app.isPackaged ? join(process.resourcesPath, 'THIRD_PARTY_NOTICES.txt') : undefined,
     diagnostics: () => ({
       version: app.getVersion(),
       platform: process.platform,

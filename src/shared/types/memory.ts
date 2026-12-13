@@ -2,7 +2,7 @@
 // Files are the source of truth; everything here is a read model computed from
 // them. Pure module (no DOM/Node/Electron) so it compiles under both tsconfigs.
 
-/** Graph coloring: one color per top-level folder, or a single accent. */
+/** Graph coloring: one color per top-level folder, or a single one (the desktop: the app's accent). */
 export type GraphColorMode = 'colorful' | 'single'
 
 /** Palette keys — mapped to CSS tokens in the renderer (`--graph-<key>`). */
@@ -11,7 +11,10 @@ export type GraphColor = (typeof GRAPH_COLORS)[number]
 
 export interface GraphStyle {
   mode: GraphColorMode
-  /** Used in `single` mode. */
+  /**
+   * The phone app's color in `single` mode. The desktop draws `single` in the
+   * accent chosen under Settings → Appearance and keeps this as it is.
+   */
   color: GraphColor
 }
 

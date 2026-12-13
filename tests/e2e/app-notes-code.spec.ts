@@ -14,7 +14,7 @@ function today(): string {
 test('memory: a note with live preview and [[ completion, saved to disk — and today’s daily note', async ({ page, home }) => {
   await page.getByTitle('Memory', { exact: true }).click()
   await page.getByText('Create Mindeck vault').click()
-  await expect(page.getByText('Willkommen', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Welcome', { exact: true }).first()).toBeVisible()
 
   await page.getByRole('button', { name: 'New note' }).first().click()
   const title = page.getByPlaceholder('Note title…')
@@ -23,19 +23,19 @@ test('memory: a note with live preview and [[ completion, saved to disk — and 
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
   await editor.click()
-  await page.keyboard.type('# Big plan\n\nStart at [[Willk')
+  await page.keyboard.type('# Big plan\n\nStart at [[Welc')
   // the vault's notes, offered as you type
   const options = page.locator('.cm-tooltip-autocomplete [role="option"]')
   // picked with the mouse (Enter right after the list opens is a line break, by CodeMirror's design)
-  await options.filter({ hasText: 'Willkommen' }).click()
+  await options.filter({ hasText: 'Welcome' }).click()
   await page.keyboard.type(' today.')
   // Live Preview: a heading looks like one, the link like a link
   await expect(page.locator('.cm-line.cm-md-h1')).toContainText('Big plan')
-  await expect(page.locator('.cm-md-wikilink')).toContainText('Willkommen')
+  await expect(page.locator('.cm-md-wikilink')).toContainText('Welcome')
   await expect(page.locator('.cm-md-unresolved')).toHaveCount(0)
   await page.keyboard.press('Control+s')
   await expect(page.getByText('saved', { exact: true })).toBeVisible()
-  await expect.poll(() => (existsSync(join(home, 'vault', 'Plans.md')) ? readFileSync(join(home, 'vault', 'Plans.md'), 'utf8') : '')).toContain('Start at [[Willkommen]] today.')
+  await expect.poll(() => (existsSync(join(home, 'vault', 'Plans.md')) ? readFileSync(join(home, 'vault', 'Plans.md'), 'utf8') : '')).toContain('Start at [[Welcome]] today.')
 
   // today's daily note: created once, in its folder
   await page.getByRole('button', { name: 'Today' }).click()

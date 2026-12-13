@@ -20,8 +20,7 @@ test('a first start opens the setup over the window; skipping it leaves the Comm
   await expect(setup).toBeVisible()
   await setup.getByRole('button', { name: 'Skip setup' }).click()
   await expect(setup).toBeHidden()
-  const boot = page.getByText('click to skip')
-  if (await boot.isVisible()) await boot.click()
+  await page.locator('[data-boot]').waitFor({ state: 'detached' })
   await expect(page.getByText('Command Center').first()).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('mindeck.onboarding'))).toContain('"done":true')
 })
@@ -115,7 +114,7 @@ test('split screen from the top bar; the command palette brings a module into th
 test('memory: creates the starter vault, writes a note to disk and links it', async ({ page, home }) => {
   await page.getByTitle('Memory', { exact: true }).click()
   await page.getByText('Create Mindeck vault').click()
-  await expect(page.getByText('Willkommen', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Welcome', { exact: true }).first()).toBeVisible()
 
   await page.getByRole('button', { name: 'New note' }).first().click()
   const title = page.getByPlaceholder('Note title…')
@@ -123,15 +122,15 @@ test('memory: creates the starter vault, writes a note to disk and links it', as
   await title.press('Enter')
   const editor = page.locator('.cm-content')
   await expect(editor).toBeVisible()
-  await editor.fill('Written by Playwright, see [[Willkommen]]')
+  await editor.fill('Written by Playwright, see [[Welcome]]')
   await page.keyboard.press('Control+s')
   await expect(page.getByText('saved', { exact: true })).toBeVisible()
 
   const file = join(home, 'vault', 'E2E Note.md')
   await expect.poll(() => existsSync(file)).toBe(true)
   await page.getByTitle('Read (⌘E)').click()
-  await expect(page.locator('.md-prose a.wikilink')).toHaveText('Willkommen')
-  await expect(page.getByTitle('This note links to it')).toHaveText('Willkommen')
+  await expect(page.locator('.md-prose a.wikilink')).toHaveText('Welcome')
+  await expect(page.getByTitle('This note links to it')).toHaveText('Welcome')
 })
 
 test('projects: adds a git folder through the (stubbed) native picker', async ({ app, page }) => {

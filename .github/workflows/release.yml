@@ -7,8 +7,11 @@
 # arm64) are built first: the app bakes in their SHA-256 and checks every
 # package against it. Nothing is built before typecheck and unit tests pass,
 # and a tag without the signing secrets fails instead of shipping unsigned
-# installers. A manual run builds everything and keeps it as workflow
-# artifacts — no release (unsigned is allowed there). Secrets: docs/RELEASE.md.
+# installers — unless the repository variable ALLOW_UNSIGNED is "true" (a beta
+# before the certificates: macOS signed ad hoc, which then offers each update as
+# a download instead of installing it; Windows unsigned, SmartScreen warns).
+# A manual run builds everything and keeps it as workflow artifacts — no
+# release (unsigned is allowed there). Secrets: docs/RELEASE.md.
 # This is the one workflow that publishes a tag's release, and only once all of
 # it is built: `releases/latest` is what every updater and download link reads.
 name: Release
@@ -211,13 +214,15 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ALLOW_UNSIGNED: ${{ vars.ALLOW_UNSIGNED }}
         run: |
           args=(--mac --arm64 --x64 --publish never)
-          # A release reaches every user through the updater: signed and notarized, or not at all.
-          release=$([[ "$GITHUB_REF" == refs/tags/v* ]] && echo 1 || true)
+          # A release reaches every user through the updater: signed and notarized, or not at all —
+          # unless ALLOW_UNSIGNED is "true" (a beta before the Apple Developer Program, docs/RELEASE.md).
+          release=$([[ "$GITHUB_REF" == refs/tags/v* && "$ALLOW_UNSIGNED" != true ]] && echo 1 || true)
           if [ -z "$CSC_LINK" ]; then
-            if [ -n "$release" ]; then echo "::error::CSC_LINK is not set — a release must be signed and notarized (docs/RELEASE.md)."; exit 1; fi
-            echo "::warning::CSC_LINK is not set — the macOS build is NOT signed or notarized; Gatekeeper blocks it on other Macs."
+            if [ -n "$release" ]; then echo "::error::CSC_LINK is not set — a release must be signed and notarized, or the variable ALLOW_UNSIGNED true (docs/RELEASE.md)."; exit 1; fi
+            echo "::warning::CSC_LINK is not set — the macOS build is NOT signed or notarized; Gatekeeper blocks it on other Macs, and it updates by download (build/afterPack.cjs)."
             unset CSC_LINK CSC_KEY_PASSWORD
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             # Ad hoc, not unsigned: the flipped fuses break Electron's signature, and macOS kills an unsigned
@@ -225,7 +230,7 @@ jobs:
             args+=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
             unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
           elif [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            if [ -n "$release" ]; then echo "::error::APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID are incomplete — a release must be notarized."; exit 1; fi
+            if [ -n "$release" ]; then echo "::error::APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID are incomplete — a release must be notarized, or the variable ALLOW_UNSIGNED true."; exit 1; fi
             echo "::warning::APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID are incomplete — signed, but NOT notarized."
             unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
           fi
@@ -243,6 +248,7 @@ jobs:
           AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.AZURE_CODE_SIGNING_ACCOUNT }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
           AZURE_PUBLISHER_NAME: ${{ secrets.AZURE_PUBLISHER_NAME }}
+          ALLOW_UNSIGNED: ${{ vars.ALLOW_UNSIGNED }}
         run: |
           args=(--win --x64 --arm64 --publish never)
           export CSC_IDENTITY_AUTO_DISCOVERY=false
@@ -257,8 +263,8 @@ jobs:
               "-c.win.azureSignOptions.certificateProfileName=$AZURE_CERT_PROFILE"
               "-c.win.azureSignOptions.publisherName=$AZURE_PUBLISHER_NAME"
             )
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "::error::Neither WIN_CSC_LINK nor the AZURE_* secrets are set — a release must be signed (docs/RELEASE.md)."
+          elif [[ "$GITHUB_REF" == refs/tags/v* && "$ALLOW_UNSIGNED" != true ]]; then
+            echo "::error::Neither WIN_CSC_LINK nor the AZURE_* secrets are set — a release must be signed, or the variable ALLOW_UNSIGNED true (docs/RELEASE.md)."
             exit 1
           else
             echo "::warning::Neither WIN_CSC_LINK nor the AZURE_* secrets are set — the Windows installer is NOT signed; SmartScreen warns on every download."

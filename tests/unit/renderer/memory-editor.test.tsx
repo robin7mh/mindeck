@@ -8,6 +8,7 @@ import { GraphStyleControl } from '@/features/memory/components/GraphStyleContro
 import { NoteList } from '@/features/memory/components/NoteList'
 import { NoteEditor } from '@/features/memory/components/NoteEditor'
 import { PaneContext } from '@/features/workspace/pane'
+import { intlLocale } from '@/lib/i18n'
 
 const meta = (path: string, extra: Partial<NoteMeta> = {}): NoteMeta => ({
   path,
@@ -20,20 +21,24 @@ const meta = (path: string, extra: Partial<NoteMeta> = {}): NoteMeta => ({
 })
 
 describe('GraphStyleControl', () => {
-  it('switches mode and picks a single color', () => {
+  it('colorful or single — single is the accent (no swatches); the phone’s own color rides along', () => {
     const onChange = vi.fn()
-    const { rerender } = render(<GraphStyleControl style={{ mode: 'colorful', color: 'cyan' }} onChange={onChange} />)
-    expect(screen.queryByLabelText('Graph color blue')).toBeNull()
-    fireEvent.click(screen.getByText('Single'))
-    expect(onChange).toHaveBeenLastCalledWith({ mode: 'single', color: 'cyan' })
+    const { rerender } = render(<GraphStyleControl style={{ mode: 'colorful', color: 'pink' }} onChange={onChange} />)
+    expect(screen.getByRole('radiogroup', { name: 'Graph colors' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Colorful' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: 'Single' })).toHaveAttribute('title', 'Single — in your accent color (Settings → Appearance)')
+    expect(screen.queryByLabelText(/Graph color /)).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Colorful' })) // on already: nothing to save
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('radio', { name: 'Single' }))
+    expect(onChange).toHaveBeenLastCalledWith({ mode: 'single', color: 'pink' })
 
-    rerender(<GraphStyleControl style={{ mode: 'single', color: 'cyan' }} onChange={onChange} />)
-    expect(screen.getByLabelText('Graph color cyan').className).toContain('ring-2')
-    expect(screen.getByLabelText('Graph color blue').className).not.toContain('ring-2')
-    fireEvent.click(screen.getByLabelText('Graph color blue'))
-    expect(onChange).toHaveBeenLastCalledWith({ mode: 'single', color: 'blue' })
-    fireEvent.click(screen.getByText('Colorful'))
-    expect(onChange).toHaveBeenLastCalledWith({ mode: 'colorful', color: 'cyan' })
+    // a narrow pane: icons only, the names stay
+    rerender(<GraphStyleControl style={{ mode: 'single', color: 'pink' }} onChange={onChange} labelClassName="hidden" />)
+    expect(screen.getByText('Single')).toHaveClass('hidden')
+    expect(screen.getByRole('radio', { name: 'Single' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Colorful' }))
+    expect(onChange).toHaveBeenLastCalledWith({ mode: 'colorful', color: 'pink' })
   })
 })
 
@@ -58,6 +63,8 @@ function listProps(over: Partial<Parameters<typeof NoteList>[0]> = {}) {
     openFolders: ['Ideen', 'Ideen/Sub', 'Leer', 'Loose', 'Zeta'],
     onToggleFolder: vi.fn(),
     onShowInFinder: vi.fn(),
+    onCollapseAll: vi.fn(),
+    canCollapse: true,
     onSearch: vi.fn(),
     onOpen: vi.fn(),
     onStartCreate: vi.fn(),
@@ -93,12 +100,13 @@ describe('NoteList', () => {
   it('groups notes by folder (root first, sorted), marks the active note and link counts', () => {
     const p = listProps()
     const { container } = render(<OpenList {...p} />)
-    const folderNames = [...container.querySelectorAll('span.truncate.font-sans.text-\\[12px\\]')].map((e) => e.textContent)
+    const folderNames = [...container.querySelectorAll('span.truncate.font-medium.text-text-secondary')].map((e) => e.textContent)
     expect(folderNames).toEqual(['Ideen', 'Ideen/Sub', 'Leer', 'Loose', 'Zeta'])
-    const titles = [...container.querySelectorAll('span.min-w-0.flex-1.truncate')].map((e) => e.textContent)
+    const titles = [...container.querySelectorAll('button > span.min-w-0.flex-1.truncate')].map((e) => e.textContent)
     expect(titles.slice(0, 2)).toEqual(['Alpha', 'Root'])
     expect(screen.getByText('A').closest('button')!.className).toContain('bg-cyan/8')
     expect(screen.getByText('Root').nextElementSibling).toHaveTextContent('2') // link count
+    expect(screen.getByText('Root').nextElementSibling).toHaveAttribute('title', '2 connections')
     expect(screen.getByText('Alpha').nextElementSibling).toBeNull()
     expect(screen.getAllByText('Empty — drop notes here')).toHaveLength(2) // Leer, Zeta
 
@@ -119,32 +127,28 @@ describe('NoteList', () => {
     expect(p.onStartCreate).toHaveBeenCalledWith('folder', '')
   })
 
-  it('a row of tools spread over its width — search, the vault in the Finder, new note, new folder; the magnifier turns it into the search field', () => {
+  it('the search field over a row of tools — new note, new folder, the vault in the Finder, collapse all', () => {
     const p = listProps()
     const { rerender } = render(<NoteList {...p} />)
-    // the tools, in their order — no search field yet
-    const row = screen.getByRole('button', { name: 'Search memory…' }).parentElement!
-    expect([...row.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Search memory…', 'Show vault in Finder', 'New note', 'New folder'])
-    expect(row).toHaveClass('justify-around')
-    expect(screen.queryByRole('textbox', { name: 'Search memory…' })).toBeNull()
+    const row = screen.getByRole('button', { name: 'New note' }).parentElement!
+    expect(row).toHaveTextContent('Notes')
+    expect([...row.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['New note', 'New folder', 'Show vault in Finder', 'Collapse all folders'])
     fireEvent.click(screen.getByRole('button', { name: 'Show vault in Finder' }))
     expect(p.onShowInFinder).toHaveBeenCalled()
-    // the magnifier: the other tools go, the field takes the row, the caret in it
-    fireEvent.click(screen.getByRole('button', { name: 'Search memory…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all folders' }))
+    expect(p.onCollapseAll).toHaveBeenCalled()
+    // the field is always there; Escape empties it
     const field = screen.getByRole('textbox', { name: 'Search memory…' })
-    expect(field).toHaveFocus()
-    expect(screen.queryByRole('button', { name: 'New note' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull()
-    // Escape empties it and brings the tools back
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
     fireEvent.change(field, { target: { value: 'ide' } })
     fireEvent.keyDown(field, { key: 'a' })
-    expect(screen.getByRole('textbox', { name: 'Search memory…' })).toBeInTheDocument()
+    expect(field).toHaveValue('ide')
     fireEvent.keyDown(field, { key: 'Escape' })
+    expect(field).toHaveValue('')
     expect(p.onSearch).toHaveBeenLastCalledWith('')
-    expect(screen.queryByRole('textbox', { name: 'Search memory…' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'New note' })).toBeInTheDocument()
-    // the web UI has no Finder: no such tool
-    rerender(<NoteList {...p} onShowInFinder={undefined} />)
+    // nothing open → nothing to collapse; the web UI has no Finder
+    rerender(<NoteList {...p} canCollapse={false} onShowInFinder={undefined} />)
+    expect(screen.getByRole('button', { name: 'Collapse all folders' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Show vault in Finder' })).toBeNull()
   })
 
@@ -153,13 +157,13 @@ describe('NoteList', () => {
     expect(screen.getByRole('textbox', { name: 'Search memory…' })).toHaveValue('ide')
   })
 
-  it('folder dots follow the graph style', () => {
+  it('folder dots follow the graph style — single is the accent', () => {
     const { container, rerender } = render(<NoteList {...listProps()} />)
     const dots = () => [...container.querySelectorAll<HTMLElement>('span.h-1\\.5.w-1\\.5')].map((e) => e.style.background)
     expect(dots()[0]).toBe('rgb(var(--graph-blue))') // Ideen → slot 1
     expect(dots()[2]).toBe('rgb(var(--graph-cyan))') // Leer → no slot → 0
     rerender(<NoteList {...listProps({ style: { mode: 'single', color: 'pink' } })} />)
-    expect(new Set(dots())).toEqual(new Set(['rgb(var(--graph-pink))']))
+    expect(new Set(dots())).toEqual(new Set(['rgb(var(--accent-cyan))']))
   })
 
   it('debounces the search, shows hits and clears', async () => {
@@ -170,7 +174,6 @@ describe('NoteList', () => {
       vi.advanceTimersByTime(200)
     })
     expect(p.onSearch).toHaveBeenLastCalledWith('')
-    fireEvent.click(screen.getByRole('button', { name: 'Search memory…' }))
     fireEvent.change(screen.getByPlaceholderText('Search memory…'), { target: { value: 'ide' } })
     act(() => {
       vi.advanceTimersByTime(200)
@@ -190,18 +193,20 @@ describe('NoteList', () => {
       />
     )
     expect(screen.getByText('4 results')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New note' })).toBeNull() // the results take the tools' place
     // Matches are marked, in titles and snippets; an empty snippet shows no line.
     expect([...document.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['Ide', 'ide', 'ide'])
     expect(screen.getAllByRole('button').find((b) => b.textContent === 'Ideen')!.querySelectorAll(':scope > span').length).toBe(1)
     expect(screen.getByText('two', { exact: false }).textContent).toBe('one ide two ide')
-    expect(screen.getByText('aaa').closest('button')!.className).toContain('border-cyan/40')
-    expect(screen.getByText('rrr').closest('button')!.className).toContain('border-transparent')
+    expect(screen.getByText('aaa').closest('button')!.className).toContain('bg-cyan/8')
+    expect(screen.getByText('rrr').closest('button')!.className).not.toContain('bg-cyan/8')
     fireEvent.click(screen.getByText('rrr'))
     expect(p.onOpen).toHaveBeenCalledWith('Root.md')
-    // the X closes the search: emptied, the tools back
-    fireEvent.click(screen.getByLabelText('Close search'))
-    expect(screen.queryByLabelText('Close search')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Search memory…' })).toBeInTheDocument()
+    // the X empties the field
+    fireEvent.click(screen.getByLabelText('Clear search'))
+    expect(screen.getByPlaceholderText('Search memory…')).toHaveValue('')
+    expect(p.onSearch).toHaveBeenLastCalledWith('')
+    expect(screen.queryByLabelText('Clear search')).toBeNull()
     vi.useRealTimers()
   })
 
@@ -373,6 +378,8 @@ describe('NoteEditor', () => {
         created: date,
         updated: '2026-01-02T10:00:00Z',
         bogus: '2026-99-99T99:99',
+        start: '2026-09-01',
+        nonsense: '2026-13-45',
         list: ['a', 'b'],
         obj: { k: 1 },
         nothing: null,
@@ -388,6 +395,9 @@ describe('NoteEditor', () => {
     expect(screen.getByText(date.toLocaleString())).toBeInTheDocument()
     expect(screen.getByText(new Date('2026-01-02T10:00:00Z').toLocaleString())).toBeInTheDocument()
     expect(screen.getByText('2026-99-99T99:99')).toBeInTheDocument()
+    // a day reads like one, in the user's format; a day that isn't one stays as written
+    expect(screen.getByText('start').nextElementSibling).toHaveTextContent(new Date(2026, 8, 1).toLocaleDateString(intlLocale(), { dateStyle: 'medium' }))
+    expect(screen.getByText('2026-13-45')).toBeInTheDocument()
     expect(screen.getByText('a, b')).toBeInTheDocument()
     expect(screen.getByText('{"k":1}')).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
@@ -397,6 +407,17 @@ describe('NoteEditor', () => {
     expect(screen.getByText('unsaved')).toBeInTheDocument()
     rerender(<NoteEditor {...editorProps({ note, saving: true })} />)
     expect(screen.getByText('saving')).toBeInTheDocument()
+  })
+
+  it('“Ask an agent” hands the note over — only where an agent can be reached', () => {
+    const onAskAgent = vi.fn()
+    const { rerender } = render(<NoteEditor {...editorProps({ onAskAgent })} />)
+    const ask = screen.getByRole('button', { name: 'Ask an agent' })
+    expect(ask).toHaveAttribute('title', 'Ask an agent about this note — it reads the file')
+    fireEvent.click(ask)
+    expect(onAskAgent).toHaveBeenCalledTimes(1)
+    rerender(<NoteEditor {...editorProps()} />)
+    expect(screen.queryByRole('button', { name: 'Ask an agent' })).toBeNull()
   })
 
   it('root note without type/tags/properties; empty body invites editing', () => {
@@ -412,7 +433,8 @@ describe('NoteEditor', () => {
   it('mode buttons (Live, Source, Read), the editor and keyboard shortcuts', () => {
     const p = editorProps()
     const { rerender, container } = render(<NoteEditor {...p} />)
-    expect(screen.getByTitle('Read (⌘E)')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('radiogroup', { name: 'Mode' })).toBeInTheDocument()
+    expect(screen.getByTitle('Read (⌘E)')).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(screen.getByTitle(/^Live Preview/))
     expect(p.onSource).toHaveBeenLastCalledWith(false)
     fireEvent.click(screen.getByTitle('Source — plain Markdown'))
@@ -429,7 +451,7 @@ describe('NoteEditor', () => {
     expect(p.onMode).toHaveBeenCalledTimes(2)
 
     rerender(<NoteEditor {...p} mode="edit" />)
-    expect(screen.getByTitle(/^Live Preview/)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTitle(/^Live Preview/)).toHaveAttribute('aria-checked', 'true')
     fireEvent.keyDown(window, { key: 'e', ctrlKey: true })
     expect(p.onMode).toHaveBeenLastCalledWith('preview')
     const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
@@ -438,7 +460,7 @@ describe('NoteEditor', () => {
     expect(p.onDraft).toHaveBeenCalledWith(`typed ${p.draft}`)
 
     rerender(<NoteEditor {...p} mode="edit" source />)
-    expect(screen.getByTitle('Source — plain Markdown')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTitle('Source — plain Markdown')).toHaveAttribute('aria-checked', 'true')
 
     // next to the editor, without the focus: ⌘S is the editor's
     const { unmount } = render(
@@ -586,14 +608,17 @@ describe('NoteEditor', () => {
     expect(screen.queryByText('Move to trash?')).toBeNull()
   })
 
-  it('connections: outgoing and (deduplicated) backlinks open and disconnect', () => {
+  it('connections: outgoing and (deduplicated) backlinks open, disconnect and fold away', () => {
     const note = baseNote({
       links: { Other: 'Other.md', Self: 'Ideen/Sub/Plan.md', Gone: 'Gone.md', Ghost: null, W: 'Mindeck.md' },
       backlinks: [meta('Other.md'), meta('Projekte/Mindeck Pro.md')]
     })
     const p = editorProps({ note })
     render(<NoteEditor {...p} />)
-    expect(screen.getByText('4')).toBeInTheDocument() // 2 outgoing + 2 backlinks
+    // 2 outgoing + 1 backlink: "Other" links both ways and shows (and counts) once
+    const fold = screen.getByRole('button', { name: /^Connections/ })
+    expect(fold).toHaveTextContent(/^Connections3$/)
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getAllByTitle('This note links to it').map((b) => b.textContent)).toEqual(['Mindeck', 'Other'])
     expect(screen.getAllByTitle('It links to this note').map((b) => b.textContent)).toEqual(['Mindeck Pro'])
     fireEvent.click(screen.getByTitle('It links to this note'))
@@ -604,6 +629,14 @@ describe('NoteEditor', () => {
     expect(p.onUnlink).toHaveBeenCalledWith('Ideen/Sub/Plan.md', 'Other.md')
     fireEvent.click(screen.getByLabelText('Disconnect Mindeck Pro'))
     expect(p.onUnlink).toHaveBeenCalledWith('Projekte/Mindeck Pro.md', 'Ideen/Sub/Plan.md')
+
+    // folded: only the count and "Connect" stay
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByTitle('It links to this note')).toBeNull()
+    expect(screen.getByText('Connect')).toBeInTheDocument()
+    fireEvent.click(fold)
+    expect(screen.getByTitle('It links to this note')).toBeInTheDocument()
   })
 
   it('Connect picker: ranks matches, picks by click or Enter, closes on Escape/outside', () => {

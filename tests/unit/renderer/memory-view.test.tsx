@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBridge, installRemote } from './bridge'
 import type { Note, VaultStatus } from '@shared/types/memory'
@@ -16,7 +17,7 @@ vi.mock('@/features/memory/components/GraphView', async (orig) => ({
   ...(await orig<typeof import('@/features/memory/components/GraphView')>()),
   GraphView: (p: Record<string, unknown>) => {
     seen.graph = p
-    return <div>GRAPH</div>
+    return <div>GRAPH{p.controls as ReactNode}</div>
   }
 }))
 vi.mock('@/features/memory/components/NoteEditor', () => ({
@@ -29,6 +30,7 @@ vi.mock('@/features/memory/components/NoteEditor', () => ({
 import { MemoryView } from '@/features/memory/components/MemoryView'
 import { PaneContext } from '@/features/workspace/pane'
 import { useMemory } from '@/features/memory/store'
+import { useAgents } from '@/features/agents/sessions'
 
 const initial = useMemory.getState()
 const status = (over: Partial<VaultStatus> = {}): VaultStatus => ({
@@ -120,33 +122,33 @@ describe('MemoryView', () => {
     expect(screen.getByText('Vault not found: /Volumes/X/vault')).toBeInTheDocument()
   })
 
-  it('graph view: style control, view switch, new note, vault actions, error banner', () => {
+  it('graph view: style control over the graph, view switch, new note, vault actions, error banner', () => {
     installBridge()
     const a = spyActions()
     useMemory.setState({ status: status(), view: 'graph', graph: { nodes: [], edges: [] }, notes: [], error: 'boom' })
     render(<MemoryView />)
     expect(screen.getByText('GRAPH')).toBeInTheDocument()
-    expect(screen.getByText('~/Mindeck/vault')).toBeInTheDocument()
-    expect(screen.getByText('boom')).toBeInTheDocument()
+    // the vault: its name and how many notes, the folder in the tooltip
+    expect(screen.getByText('0 notes')).toBeInTheDocument()
+    expect(screen.getByText('vault').parentElement).toHaveAttribute('title', '/Users/robin/Mindeck/vault')
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
     fireEvent.click(screen.getByLabelText('Dismiss'))
     expect(a.clearError).toHaveBeenCalled()
 
-    fireEvent.click(screen.getByText('Colorful'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Colorful' }))
     expect(a.setGraphStyle).toHaveBeenCalledWith({ mode: 'colorful', color: 'pink' })
-    fireEvent.click(screen.getByText('Note'))
+    expect(screen.getByRole('radio', { name: 'Graph' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Note' }))
     expect(a.setView).toHaveBeenCalledWith('note')
-    fireEvent.click(screen.getByText('Graph'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Graph' }))
     expect(a.setView).toHaveBeenCalledWith('graph')
-    fireEvent.click(screen.getByText('New note'))
+    fireEvent.click(screen.getByRole('button', { name: 'New note' }))
     expect(a.startCreate).toHaveBeenCalledWith('note', '')
-    // the vault in the Finder: a tool over the notes now, not in the vault's line
+    // the vault in the Finder and "Collapse all" are tools over the notes, not in the vault's line
     expect(screen.queryByLabelText('Show vault in Finder')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Collapse all folders' })).toBeNull()
     fireEvent.click(screen.getByLabelText('Open another vault'))
     expect(a.pickVault).toHaveBeenCalled()
-    // "Collapse all" sits in the vault's line, right of it — with no folder open, nothing to do
-    const collapse = screen.getByRole('button', { name: 'Collapse all folders' })
-    expect(screen.getByLabelText('Open another vault').nextElementSibling).toBe(collapse)
-    expect(collapse).toBeDisabled()
 
     const g = seen.graph as { onOpen(p: string): void; onOpenGhost(t: string): void; style: unknown }
     expect(g.style).toEqual({ mode: 'single', color: 'pink' })
@@ -158,6 +160,8 @@ describe('MemoryView', () => {
     const l = seen.list as Record<string, (...args: string[]) => void>
     l.onShowInFinder()
     expect(a.reveal).toHaveBeenCalled()
+    l.onCollapseAll()
+    expect(a.collapseAll).toHaveBeenCalled()
     l.onToggleFolder('X')
     expect(a.toggleFolder).toHaveBeenCalledWith('X')
     l.onOpen('B.md')
@@ -176,17 +180,16 @@ describe('MemoryView', () => {
     const notes = [{ path: 'Ich/A.md', title: 'A', folder: 'Ich', tags: [], modifiedAt: '', linkCount: 0 }, { path: 'Root.md', title: 'Root', folder: '', tags: [], modifiedAt: '', linkCount: 0 }]
     useMemory.setState({ status: status(), view: 'graph', graph: { nodes: [], edges: [] }, notes, folders: ['Leer'], openFolders: ['Weg'] })
     render(<MemoryView />)
-    const collapse = screen.getByRole('button', { name: 'Collapse all folders' })
-    expect(collapse).toBeDisabled() // only a folder that's gone is "open"
+    const canCollapse = () => (seen.list as { canCollapse: boolean }).canCollapse
+    expect(canCollapse()).toBe(false) // only a folder that's gone is "open"
     act(() => useMemory.setState({ openFolders: ['Ich'] })) // a folder of a note
-    expect(collapse).toBeEnabled()
+    expect(canCollapse()).toBe(true)
     act(() => useMemory.setState({ openFolders: ['Leer'] })) // an empty folder
-    expect(collapse).toBeEnabled()
-    fireEvent.click(collapse)
-    expect(a.collapseAll).toHaveBeenCalled()
+    expect(canCollapse()).toBe(true)
+    expect((seen.list as { onCollapseAll: unknown }).onCollapseAll).toBe(a.collapseAll)
   })
 
-  it('note view: the editor and its callbacks; default style; Windows home shortening', () => {
+  it('note view: the editor and its callbacks; default style; no agent to ask without a way there', () => {
     const a = spyActions()
     useMemory.setState({
       status: { ...status({ root: 'C:\\Users\\robin\\vault' }), graphStyle: undefined as never },
@@ -196,8 +199,8 @@ describe('MemoryView', () => {
     })
     render(<MemoryView />)
     expect(screen.getByText('EDITOR')).toBeInTheDocument()
-    expect(screen.getByText('~\\vault')).toBeInTheDocument()
     expect(screen.queryByText('Colorful')).toBeNull() // style control only in graph view
+    expect((seen.editor as { onAskAgent?: unknown }).onAskAgent).toBeUndefined()
     expect((seen.list as { style: unknown }).style).toEqual({ mode: 'colorful', color: 'cyan' })
 
     const e = seen.editor as Record<string, (...args: string[]) => void>
@@ -223,11 +226,24 @@ describe('MemoryView', () => {
     expect(a.trash).toHaveBeenCalledWith('A.md')
   })
 
+  it('“Ask an agent”: the agent dialog with the note’s file in the prompt, then the Agents module', () => {
+    installBridge()
+    spyActions()
+    useAgents.setState({ dialog: undefined })
+    const onNavigate = vi.fn()
+    useMemory.setState({ status: status(), view: 'note', note, notes: [] })
+    render(<MemoryView onNavigate={onNavigate} />)
+    act(() => (seen.editor as { onAskAgent(): void }).onAskAgent())
+    expect(useAgents.getState().dialog?.prompt).toBe('Read my note “A” (/Users/robin/Mindeck/vault/A.md) — ')
+    expect(onNavigate).toHaveBeenCalledWith('agents')
+  })
+
   it('graph view without a graph yet, and no note open', () => {
     spyActions()
     useMemory.setState({ status: status(), view: 'graph', graph: undefined, note: undefined, notes: [] })
     const { rerender } = render(<MemoryView />)
     expect(screen.getByText('Select a note, or create one')).toBeInTheDocument()
+    expect(screen.getByText(/open today’s note with ⌘⇧D/)).toBeInTheDocument()
     act(() => useMemory.setState({ view: 'graph', note }))
     rerender(<MemoryView />)
     expect(screen.getByText('EDITOR')).toBeInTheDocument()
@@ -245,7 +261,7 @@ describe('MemoryView · daily notes and templates', () => {
     useMemory.setState({ status: status(), view: 'graph', graph: { nodes: [], edges: [] }, notes: [] })
     const { unmount } = render(<MemoryView />)
     expect(screen.queryByLabelText('New note from template')).toBeNull() // no templates yet
-    fireEvent.click(screen.getByText('Today'))
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }))
     fireEvent.keyDown(window, { key: 'D', metaKey: true, shiftKey: true })
     fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true })
     fireEvent.keyDown(window, { key: 'd', metaKey: true })

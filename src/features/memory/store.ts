@@ -243,7 +243,7 @@ export const useMemory = create<MemoryState>((set, get) => {
         // Memory was off screen (it follows the vault only while it shows): the note may have moved on.
         if (note) await followOpen({})
         else if (notes.length) {
-          const first = notes.find((n) => /^willkommen\.md$/i.test(n.path)) ?? notes[0]
+          const first = notes.find((n) => /^(welcome|willkommen)\.md$/i.test(n.path)) ?? notes[0]
           await get().open(first.path)
           // The note opened by itself at the start: the folders stay closed until the user opens one.
           set({ view: 'graph', openFolders: [] })

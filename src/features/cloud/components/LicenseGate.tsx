@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CirclePause, Hourglass, Loader2, LogOut, MailCheck, Monitor, RefreshCw, ShoppingCart, UserRound, WifiOff } from 'lucide-react'
+import { CirclePause, Hourglass, Loader2, LogOut, MailCheck, Monitor, RefreshCw, UserRound, WifiOff } from 'lucide-react'
 import type { CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { MindeckMark } from '@/components/brand/MindeckMark'
+import { StartScreen } from '@/components/boot/BootSequence'
 import { GlowBackground } from '@/components/shell/GlowBackground'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useOverlay } from '@/lib/overlay'
 import { useCloud } from '../store'
-import { CloudNotice, primaryButton, quietButton, SignInForm } from './CloudForms'
+import { BuyAction, CloudNotice, primaryButton, quietButton, SignInForm } from './CloudForms'
 
 function Frame({ children, overlay }: { children: ReactNode; overlay?: boolean }) {
   const t = useT()
@@ -55,6 +56,7 @@ function Locked({
   intro,
   email,
   primary,
+  action,
   secondary,
   signOut = true
 }: {
@@ -62,14 +64,16 @@ function Locked({
   title: string
   intro: string
   email?: string
-  primary: { label: string; icon: typeof WifiOff; run: () => void }
+  /** The main button — or, as `action`, something of its own in its place (buying: BuyAction). */
+  primary?: { label: string; icon: typeof WifiOff; run: () => void }
+  action?: ReactNode
   secondary?: { label: string; run: () => void }
   signOut?: boolean
 }) {
   const t = useT()
   const busy = useCloud((s) => s.busy)
   const checkoutUrl = useCloud((s) => s.checkoutUrl)
-  const Primary = primary.icon
+  const Primary = primary?.icon
   return (
     <Panel title={title} corners>
       <div className="flex flex-col gap-3.5 py-1">
@@ -83,10 +87,13 @@ function Locked({
             {t.cloud.openCheckout}
           </a>
         )}
-        <button type="button" disabled={busy} onClick={primary.run} className={primaryButton}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Primary size={14} />}
-          {primary.label}
-        </button>
+        {action}
+        {primary && Primary && (
+          <button type="button" disabled={busy} onClick={primary.run} className={primaryButton}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Primary size={14} />}
+            {primary.label}
+          </button>
+        )}
         <div className="flex flex-wrap gap-2">
           {secondary && (
             <button type="button" disabled={busy} onClick={secondary.run} className={cn(quietButton, 'flex-1')}>
@@ -172,7 +179,7 @@ export function CloudScreen({ status, overlay }: { status: CloudStatus; overlay?
         title={t.cloud.expiredTitle}
         intro={t.cloud.expiredIntro}
         email={status.account?.email}
-        primary={{ label: t.cloud.buy, icon: ShoppingCart, run: () => void cloud.buy() }}
+        action={<BuyAction />}
         secondary={{ label: t.cloud.checkAgain, run: refresh }}
       />
     )
@@ -189,6 +196,7 @@ export function CloudScreen({ status, overlay }: { status: CloudStatus; overlay?
  * and terminals survive until the license is back.
  */
 export function LicenseGate({ children }: { children: ReactNode }) {
+  const t = useT()
   const status = useCloud((s) => s.status)
   const loadError = useCloud((s) => s.loadError)
   const [opened, setOpened] = useState(false)
@@ -212,7 +220,8 @@ export function LicenseGate({ children }: { children: ReactNode }) {
     )
   }
   if (status) return <CloudScreen status={status} />
-  return <Frame>{loadError ? <LoadFailed error={loadError} /> : <Checking />}</Frame>
+  // Waiting for the answer: the start screen's picture (it goes on into the start screen).
+  return loadError ? <Frame><LoadFailed error={loadError} /></Frame> : <StartScreen caption={t.cloud.checking} />
 }
 
 /** The core did not answer the status question (rare: it is the same process on desktop). */

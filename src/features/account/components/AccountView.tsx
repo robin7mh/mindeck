@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, CloudCog, Languages, Loader2, LogOut, RefreshCw, Server, ShoppingCart, UserRound } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CloudCog, Languages, Loader2, LogOut, RefreshCw, Server, UserRound } from 'lucide-react'
 import { offlineDaysLeft, type CloudLicense, type CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { Card } from '@/components/ui/Card'
@@ -9,7 +9,7 @@ import { intlLocale, useT } from '@/lib/i18n'
 import { useSession } from '@/features/session/store'
 import { formatDuration, useCloud } from '@/features/cloud/store'
 import { useUpdate } from '@/features/update/store'
-import { CloudNotice, primaryButton, quietButton, SignInForm } from '@/features/cloud/components/CloudForms'
+import { BuyAction, CloudNotice, primaryButton, quietButton, SignInForm } from '@/features/cloud/components/CloudForms'
 import { useSync } from '@/features/account/sync'
 
 function TrialMeter({ license }: { license: CloudLicense }) {
@@ -78,12 +78,8 @@ function AccountCard({ status }: { status: CloudStatus }) {
         </p>
       )}
       <CloudNotice />
+      {!lifetime && <BuyAction className="max-w-md" />}
       <div className="flex flex-wrap gap-2">
-        {!lifetime && (
-          <button type="button" disabled={busy} onClick={() => void cloud.buy()} className={primaryButton}>
-            <ShoppingCart size={14} /> {t.cloud.buy}
-          </button>
-        )}
         <button type="button" disabled={busy} onClick={() => void cloud.refresh()} className={quietButton}>
           <RefreshCw size={13} /> {t.cloud.checkAgain}
         </button>
