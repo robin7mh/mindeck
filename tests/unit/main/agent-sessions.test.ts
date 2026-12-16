@@ -517,6 +517,12 @@ describe('AgentSessionService: hooks, approvals, memory', () => {
     await vi.waitFor(() => expect(t.journal).toHaveBeenCalledTimes(2))
     await tick()
     expect(t.svc.get(s3.id).journal).toBeUndefined()
+    // the changes can't be read (the folder went away): the journal is written without them
+    const s4 = await t.svc.create({ kind: 'claude-code', projectId: 'p1' })
+    await t.hook(s4.id, { hook_event_name: 'UserPromptSubmit', prompt: 'x' })
+    vi.spyOn(t.svc, 'changes').mockRejectedValueOnce(new Error('git gone'))
+    t.svc.stop(s4.id)
+    await vi.waitFor(() => expect(t.journal).toHaveBeenCalledTimes(3))
   })
 
   it('approvals go through Mindeck: allow, deny, standing grants; commands always ask', async () => {
