@@ -21,7 +21,8 @@ Repository → Settings → Secrets and variables → Actions.
 | Name | Kind | Needed for | What |
 | --- | --- | --- | --- |
 | `MINDECK_CLOUD_URL` | variable | every build | Where Mindeck Cloud lives (baked in) |
-| `MINDECK_CLOUD_KEY` | secret | every build | The cloud's entitlement public key(s): `curl -s https://api.<domain>/v1/meta \| jq -r .entitlementPublicKey`. After a key rotation a list — PEM or base64 SPKI DER, comma- or line-separated, **the original key first**, the next key (from `keys:generate`) after it (docs/API.md §6.1). The build fails on a key it can't read |
+| `MINDECK_CLOUD_KEY` | secret | every build | The cloud's entitlement public key(s) as **one line** of base64 SPKI DER: `curl -s https://api.<domain>/v1/meta \| jq -r .entitlementPublicKey \| grep -v -- ----- \| tr -d '\n'` (60 characters, `MCowBQYDK2VwAyEA…`). Not as PEM: the CD workflow hands it to `docker build` as a build argument, where every line of a PEM becomes an argument of its own and the image build fails ("not an Ed25519 public key"). After a key rotation a comma-separated list, **the original key first**, the next key (from `keys:generate`) after it (docs/API.md §6.1). The build fails on a key it can't read. Set it with `gh secret set MINDECK_CLOUD_KEY < key.txt` rather than through the clipboard |
+| `RELEASE_PLATFORMS` | variable | optional | The desktop platforms a release carries, space- or comma-separated: `mac`, `win`, `linux`. Unset: all three. See *Only some platforms* below |
 | `CSC_LINK` | secret | macOS signing | "Developer ID Application" certificate as `.p12`, base64-encoded (`base64 -i cert.p12 \| pbcopy`) |
 | `CSC_KEY_PASSWORD` | secret | macOS signing | The `.p12`'s password |
 | `APPLE_ID` | secret | macOS notarization | The Apple ID of the developer account |
@@ -48,6 +49,8 @@ Repository → Settings → Secrets and variables → Actions.
 - macOS: signed ad hoc, not notarized. Users open it once via System Settings → Privacy & Security → *Open Anyway* (right-click → Open no longer does it since macOS 15). Squirrel.Mac only installs an update signed like the running app, and an ad hoc signature is unique to each build — so `build/afterPack.cjs` marks these builds (`Resources/update-mode` = `manual`) and they offer each new version as a DMG download instead of installing it (`manualUpdateFile` in `UpdateService.ts`, as for the `.deb`). The first build with a Developer ID updates itself again; users of an ad hoc build install it once by hand. macOS asks for the keychain password after each such install — tell users to choose *Always Allow*.
 - Windows: unsigned, SmartScreen warns; updates still install (no publisher to check).
 - Remove the variable once the certificates are in, so a missing secret stops a release again.
+
+**Only some platforms:** set the variable `RELEASE_PLATFORMS`, e.g. to `mac` while there is no Windows certificate. The workflow then builds, checks and publishes only those apps. The server packages for Remote-SSH and the web bundle always go along. A platform left out has no download and no update feed in that release, so `releases/latest/download/Mindeck-Setup.exe` (or the Linux names) answers 404. Turn it off on the website first: mindeck-web `src/site.ts` → `platforms`. Leaving out a platform that an earlier release carried strands its users: their updater finds no feed in the new release.
 
 Before anything is built, the workflow runs `npm run typecheck` and the unit tests (`npm run test:coverage`); the CD workflow does the same before it publishes the Docker image. Make both CI checks required for `main` and `develop` (Settings → Branches → branch protection) so nothing lands there untested.
 

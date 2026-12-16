@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -157,7 +158,7 @@ describe('Docker', () => {
 })
 
 describe('Releases', () => {
-  type Workflow = { jobs: Record<string, { needs?: string[]; if?: string; steps?: { uses?: string; with?: Record<string, unknown>; run?: string }[] }> }
+  type Workflow = { jobs: Record<string, { needs?: string[]; if?: string; strategy?: { matrix?: unknown }; steps?: { uses?: string; with?: Record<string, unknown>; run?: string }[] }> }
   const workflow = (name: string) => parse(readFileSync(join(root, '.github', 'workflows', name), 'utf8')) as Workflow
   const publishers = (w: Workflow) => Object.entries(w.jobs).filter(([, job]) => job.steps?.some((s) => s.uses?.startsWith('softprops/action-gh-release'))).map(([name]) => name)
 
@@ -165,9 +166,38 @@ describe('Releases', () => {
     expect(publishers(workflow('cd.yml'))).toEqual([])
     const release = workflow('release.yml')
     expect(publishers(release)).toEqual(['publish'])
-    expect(release.jobs.publish.needs).toEqual(['build', 'web'])
+    expect(release.jobs.publish.needs).toEqual(['build', 'web', 'plan'])
     // The web bundle goes along, and the check before publishing knows it.
     expect(release.jobs.publish.steps!.find((s) => s.run?.includes('Mindeck-Setup.exe'))!.run).toContain('mindeck-web-${GITHUB_REF_NAME}.tar.gz')
+  })
+
+  it('RELEASE_PLATFORMS picks the desktop apps a release carries; unset, all of them', () => {
+    const release = workflow('release.yml')
+    expect(release.jobs.build.needs).toEqual(['remote', 'plan'])
+    expect(release.jobs.build.strategy!.matrix).toBe('${{ fromJSON(needs.plan.outputs.matrix) }}')
+    const script = release.jobs.plan.steps![0].run!
+    const dir = mkdtempSync(join(tmpdir(), 'mindeck-plan-'))
+    const plan = (platforms?: string) => {
+      const out = join(dir, 'out')
+      writeFileSync(out, '')
+      execFileSync('bash', ['-c', script], { env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, ...(platforms === undefined ? {} : { RELEASE_PLATFORMS: platforms }) }, stdio: 'pipe' })
+      const lines = Object.fromEntries(readFileSync(out, 'utf8').trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+      const jobs = (JSON.parse(lines.matrix) as { include: { platform: string; arch: string }[] }).include
+      return { platforms: lines.platforms, jobs: jobs.map((j) => `${j.platform}-${j.arch}`) }
+    }
+    try {
+      expect(plan()).toEqual({ platforms: 'linux mac win', jobs: ['mac-universal', 'win-universal', 'linux-x64', 'linux-arm64'] })
+      expect(plan('mac')).toEqual({ platforms: 'mac', jobs: ['mac-universal'] })
+      expect(plan(' linux, mac ')).toEqual({ platforms: 'linux mac', jobs: ['mac-universal', 'linux-x64', 'linux-arm64'] })
+      expect(() => plan('mac windows')).toThrow() // a typo stops the release instead of leaving a platform out
+      expect(() => plan(' , ')).toThrow()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    // The check before publishing asks for the downloads of exactly these platforms.
+    const check = release.jobs.publish.steps!.find((s) => s.run?.includes('Mindeck-Setup.exe'))!.run!
+    expect(check).toContain('for p in $PLATFORMS')
+    for (const file of ['Mindeck-mac-arm64.dmg', 'latest-mac.yml', 'Mindeck-Setup.exe', 'latest.yml', 'Mindeck.AppImage', 'latest-linux-arm64.yml']) expect(check).toContain(file)
   })
 
   it('what a release installs on its builders is a version it names', () => {
