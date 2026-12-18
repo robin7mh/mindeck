@@ -230,7 +230,8 @@ export function SessionPane({ session, messages }: { session: AgentSession; mess
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* The transcript — long text, so nearly solid in Glass (`data-solid`). */}
+      <div className="min-h-0 flex-1 overflow-y-auto" data-solid>
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
             <TerminalSquare size={26} className="text-cyan/70" />

@@ -88,14 +88,14 @@ describe('Input', () => {
 })
 
 describe('Modal', () => {
-  function Harness({ withControls = true }: { withControls?: boolean }) {
+  function Harness({ withControls = true, closeOnScrim }: { withControls?: boolean; closeOnScrim?: boolean }) {
     const [open, setOpen] = useState(false)
     return (
       <>
         <button type="button" onClick={() => setOpen(true)}>
           Open
         </button>
-        <Modal open={open} onClose={() => setOpen(false)} labelledBy="title">
+        <Modal open={open} onClose={() => setOpen(false)} labelledBy="title" closeOnScrim={closeOnScrim}>
           <h2 id="title">Rename</h2>
           {withControls && (
             <>
@@ -139,16 +139,33 @@ describe('Modal', () => {
     expect(opener).toHaveFocus()
   })
 
-  it('closes on a click beside it, not on one inside; without controls the panel itself holds the focus', () => {
-    render(<Harness withControls={false} />)
+  it('closes on a click beside it only when asked to, never on one inside; without controls the panel itself holds the focus', () => {
+    const { unmount } = render(<Harness withControls={false} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open' }))
-    const dialog = screen.getByRole('dialog', { name: 'Rename' })
+    let dialog = screen.getByRole('dialog', { name: 'Rename' })
     expect(dialog).toHaveFocus()
     fireEvent.keyDown(dialog, { key: 'Tab' })
     expect(dialog).toHaveFocus()
+    fireEvent.mouseDown(dialog.parentElement!) // a form's dialog: a stray click keeps it
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    unmount()
+
+    render(<Harness withControls={false} closeOnScrim />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    dialog = screen.getByRole('dialog', { name: 'Rename' })
     fireEvent.mouseDown(dialog)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     fireEvent.mouseDown(dialog.parentElement!)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('focuses the control marked data-autofocus first', () => {
+    render(
+      <Modal open onClose={vi.fn()} label="Pick">
+        <button type="button">Close</button>
+        <input aria-label="Path" data-autofocus />
+      </Modal>
+    )
+    expect(screen.getByRole('textbox', { name: 'Path' })).toHaveFocus()
   })
 })

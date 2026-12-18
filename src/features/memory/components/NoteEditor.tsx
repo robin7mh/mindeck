@@ -275,8 +275,8 @@ export function NoteEditor(p: Props) {
         </div>
       )}
 
-      {/* body */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* body — long text, so nearly solid in Glass (`data-solid`) */}
+      <div className="min-h-0 flex-1 overflow-y-auto" data-solid>
         {mode === 'edit' ? (
           <MarkdownEditor
             key={note.path}

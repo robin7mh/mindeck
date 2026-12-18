@@ -10,26 +10,29 @@ interface ModalProps {
   label?: string
   labelledBy?: string
   children: ReactNode
-  /** Classes of the dialog's panel (width, padding). */
+  /** Classes of the dialog's panel (width, height, padding, layout). */
   className?: string
+  /** A click beside the dialog closes it too. Off by default: in a form, a stray click would lose what was typed. */
+  closeOnScrim?: boolean
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * Mindeck's dialog: a panel over a dimmed window, at the top of the page (a portal, so no
- * pane frames it and Glass can blur what lies behind it). Esc or a click beside it closes
- * it; Tab stays inside; focus goes to its first control and back where it came from after.
- * It counts as an overlay, so the browser's page makes way for it.
+ * Mindeck's dialog: a panel over the dimmed window, the look the app's dialogs always had,
+ * at the top of the page (a portal, so no pane frames it). Esc closes it (a click beside it
+ * too, with `closeOnScrim`); Tab stays inside; focus goes to the control marked
+ * `data-autofocus` (else the first) and back where it came from after. It counts as an
+ * overlay, so the browser's page makes way for it. It fades in (opacity and transform only).
  */
-export function Modal({ open, onClose, label, labelledBy, children, className }: ModalProps) {
+export function Modal({ open, onClose, label, labelledBy, children, className, closeOnScrim = false }: ModalProps) {
   const panel = useRef<HTMLDivElement>(null)
   useOverlay(open)
 
   useEffect(() => {
     if (!open) return
     const before = document.activeElement as HTMLElement
-    const first = panel.current!.querySelector<HTMLElement>(FOCUSABLE)
+    const first = panel.current!.querySelector<HTMLElement>('[data-autofocus]') ?? panel.current!.querySelector<HTMLElement>(FOCUSABLE)
     ;(first ?? panel.current!).focus()
     return () => before.focus()
   }, [open])
@@ -60,9 +63,9 @@ export function Modal({ open, onClose, label, labelledBy, children, className }:
 
   return createPortal(
     <div
-      className="ui-fade-in fixed inset-0 z-90 flex items-start justify-center bg-void/50 px-4 pt-[12vh]"
+      className="ui-fade-in fixed inset-0 z-50 flex items-center justify-center bg-void/70 p-4 backdrop-blur-xs"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (closeOnScrim && e.target === e.currentTarget) onClose()
       }}
     >
       <div
@@ -73,7 +76,7 @@ export function Modal({ open, onClose, label, labelledBy, children, className }:
         aria-labelledby={labelledBy}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={cn('glass-surface ui-modal-in relative w-[min(480px,92vw)] rounded-lg border border-hud/50 bg-panel p-5 shadow-2xl shadow-black/40 outline-hidden', className)}
+        className={cn('panel ui-modal-in flex w-full max-w-lg flex-col outline-hidden', className)}
       >
         {children}
       </div>
