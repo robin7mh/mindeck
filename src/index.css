@@ -450,6 +450,90 @@
   }
 }
 
+/*
+ * The shared controls (components/ui: Button, Input, Modal). Only transform and opacity move:
+ * hover lights a layer over a button, a press sinks it, the input's focus ring and a dialog
+ * fade in. Colors come from the tokens, so every look (Glass too) carries them.
+ */
+@layer components {
+  .ui-button {
+    position: relative;
+    isolation: isolate;
+    transition: transform var(--motion-fast) var(--motion-ease);
+  }
+  .ui-button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--motion-ease);
+    pointer-events: none;
+  }
+  .ui-button:hover::after {
+    opacity: 0.08;
+  }
+  .ui-button-primary::after {
+    background: rgb(255 255 255);
+  }
+  .ui-button-primary:hover::after {
+    opacity: 0.16;
+  }
+  .ui-button:active {
+    transform: scale(0.98);
+  }
+  .ui-button:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .ui-button[aria-busy='true'] {
+    cursor: progress;
+  }
+
+  .ui-input {
+    position: relative;
+  }
+  .ui-input::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    box-shadow: 0 0 0 1px rgb(var(--accent-cyan) / 0.7), 0 0 0 4px rgb(var(--accent-cyan) / 0.16);
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--motion-ease);
+    pointer-events: none;
+  }
+  .ui-input:focus-within::after {
+    opacity: 1;
+  }
+  .ui-input[data-invalid]::after {
+    box-shadow: 0 0 0 1px rgb(var(--accent-danger) / 0.7), 0 0 0 4px rgb(var(--accent-danger) / 0.14);
+  }
+  .ui-input[data-disabled] {
+    opacity: 0.45;
+  }
+
+  .ui-fade-in {
+    animation: ui-fade-in var(--motion-base) var(--motion-ease) both;
+  }
+  .ui-modal-in {
+    animation: ui-modal-in var(--motion-slow) var(--motion-ease) both;
+  }
+}
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
 @utility drag-region {
   -webkit-app-region: drag;
 }
