@@ -59,6 +59,7 @@ export function TerminalView({ onNavigate }: { onNavigate?: (module: ModuleId) =
       title={tr.terminal.title}
       corners
       flush
+      solid
       className="min-h-0 flex-1"
       bodyClassName="flex min-h-0 flex-col"
       headerRight={

@@ -1,25 +1,33 @@
 import { create } from 'zustand'
 import { ipc, onEvent, onResync } from '@shared/ipc/client'
-import type { SharedAccent, SharedAppearance, SharedSurface } from '@shared/types/appearance'
+import { DEFAULT_BACKDROP, SHARED_BACKDROPS, type SharedAccent, type SharedAppearance, type SharedSurface } from '@shared/types/appearance'
+import { backdropColors, GLASS_PROPERTIES, glassTokens, hsl, type Backdrop } from './glass'
+
+export type { Backdrop } from './glass'
 
 /** The token set in use (index.css). */
 export type Theme = 'dark' | 'light'
 /** What the user picked: a fixed theme, or follow the OS. */
 export type Mode = Theme | 'system'
 export type Accent = SharedAccent
-/** Background of the dark theme: tinted in the accent's hue, or neutral. */
+/** The background: in dark mode tinted in the accent's hue or neutral; Glass in both modes. */
 export type Surface = SharedSurface
+/** The backgrounds of the dark theme alone (Glass has a light one too). */
+export type DarkSurface = Exclude<Surface, 'glass'>
 
 export interface Appearance {
   mode: Mode
   accent: Accent
   surface: Surface
+  /** Glass's gradient (kept while another background is on, for when Glass comes back). */
+  backdrop: Backdrop
 }
 
-export const DEFAULT_APPEARANCE: Appearance = { mode: 'system', accent: 'cyan', surface: 'cyber' }
+export const DEFAULT_APPEARANCE: Appearance = { mode: 'system', accent: 'cyan', surface: 'cyber', backdrop: DEFAULT_BACKDROP }
 
 export const MODES: Mode[] = ['dark', 'light', 'system']
-export const SURFACES: Surface[] = ['cyber', 'black', 'graphite']
+export const SURFACES: Surface[] = ['cyber', 'black', 'graphite', 'glass']
+export const BACKDROPS: Backdrop[] = [...SHARED_BACKDROPS]
 
 /** RGB channels, space-separated — the format of every token in index.css. */
 type Rgb = string
@@ -59,7 +67,7 @@ const CYBER: Record<string, [number, number]> = {
 }
 
 /** Neutral dark backgrounds — they keep their greys whatever the accent. */
-const NEUTRAL: Record<Exclude<Surface, 'cyber'>, Record<string, Rgb>> = {
+const NEUTRAL: Record<Exclude<DarkSurface, 'cyber'>, Record<string, Rgb>> = {
   black: {
     '--bg-void': '0 0 0',
     '--bg-surface': '6 7 9',
@@ -84,31 +92,27 @@ const NEUTRAL: Record<Exclude<Surface, 'cyber'>, Record<string, Rgb>> = {
   }
 }
 
-/** HSL (degrees, 0–1, 0–1) → RGB channels. */
-function hsl(h: number, s: number, l: number): Rgb {
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12
-    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
-  }
-  return `${f(0)} ${f(8)} ${f(4)}`
-}
-
 /** The surface, line and text tokens of a dark background (cyber: in the accent's hue). */
-export function surfaceTokens(surface: Surface, accent: Accent): Record<string, Rgb> {
+export function surfaceTokens(surface: DarkSurface, accent: Accent): Record<string, Rgb> {
   if (surface !== 'cyber') return NEUTRAL[surface]
   const hue = ACCENTS[accent].hue
   return Object.fromEntries(Object.entries(CYBER).map(([name, [s, l]]) => [name, hsl(hue ?? 0, hue === null ? 0 : s, l)]))
 }
 
+/** Glass's properties for a theme: its surfaces and the gradient in the chosen colors. */
+export function glassFor(theme: Theme, accent: Accent, backdrop: Backdrop): Record<string, string> {
+  return glassTokens(theme, backdropColors(backdrop, theme, { colors: ACCENTS[accent][theme], hue: ACCENTS[accent].hue }))
+}
+
 /** Attributes of <html> that change when the appearance does — watch these to re-read tokens. */
-export const APPEARANCE_ATTRIBUTES = ['data-theme', 'data-accent', 'data-surface', 'style']
+export const APPEARANCE_ATTRIBUTES = ['data-theme', 'data-accent', 'data-surface', 'data-backdrop', 'style']
 
 const KEY = 'mindeck.appearance'
 /** Before the appearance settings, only dark/light was stored. */
 const LEGACY_KEY = 'mindeck.theme'
 const LIGHT_QUERY = '(prefers-color-scheme: light)'
-const SURFACE_TOKENS = Object.keys(CYBER)
+/** Every property a background sets on <html>: the dark ones' and Glass's. */
+const SURFACE_PROPERTIES = [...new Set([...Object.keys(CYBER), ...GLASS_PROPERTIES])]
 
 const pick = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
   options.includes(value as T) ? (value as T) : fallback
@@ -120,7 +124,8 @@ export function toAppearance(value: unknown): Appearance {
   return {
     mode: pick(v.mode, MODES, d.mode),
     accent: pick(v.accent, Object.keys(ACCENTS) as Accent[], d.accent),
-    surface: pick(v.surface, SURFACES, d.surface)
+    surface: pick(v.surface, SURFACES, d.surface),
+    backdrop: pick(v.backdrop, BACKDROPS, d.backdrop)
   }
 }
 
@@ -153,8 +158,8 @@ export function resolveTheme(mode: Mode): Theme {
 
 /**
  * Puts an appearance on <html>: `data-theme` swaps the token set (index.css),
- * accent and dark background override single tokens inline. Components never
- * branch on any of it.
+ * accent and background override single tokens inline (Glass in light mode too,
+ * the dark backgrounds in dark mode only). Components never branch on any of it.
  */
 export function applyAppearance(a: Appearance): Theme {
   const root = document.documentElement
@@ -163,14 +168,16 @@ export function applyAppearance(a: Appearance): Theme {
   root.style.setProperty('--accent-cyan', accent)
   root.style.setProperty('--accent-2', second)
   root.style.setProperty('--accent-3', third)
-  const surface = theme === 'dark' ? surfaceTokens(a.surface, a.accent) : undefined
-  for (const name of SURFACE_TOKENS) {
-    if (surface) root.style.setProperty(name, surface[name])
+  const surface: Record<string, string> =
+    a.surface === 'glass' ? glassFor(theme, a.accent, a.backdrop) : theme === 'dark' ? surfaceTokens(a.surface, a.accent) : {}
+  for (const name of SURFACE_PROPERTIES) {
+    if (name in surface) root.style.setProperty(name, surface[name])
     else root.style.removeProperty(name)
   }
   root.dataset.theme = theme
   root.dataset.accent = a.accent
   root.dataset.surface = a.surface
+  root.dataset.backdrop = a.backdrop
   return theme
 }
 
@@ -183,8 +190,10 @@ interface AppearanceState {
 }
 
 /** The part every device of the core shares; light or dark stays this device's. */
-const sharedPart = (a: Appearance): SharedAppearance => ({ accent: a.accent, surface: a.surface })
-const sameShared = (a: SharedAppearance, b: SharedAppearance) => a.accent === b.accent && a.surface === b.surface
+const sharedPart = (a: Appearance): SharedAppearance => ({ accent: a.accent, surface: a.surface, backdrop: a.backdrop })
+/** A core or device from before Glass sends no gradient: this device's stays. */
+const sameShared = (a: SharedAppearance, b: SharedAppearance) =>
+  a.accent === b.accent && a.surface === b.surface && (b.backdrop === undefined || a.backdrop === b.backdrop)
 
 /** Hands this device's accent and background to the core, which passes them on to every other device. */
 function share(appearance: Appearance): void {
@@ -214,7 +223,7 @@ export const useAppearance = create<AppearanceState>((set, get) => {
 function adoptShared(shared: SharedAppearance): void {
   const current = useAppearance.getState().appearance
   if (sameShared(sharedPart(current), shared)) return
-  const appearance = toAppearance({ ...current, ...shared })
+  const appearance = toAppearance({ ...current, ...shared, backdrop: shared.backdrop ?? current.backdrop })
   saveAppearance(appearance)
   useAppearance.setState({ appearance, theme: applyAppearance(appearance) })
 }

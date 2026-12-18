@@ -4,7 +4,8 @@ import { installBridge, installRemote, settle } from './bridge'
 
 import { cn } from '@/lib/cn'
 import { clamp, formatDate, formatTime, formatUptime, pad2 } from '@/lib/format'
-import { ACCENTS, applyAppearance, DEFAULT_APPEARANCE, loadAppearance, resolveTheme, startAppearance, surfaceTokens, syncAppearance, useAppearance } from '@/lib/theme'
+import { ACCENTS, applyAppearance, DEFAULT_APPEARANCE, glassFor, loadAppearance, resolveTheme, startAppearance, surfaceTokens, syncAppearance, useAppearance } from '@/lib/theme'
+import { backdropColors, GLASS } from '@/lib/glass'
 import type { SharedAppearance } from '@shared/types/appearance'
 import { useClock } from '@/hooks/useClock'
 import { useBoot } from '@/hooks/useBoot'
@@ -46,11 +47,14 @@ describe('lib', () => {
     localStorage.setItem('mindeck.theme', 'bogus')
     expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE)
 
-    const saved = { mode: 'dark', accent: 'pink', surface: 'graphite' }
+    const saved = { mode: 'dark', accent: 'pink', surface: 'glass', backdrop: 'dusk' }
     localStorage.setItem('mindeck.appearance', JSON.stringify(saved))
     expect(loadAppearance()).toEqual(saved)
+    // A choice from before Glass: its gradient is the default.
+    localStorage.setItem('mindeck.appearance', JSON.stringify({ mode: 'dark', accent: 'pink', surface: 'graphite' }))
+    expect(loadAppearance()).toEqual({ mode: 'dark', accent: 'pink', surface: 'graphite', backdrop: 'accent' })
     // Unknown values (and fields of older versions) fall back field by field.
-    localStorage.setItem('mindeck.appearance', JSON.stringify({ mode: 'neon', accent: 'violet', surface: 'midnight', effects: 'off' }))
+    localStorage.setItem('mindeck.appearance', JSON.stringify({ mode: 'neon', accent: 'violet', surface: 'midnight', backdrop: 'lava', effects: 'off' }))
     expect(loadAppearance()).toEqual({ ...DEFAULT_APPEARANCE, accent: 'violet' })
     localStorage.setItem('mindeck.appearance', 'null')
     expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE)
@@ -70,19 +74,33 @@ describe('lib', () => {
     expect(resolveTheme('system')).toBe('dark')
     expect(resolveTheme('light')).toBe('light')
 
-    expect(applyAppearance({ mode: 'dark', accent: 'green', surface: 'black' })).toBe('dark')
-    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'green', surface: 'black' })
+    expect(applyAppearance({ mode: 'dark', accent: 'green', surface: 'black', backdrop: 'accent' })).toBe('dark')
+    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'green', surface: 'black', backdrop: 'accent' })
     expect([css('--accent-cyan'), css('--accent-2'), css('--accent-3')]).toEqual(ACCENTS.green.dark)
     expect(css('--bg-void')).toBe('0 0 0')
 
     // Cyber: surfaces, lines and text in the accent's hue.
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'cyber' })
+    applyAppearance({ mode: 'dark', accent: 'green', surface: 'cyber', backdrop: 'accent' })
     expect([css('--bg-void'), css('--border-hud')]).toEqual(['4 11 8', '42 84 64'])
+    expect(css('--fill-panel')).toBe('')
+
+    // Glass: its fills and the gradient — the text tokens too — and gone again with another background.
+    applyAppearance({ mode: 'dark', accent: 'green', surface: 'glass', backdrop: 'dusk' })
+    expect(root.dataset.backdrop).toBe('dusk')
+    expect([css('--fill-panel'), css('--fill-panel-a'), css('--text-muted')]).toEqual([GLASS.dark['--fill-panel'], GLASS.dark['--fill-panel-a'], GLASS.dark['--text-muted']])
+    expect(css('--bg-void')).toBe(backdropColors('dusk', 'dark', { colors: ACCENTS.green.dark, hue: ACCENTS.green.hue }).base)
+    expect(css('--glass-backdrop')).toContain('radial-gradient(')
+    applyAppearance({ mode: 'dark', accent: 'green', surface: 'black', backdrop: 'dusk' })
+    expect([css('--fill-panel'), css('--glass-backdrop'), css('--bg-void')]).toEqual(['', '', '0 0 0'])
 
     ;(globalThis as { matchMediaMatches: Record<string, boolean> }).matchMediaMatches['(prefers-color-scheme: light)'] = true
-    expect(applyAppearance({ mode: 'system', accent: 'green', surface: 'graphite' })).toBe('light')
+    expect(applyAppearance({ mode: 'system', accent: 'green', surface: 'graphite', backdrop: 'accent' })).toBe('light')
     expect(css('--accent-cyan')).toBe(ACCENTS.green.light[0])
-    expect(css('--bg-void')).toBe('') // light keeps its own surfaces
+    expect(css('--bg-void')).toBe('') // light keeps its own surfaces…
+    // …but Glass has a light one of its own.
+    applyAppearance({ mode: 'system', accent: 'green', surface: 'glass', backdrop: 'aurora' })
+    expect([css('--fill-panel-a'), css('--text-primary')]).toEqual([GLASS.light['--fill-panel-a'], GLASS.light['--text-primary']])
+    expect(glassFor('light', 'green', 'aurora')['--glass-backdrop']).toBe(css('--glass-backdrop'))
   })
 
   it('the cyber background in cyan is index.css; mono turns it grey; black and graphite stay neutral', () => {
@@ -141,11 +159,14 @@ describe('lib', () => {
     const s = () => useAppearance.getState()
 
     const off = syncAppearance()
-    await vi.waitFor(() => expect(s().appearance).toEqual({ mode: 'system', accent: 'green', surface: 'black' }))
+    await vi.waitFor(() => expect(s().appearance).toEqual({ mode: 'system', accent: 'green', surface: 'black', backdrop: 'accent' }))
     expect(JSON.parse(localStorage.getItem('mindeck.appearance')!)).toMatchObject({ accent: 'green', surface: 'black' })
     // Another device's change arrives: taken over, not sent back.
+    bridge.emit('appearance:changed', { accent: 'pink', surface: 'glass', backdrop: 'deepsea' })
+    expect([s().appearance.accent, s().appearance.surface, s().appearance.backdrop, document.documentElement.dataset.accent]).toEqual(['pink', 'glass', 'deepsea', 'pink'])
+    // A device from before Glass sends no gradient: this one keeps its own.
     bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
-    expect([s().appearance.accent, s().appearance.surface, document.documentElement.dataset.accent]).toEqual(['pink', 'cyber', 'pink'])
+    expect([s().appearance.surface, s().appearance.backdrop]).toEqual(['cyber', 'deepsea'])
     expect(sent).toEqual([])
     // The same look again (its own change coming back): nothing to do.
     const before = s().appearance
@@ -155,7 +176,7 @@ describe('lib', () => {
     s().update({ mode: 'light' })
     expect(sent).toEqual([])
     s().update({ accent: 'amber' })
-    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'amber', surface: 'cyber' }]))
+    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'amber', surface: 'cyber', backdrop: 'deepsea' }]))
     off()
     expect(bridge.listenerCount('appearance:changed')).toBe(0)
 
@@ -163,7 +184,7 @@ describe('lib', () => {
     core = null
     const again = syncAppearance()
     await vi.waitFor(() => expect(sent).toHaveLength(2))
-    expect(sent[1]).toEqual({ accent: 'amber', surface: 'cyber' })
+    expect(sent[1]).toEqual({ accent: 'amber', surface: 'cyber', backdrop: 'deepsea' })
     again()
   })
 

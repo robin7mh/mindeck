@@ -44,6 +44,14 @@
   --radius-xl: 1rem;
 }
 
+/* Motion: short and calm, easing out. Animate transform and opacity only (the compositor runs them). */
+:root {
+  --motion-fast: 180ms;
+  --motion-base: 220ms;
+  --motion-slow: 260ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /*
  * SINGLE SOURCE OF TRUTH for color.
  * Values are space-separated RGB channels so Tailwind's `rgb(var(--x) / <alpha>)`
@@ -162,10 +170,10 @@
   }
   ::-webkit-scrollbar-thumb {
     @apply rounded-full;
-    background: rgb(var(--border-hud-strong) / 0.5);
+    background: rgb(var(--border-hud-strong) / calc(0.5 * var(--border-hud-strong-a, 1)));
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgb(var(--border-hud-strong) / 0.8);
+    background: rgb(var(--border-hud-strong) / calc(0.8 * var(--border-hud-strong-a, 1)));
   }
 
   /* One focus ring for everything reachable by keyboard — while the keyboard moves around (Tab): after a click, a
@@ -195,12 +203,12 @@
   /* The one panel treatment: a calm card with a hairline border. */
   .panel {
     @apply relative rounded-lg border bg-panel;
-    border-color: rgb(var(--border-hud) / 0.45);
+    border-color: rgb(var(--border-hud) / calc(0.45 * var(--border-hud-a, 1)));
   }
 
   .panel-flush {
     @apply relative rounded-lg border bg-panel/60;
-    border-color: rgb(var(--border-hud) / 0.4);
+    border-color: rgb(var(--border-hud) / calc(0.4 * var(--border-hud-a, 1)));
   }
 
   /* Rendered markdown (Memory preview). */
@@ -489,6 +497,133 @@
 /* Only a wait that takes a while says what it waits for. */
 .start-caption {
   animation: start-caption-in 300ms ease-out 600ms both;
+}
+
+/*
+ * ——— Glass (Settings → General → Background) ———
+ * Translucent panels float over a soft gradient, in light and dark mode. Every color is in
+ * src/lib/glass.ts; theme.ts puts them on <html> (`--fill-*`, `--glass-backdrop`, the
+ * text tokens), so this part only draws. Components never branch on the look.
+ *
+ * Rules the look keeps:
+ * - Blur only on the large panels (a pane's panel, the side bar, a dialog) — never on rows,
+ *   chips or menus, and never one blurred panel inside another.
+ * - The blur sits on a layer behind the panel (`::before`): a backdrop-filter on the panel
+ *   itself would become the frame of every `position: fixed` menu and dialog inside it.
+ * - Terminal, editor and long text stand on a nearly solid surface (`data-solid`, 94 %).
+ * - Menus and popovers over content are nearly solid too (`--glass-float`): they lie over
+ *   text, where a see-through ground would make both unreadable.
+ */
+:root[data-surface='glass'] {
+  --glass-blur: 24px;
+  --glass-saturate: 150%;
+  /* The light edge at a panel's top, and its shadow. */
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.13);
+  --glass-shadow: 0 1px 1px rgb(0 0 0 / 0.16), 0 24px 48px -24px rgb(0 0 0 / 0.7);
+  --glass-float: 16 18 30;
+  --glass-float-a: 0.9;
+  /* Rounder: panels 20, controls 12. */
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.5rem;
+}
+:root[data-surface='glass'][data-theme='light'] {
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --glass-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 24px 44px -26px rgb(15 23 42 / 0.32);
+  --glass-float: 252 253 255;
+  --glass-float-a: 0.92;
+}
+
+/* The gradient behind everything (GlowBackground). */
+:root[data-surface='glass'] .app-backdrop {
+  background: var(--glass-backdrop);
+}
+
+/* A large panel: its fill (bg-panel, through --fill-panel), the light edge, a soft shadow, and the blur behind it. */
+:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface) {
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+}
+:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  pointer-events: none;
+}
+/* Never one blur inside another: a panel in a panel is a plain tinted card. */
+:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface) :is(.panel, .panel-flush, .glass-surface)::before,
+:root[data-surface='glass'] [data-solid]::before {
+  backdrop-filter: none;
+}
+/* …and the small blurs of the other looks (pane headers, menus) stay off inside a panel. */
+:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface, .shell-sidebar) [class*='backdrop-blur'] {
+  backdrop-filter: none;
+}
+
+/* Nearly solid: terminal, editor, long text. Their own rows and chips stay lifted as before. */
+:root[data-surface='glass'] [data-solid] {
+  --fill-surface: var(--bg-surface);
+  --fill-surface-a: 0.94;
+  --fill-panel: var(--bg-panel);
+  --fill-panel-a: 0.94;
+  background-color: rgb(var(--bg-panel) / 0.94);
+}
+
+/* Menus and popovers over content (the app draws them as a shadowed panel). */
+:root[data-surface='glass'] :is(.shadow-xl, .shadow-2xl, [role='menu'], [role='listbox']):is(.bg-panel, .bg-surface, .bg-elevated) {
+  --fill-panel: var(--glass-float);
+  --fill-panel-a: var(--glass-float-a);
+  --fill-surface: var(--glass-float);
+  --fill-surface-a: var(--glass-float-a);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+}
+
+/* The shell: the title bar is part of the window's ground, the side bar a floating panel. */
+:root[data-surface='glass'] .shell-titlebar {
+  background: transparent;
+  border-color: transparent;
+}
+:root[data-surface='glass'] .shell-sidebar {
+  position: relative;
+  margin: 0 0 0.625rem 0.625rem;
+  border: 1px solid rgb(var(--border-hud) / calc(0.45 * var(--border-hud-a, 1)));
+  border-radius: var(--radius-lg);
+  background-color: rgb(var(--fill-panel) / var(--fill-panel-a));
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+}
+:root[data-surface='glass'] .shell-sidebar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  pointer-events: none;
+}
+:root[data-surface='glass'] .shell-sidebar > nav {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Opaque for those who ask the system for less transparency: the same panels, solid, no blur, no gradient. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-surface='glass'] {
+    --fill-surface: var(--bg-surface) !important;
+    --fill-surface-a: 1 !important;
+    --fill-panel: var(--bg-panel) !important;
+    --fill-panel-a: 1 !important;
+    --glass-float-a: 1;
+  }
+  :root[data-surface='glass'] .app-backdrop {
+    background: rgb(var(--bg-void));
+  }
+  :root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface, .shell-sidebar)::before {
+    backdrop-filter: none;
+  }
 }
 
 /* Respect users who prefer reduced motion — kill decorative loops. */

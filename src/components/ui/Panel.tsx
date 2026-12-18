@@ -11,6 +11,8 @@ interface PanelProps {
   corners?: boolean
   /** Remove inner padding (e.g. for the terminal / full-bleed content). */
   flush?: boolean
+  /** A nearly solid ground in Glass, for what is read at length: terminal, editor, logs. */
+  solid?: boolean
   className?: string
   bodyClassName?: string
 }
@@ -20,9 +22,9 @@ interface PanelProps {
  * borders, header treatment and spacing stay identical everywhere: a calm card
  * with a hairline border and a sentence-case title.
  */
-export function Panel({ children, title, headerRight, flush = false, className, bodyClassName }: PanelProps) {
+export function Panel({ children, title, headerRight, flush = false, solid = false, className, bodyClassName }: PanelProps) {
   return (
-    <section className={cn('panel flex min-h-0 flex-col overflow-hidden', className)}>
+    <section className={cn('panel flex min-h-0 flex-col overflow-hidden', className)} data-solid={solid || undefined}>
       {(title || headerRight) && (
         <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-hud/40 px-4">
           {title ? <span className="truncate font-sans text-[13.5px] font-semibold tracking-[-0.005em] text-text-primary">{title}</span> : <span />}

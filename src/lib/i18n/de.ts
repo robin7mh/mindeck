@@ -1902,13 +1902,22 @@ agents: {
     accent: 'Akzentfarbe',
     accents: { cyan: 'Cyan', blue: 'Blau', violet: 'Violett', pink: 'Neon-Pink', red: 'Rot', green: 'Matrix-Grün', amber: 'Bernstein', mono: 'Mono' },
     surface: 'Hintergrund',
-    surfaces: { cyber: 'Cyber', black: 'Schwarz', graphite: 'Graphit' },
+    surfaces: { cyber: 'Cyber', black: 'Schwarz', graphite: 'Graphit', glass: 'Glas' },
     surfaceHints: {
       cyber: 'Flächen, Linien und Raster in der Akzentfarbe.',
       black: 'Echtes Schwarz, neutrale Linien.',
-      graphite: 'Neutrales Grau, ohne Farbstich.'
+      graphite: 'Neutrales Grau, ohne Farbstich.',
+      glass: 'Schwebende Glasflächen über einem Farbverlauf, im hellen und im dunklen Modus.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
+    backdrop: 'Verlauf',
+    backdrops: { accent: 'Akzent', aurora: 'Polarlicht', dusk: 'Dämmerung', deepsea: 'Tiefsee' },
+    backdropHints: {
+      accent: 'In deiner Akzentfarbe.',
+      aurora: 'Türkis, ein Hauch Grün und Violett.',
+      dusk: 'Indigo, Rosé und ein warmes Glühen.',
+      deepsea: 'Nachtblau, Petrol und etwas Cyan.'
+    },
     resetAppearance: 'Auf Standard zurücksetzen',
     agentsCard: 'Coding-Agents',
     agentsIntro: 'Deine eigenen Agents mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',
