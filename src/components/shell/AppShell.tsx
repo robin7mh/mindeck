@@ -211,7 +211,8 @@ export function AppShell() {
       {/* Body: nav · workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!zen && (
-          <motion.div {...panelIn(0.12)} className="flex">
+          // `shell-sidebar`: in Glass the side bar floats as a panel of its own (index.css).
+          <motion.div {...panelIn(0.12)} className="shell-sidebar flex">
             <SideNavigation active={focused} open={onScreen.split(' ') as ModuleId[]} onSelect={show} />
           </motion.div>
         )}

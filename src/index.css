@@ -666,14 +666,15 @@
   box-shadow: var(--glass-edge), var(--glass-shadow);
 }
 
-/* The shell: the title bar is part of the window's ground, the side bar a floating panel. */
+/* The shell: the title bar is part of the window's ground, the side bar a floating panel level with the panes. */
 :root[data-surface='glass'] .shell-titlebar {
   background: transparent;
   border-color: transparent;
 }
 :root[data-surface='glass'] .shell-sidebar {
   position: relative;
-  margin: 0 0 0.625rem 0.625rem;
+  overflow: hidden;
+  margin: 0.625rem 0 0.625rem 0.625rem;
   border: 1px solid rgb(var(--border-hud) / calc(0.45 * var(--border-hud-a, 1)));
   border-radius: var(--radius-lg);
   background-color: rgb(var(--fill-panel) / var(--fill-panel-a));
