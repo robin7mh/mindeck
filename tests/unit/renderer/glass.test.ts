@@ -31,6 +31,17 @@ describe('Glass', () => {
     expect(failing).toEqual([])
   })
 
+  it('keeps them at 4.5:1 right on the gradient too (the title bar has no panel)', () => {
+    const failing: string[] = []
+    for (const { theme, name, colors } of everyGradient()) {
+      for (const token of TEXT) {
+        const ratio = worstContrast(theme, colors, GLASS[theme][token], false, 0)
+        if (ratio < 4.5) failing.push(`${name} ${token}: ${ratio.toFixed(2)}`)
+      }
+    }
+    expect(failing).toEqual([])
+  })
+
   it('draws the gradient CSS paints: three lights over the base, fading out to their ellipse', () => {
     const colors = backdropColors('dark', { colors: ACCENTS.violet.dark, hue: ACCENTS.violet.hue })
     const css = backdropCss(colors)

@@ -165,11 +165,14 @@ export function contrast(a: Px, b: Px): number {
 /**
  * The lowest contrast a text color gets anywhere on the window: on a panel (`raised`: on
  * a chip or a hovered row in it too) over every point of the gradient, sampled every 2 %.
+ * `share` scales the panel's fill: 0 is text right on the gradient (the desktop's title
+ * bar, the phone's headings), 0.9 a phone card at 90 % of the fill.
  */
-export function worstContrast(theme: Theme, colors: BackdropColors, text: Rgb, raised = false): number {
+export function worstContrast(theme: Theme, colors: BackdropColors, text: Rgb, raised = false, share = 1): number {
   const t = GLASS[theme]
   const fill = (name: string): [Px, number] => [channels(t[`--fill-${name}`]), Number(t[`--fill-${name}-a`])]
-  const [panel, panelA] = fill('panel')
+  const [panel, fullA] = fill('panel')
+  const panelA = fullA * share
   const [raise, raiseA] = fill('elevated')
   const ink = channels(text)
   let worst = Infinity
