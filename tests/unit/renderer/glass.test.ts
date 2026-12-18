@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { backdropAt, backdropColors, backdropCss, contrast, GLASS, GLASS_PROPERTIES, glassTokens, hsl, SPOTS, worstContrast } from '@/lib/glass'
-import { ACCENTS, type Accent } from '@/lib/theme'
+import { ACCENTS, surfaceTokens, type Accent } from '@/lib/theme'
 
 const THEMES = ['dark', 'light'] as const
 const TEXT = ['--text-primary', '--text-secondary', '--text-muted'] as const
@@ -67,5 +68,25 @@ describe('Glass', () => {
     expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5)
     expect(contrast([118, 118, 118], [255, 255, 255])).toBeCloseTo(4.54, 2)
     expect(contrast([5, 5, 5], [5, 5, 5])).toBe(1)
+  })
+})
+
+describe('Red', () => {
+  const px = (rgb: string) => rgb.split(' ').map(Number) as [number, number, number]
+  const tokens = (rgb: Record<string, string>) => ['--bg-surface', '--bg-panel', '--bg-elevated'].map((n) => rgb[n])
+  // Every ground red text can stand on: the dark backgrounds (cyber in red's hue) and the light theme (index.css).
+  const darkGrounds = [...tokens(surfaceTokens('cyber', 'red')), ...tokens(surfaceTokens('cyber', 'cyan')), ...tokens(surfaceTokens('black', 'red')), ...tokens(surfaceTokens('graphite', 'red'))]
+  const lightGrounds = ['255 255 255', '246 248 251', '232 237 244']
+  const css = readFileSync('src/index.css', 'utf8')
+  const danger = [...css.matchAll(/--accent-danger: (\d+ \d+ \d+);/g)].map((m) => m[1])
+  const worst = (ink: string, grounds: string[]) => Math.min(...grounds.map((g) => contrast(px(ink), px(g))))
+
+  it('the red accent and the danger color are as vivid as 4.5:1 text allows, on every surface of their mode', () => {
+    expect(danger).toEqual([ACCENTS.red.dark[0], ACCENTS.red.light[0]])
+    expect(worst(ACCENTS.red.dark[0], darkGrounds)).toBeGreaterThanOrEqual(4.5)
+    expect(worst(ACCENTS.red.light[0], lightGrounds)).toBeGreaterThanOrEqual(4.5)
+    // A primary button: the ground's color as its text, on red.
+    expect(contrast(px(surfaceTokens('cyber', 'red')['--bg-void']), px(ACCENTS.red.dark[0]))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(px('238 242 247'), px(ACCENTS.red.light[0]))).toBeGreaterThanOrEqual(4.5)
   })
 })

@@ -74,7 +74,7 @@
   --accent-purple: 158 122 255;
   --accent-amber: 245 191 96;
   --accent-green: 96 220 150;
-  --accent-danger: 255 96 112;
+  --accent-danger: 255 84 62; /* true red, 4.5:1 on every dark surface */
   /* Companions of the accent for the ambient background light (Settings → Appearance). */
   --accent-2: 74 132 255;
   --accent-3: 158 122 255;
@@ -117,7 +117,7 @@
   --accent-purple: 109 64 230;
   --accent-amber: 180 115 0;
   --accent-green: 22 150 72;
-  --accent-danger: 210 36 64;
+  --accent-danger: 212 0 16; /* signal red, 4.5:1 on every light surface */
   --accent-2: 37 99 235;
   --accent-3: 109 64 230;
 
