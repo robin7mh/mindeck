@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { ipc, onEvent, onResync } from '@shared/ipc/client'
 import type { SharedAccent, SharedAppearance, SharedSurface } from '@shared/types/appearance'
-import { backdropColors, GLASS_PROPERTIES, glassTokens, hsl } from './glass'
+import { backdropColors, GLASS_PROPERTIES, glassTokens, hsl } from '@shared/types/glass'
 
 /** The token set in use (index.css). */
 export type Theme = 'dark' | 'light'

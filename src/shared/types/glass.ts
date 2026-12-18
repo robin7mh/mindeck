@@ -1,9 +1,10 @@
 /**
  * Glass: floating, translucent panels over a soft gradient in the accent's colors, in light and dark mode.
  *
- * Pure data and color math (no DOM): the theme (theme.ts) puts these values on <html>,
- * index.css draws the panels from them, and a test samples every gradient the way CSS
- * paints it, so each one keeps the text readable (WCAG 4.5:1).
+ * Pure data and color math (no DOM/Node/Electron), shared with the phone app (its
+ * `sync:shared` copies it): the desktop's theme puts these values on <html> and index.css
+ * draws the panels from them; the phone paints the same tokens natively. A test samples
+ * every gradient the way it is painted, so each one keeps the text readable (WCAG 4.5:1).
  */
 /** Space-separated RGB channels, the format of every token in index.css. */
 type Rgb = string
@@ -109,6 +110,12 @@ export const GLASS: Record<Theme, Record<string, string>> = {
     '--text-muted': '74 84 104'
   }
 }
+
+/**
+ * Menus, popovers and sheets over content: nearly solid, since text lies beneath them
+ * (index.css holds the same values as `--glass-float`; a test keeps the two equal).
+ */
+export const GLASS_FLOAT: Record<Theme, Light> = { dark: { rgb: '16 18 30', alpha: 0.9 }, light: { rgb: '252 253 255', alpha: 0.92 } }
 
 /** The custom properties Glass sets on <html> (theme.ts removes them again for the other backgrounds). */
 export const GLASS_PROPERTIES = [...Object.keys(GLASS.dark), '--bg-void', '--glass-backdrop']

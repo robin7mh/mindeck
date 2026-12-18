@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { backdropAt, backdropColors, backdropCss, contrast, GLASS, GLASS_PROPERTIES, glassTokens, hsl, SPOTS, worstContrast } from '@/lib/glass'
+import { backdropAt, backdropColors, backdropCss, contrast, GLASS, GLASS_FLOAT, GLASS_PROPERTIES, glassTokens, hsl, SPOTS, worstContrast } from '@shared/types/glass'
 import { ACCENTS, surfaceTokens, type Accent } from '@/lib/theme'
 
 const THEMES = ['dark', 'light'] as const
@@ -61,6 +61,12 @@ describe('Glass', () => {
     expect(tokens['--fill-panel-a']).toBe(GLASS.light['--fill-panel-a'])
     expect(Object.keys(tokens).sort()).toEqual([...GLASS_PROPERTIES].sort())
     expect(Object.keys(GLASS.dark).sort()).toEqual(Object.keys(GLASS.light).sort())
+  })
+
+  it("holds the floating surfaces' color as index.css does (the phone reads it from here)", () => {
+    const css = readFileSync('src/index.css', 'utf8')
+    const floats = [...css.matchAll(/--glass-float: (\d+ \d+ \d+);\s*--glass-float-a: ([\d.]+);/g)].map((m) => ({ rgb: m[1], alpha: Number(m[2]) }))
+    expect(floats).toEqual([GLASS_FLOAT.dark, GLASS_FLOAT.light])
   })
 
   it('measures contrast like WCAG', () => {

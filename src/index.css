@@ -586,7 +586,7 @@
 /*
  * ——— Glass (Settings → General → Background) ———
  * Translucent panels float over a soft gradient, in light and dark mode. Every color is in
- * src/lib/glass.ts; theme.ts puts them on <html> (`--fill-*`, `--glass-backdrop`, the
+ * src/shared/types/glass.ts; theme.ts puts them on <html> (`--fill-*`, `--glass-backdrop`, the
  * text tokens), so this part only draws. Components never branch on the look.
  *
  * Rules the look keeps:
