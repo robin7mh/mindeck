@@ -14,7 +14,7 @@ import { CLOSE_BEHAVIORS } from '@shared/types/desktop'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_REFS } from '@shared/types/composer'
 import { TERMINAL_CURSORS, TERMINAL_LIMITS } from '@shared/types/terminal'
 import { EXTENSION_SOURCES } from '@shared/types/browserExtensions'
-import { SHARED_ACCENTS, SHARED_BACKDROPS, SHARED_SURFACES } from '@shared/types/appearance'
+import { SHARED_ACCENTS, SHARED_SURFACES } from '@shared/types/appearance'
 import type { IpcChannel, IpcChannels } from './contract'
 
 const id = z.string().min(1).max(200)
@@ -481,7 +481,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'cloud:syncPush': z.object({ appearance: z.unknown().optional(), locale: z.enum(['de', 'en']).optional(), force: z.boolean().optional() }),
   'cloud:syncPull': none,
   'appearance:get': none,
-  'appearance:set': z.object({ accent: z.enum(SHARED_ACCENTS), surface: z.enum(SHARED_SURFACES), backdrop: z.enum(SHARED_BACKDROPS).optional() }),
+  'appearance:set': z.object({ accent: z.enum(SHARED_ACCENTS), surface: z.enum(SHARED_SURFACES) }),
 
   'update:status': none,
   'update:check': none,

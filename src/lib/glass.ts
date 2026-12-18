@@ -1,16 +1,13 @@
 /**
- * Glass: floating, translucent panels over a soft gradient, in light and dark mode.
+ * Glass: floating, translucent panels over a soft gradient in the accent's colors, in light and dark mode.
  *
  * Pure data and color math (no DOM): the theme (theme.ts) puts these values on <html>,
  * index.css draws the panels from them, and a test samples every gradient the way CSS
  * paints it, so each one keeps the text readable (WCAG 4.5:1).
  */
-import type { SharedBackdrop } from '@shared/types/appearance'
-
 /** Space-separated RGB channels, the format of every token in index.css. */
 type Rgb = string
 type Theme = 'dark' | 'light'
-export type Backdrop = SharedBackdrop
 
 /** One soft light of a gradient: its color and strength at the center; it fades out to its ellipse's edge. */
 export interface Light {
@@ -30,26 +27,7 @@ export const SPOTS = [
   { x: 56, y: 108, w: 88, h: 74 }
 ] as const
 
-/** The three gradients of their own; `accent` is made from the accent color (backdropColors). */
-const FIXED: Record<Exclude<Backdrop, 'accent'>, Record<Theme, BackdropColors>> = {
-  // Northern lights: teal, a breath of green, violet.
-  aurora: {
-    dark: { base: '6 11 20', lights: [{ rgb: '20 160 150', alpha: 0.4 }, { rgb: '124 84 230', alpha: 0.34 }, { rgb: '40 150 110', alpha: 0.3 }] },
-    light: { base: '238 245 246', lights: [{ rgb: '110 225 205', alpha: 0.5 }, { rgb: '196 178 252', alpha: 0.55 }, { rgb: '170 236 205', alpha: 0.5 }] }
-  },
-  // Dusk: indigo, rose, a warm glow low down.
-  dusk: {
-    dark: { base: '13 9 24', lights: [{ rgb: '92 84 220', alpha: 0.4 }, { rgb: '210 70 140', alpha: 0.3 }, { rgb: '230 120 60', alpha: 0.26 }] },
-    light: { base: '247 242 248', lights: [{ rgb: '178 184 252', alpha: 0.55 }, { rgb: '248 176 214', alpha: 0.5 }, { rgb: '253 196 140', alpha: 0.5 }] }
-  },
-  // Deep sea: navy, petrol, a little cyan.
-  deepsea: {
-    dark: { base: '4 10 22', lights: [{ rgb: '20 104 150', alpha: 0.42 }, { rgb: '40 80 200', alpha: 0.32 }, { rgb: '10 150 170', alpha: 0.26 }] },
-    light: { base: '236 243 250', lights: [{ rgb: '140 205 250', alpha: 0.5 }, { rgb: '160 190 252', alpha: 0.5 }, { rgb: '150 232 240', alpha: 0.45 }] }
-  }
-}
-
-/** How strong the accent's three colors shine in the `accent` gradient (they are vivid; the fixed ones are mixed softer). */
+/** How strong the accent's three colors shine in the gradient, per theme. */
 const ACCENT_ALPHA: Record<Theme, [number, number, number]> = { dark: [0.3, 0.22, 0.19], light: [0.2, 0.16, 0.16] }
 
 /** HSL (degrees, 0–1, 0–1) → RGB channels. */
@@ -63,11 +41,10 @@ export function hsl(h: number, s: number, l: number): Rgb {
 }
 
 /**
- * A gradient's colors. `accent` is the accent's own three colors over a base in its hue
+ * The gradient's colors: the accent's own three colors over a base in its hue
  * (`hue` null: neutral, like the mono accent).
  */
-export function backdropColors(backdrop: Backdrop, theme: Theme, accent: { colors: [Rgb, Rgb, Rgb]; hue: number | null }): BackdropColors {
-  if (backdrop !== 'accent') return FIXED[backdrop][theme]
+export function backdropColors(theme: Theme, accent: { colors: [Rgb, Rgb, Rgb]; hue: number | null }): BackdropColors {
   const hue = accent.hue ?? 0
   const sat = accent.hue === null ? 0 : theme === 'dark' ? 0.45 : 0.4
   const base = theme === 'dark' ? hsl(hue, sat, 0.045) : hsl(hue, sat, 0.955)
@@ -136,7 +113,7 @@ export const GLASS: Record<Theme, Record<string, string>> = {
 /** The custom properties Glass sets on <html> (theme.ts removes them again for the other backgrounds). */
 export const GLASS_PROPERTIES = [...Object.keys(GLASS.dark), '--bg-void', '--glass-backdrop']
 
-/** The properties of Glass for one theme and gradient: the surfaces, the base color as `--bg-void` and the gradient. */
+/** The properties of Glass for one theme: the surfaces, the gradient's base color as `--bg-void` and the gradient. */
 export function glassTokens(theme: Theme, colors: BackdropColors): Record<string, string> {
   return { ...GLASS[theme], '--bg-void': colors.base, '--glass-backdrop': backdropCss(colors) }
 }

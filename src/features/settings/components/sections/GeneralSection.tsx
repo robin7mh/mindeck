@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { useOnboarding } from '@/features/onboarding/store'
 import { Callout, Group, Pill, Row, Segmented, SectionHeader, btn, SelectBox } from '../ui'
-import { BackdropPicker, surfaceHint, swatchLook } from '../swatches'
+import { surfaceHint, swatchLook } from '../swatches'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
@@ -49,7 +49,7 @@ function AppearanceGroup() {
       <Row label={s.surface} hint={surfaceHint(s, appearance.surface, true)} align="start">
         <div role="radiogroup" aria-label={s.surface} className="flex flex-wrap gap-2.5">
           {SURFACES.map((id) => {
-            const look = swatchLook(id, appearance.accent, appearance.backdrop, theme)
+            const look = swatchLook(id, appearance.accent, theme)
             const on = appearance.surface === id
             return (
               <button
@@ -75,11 +75,6 @@ function AppearanceGroup() {
           })}
         </div>
       </Row>
-      {appearance.surface === 'glass' && (
-        <Row label={s.backdrop} hint={s.backdropHints[appearance.backdrop]} align="start">
-          <BackdropPicker />
-        </Row>
-      )}
       <Row label={s.defaultLook} hint={s.appearanceHint}>
         <button type="button" className={btn} disabled={isDefault} onClick={() => useAppearance.getState().reset()}>
           {s.resetAppearance}

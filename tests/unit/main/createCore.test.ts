@@ -175,13 +175,11 @@ describe('createCore', () => {
     expect(await c.router.dispatch('cloud:syncPull', undefined, { transport: 'ipc' })).toMatchObject({ error: { code: 'session_expired' } })
     // The shared look: none until a device brings one; a change is kept and goes out to every device.
     expect(await c.router.dispatch('appearance:get', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: null })
-    expect(await c.router.dispatch('appearance:set', { accent: 'green', surface: 'cyber' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber', backdrop: 'accent' } })
-    expect(await c.router.dispatch('appearance:get', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber', backdrop: 'accent' } })
-    expect(c.settings.get().appearance).toEqual({ accent: 'green', surface: 'cyber', backdrop: 'accent' })
-    // Glass with its gradient; a device from before Glass (no gradient) leaves the gradient as it is.
-    expect(await c.router.dispatch('appearance:set', { accent: 'green', surface: 'glass', backdrop: 'dusk' }, { transport: 'ipc' })).toMatchObject({ data: { surface: 'glass', backdrop: 'dusk' } })
-    expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'black' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'black', backdrop: 'dusk' } })
-    expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'glass', backdrop: 'lava' } as never, { transport: 'ipc' })).toMatchObject({ ok: false })
+    expect(await c.router.dispatch('appearance:set', { accent: 'green', surface: 'cyber' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber' } })
+    expect(await c.router.dispatch('appearance:get', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber' } })
+    expect(c.settings.get().appearance).toEqual({ accent: 'green', surface: 'cyber' })
+    // Glass is a background like the others; its gradient comes from the accent.
+    expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'glass' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'glass' } })
     expect(pushed).toContain('appearance:changed')
     expect(await c.router.dispatch('appearance:set', { accent: 'gold', surface: 'cyber' } as never, { transport: 'ipc' })).toMatchObject({ ok: false })
     // Remote: none yet; an unknown project has no container; the follower channel refuses a core that signs in itself.

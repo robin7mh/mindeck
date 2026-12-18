@@ -1,20 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { backdropAt, backdropColors, backdropCss, contrast, GLASS, GLASS_PROPERTIES, glassTokens, hsl, SPOTS, worstContrast } from '@/lib/glass'
-import { ACCENTS, BACKDROPS, type Accent } from '@/lib/theme'
+import { ACCENTS, type Accent } from '@/lib/theme'
 
 const THEMES = ['dark', 'light'] as const
 const TEXT = ['--text-primary', '--text-secondary', '--text-muted'] as const
 
-/** Every gradient Glass can show: the three of its own, and the accent one in each accent color. */
+/** Every gradient Glass can show: one per accent color and theme. */
 function everyGradient() {
   return THEMES.flatMap((theme) =>
-    BACKDROPS.flatMap((backdrop) =>
-      (backdrop === 'accent' ? (Object.keys(ACCENTS) as Accent[]) : (['cyan'] as Accent[])).map((accent) => ({
-        theme,
-        name: backdrop === 'accent' ? `${theme} accent/${accent}` : `${theme} ${backdrop}`,
-        colors: backdropColors(backdrop, theme, { colors: ACCENTS[accent][theme], hue: ACCENTS[accent].hue })
-      }))
-    )
+    (Object.keys(ACCENTS) as Accent[]).map((accent) => ({
+      theme,
+      name: `${theme} ${accent}`,
+      colors: backdropColors(theme, { colors: ACCENTS[accent][theme], hue: ACCENTS[accent].hue })
+    }))
   )
 }
 
@@ -33,7 +31,7 @@ describe('Glass', () => {
   })
 
   it('draws the gradient CSS paints: three lights over the base, fading out to their ellipse', () => {
-    const colors = backdropColors('dusk', 'dark', { colors: ACCENTS.cyan.dark, hue: ACCENTS.cyan.hue })
+    const colors = backdropColors('dark', { colors: ACCENTS.violet.dark, hue: ACCENTS.violet.hue })
     const css = backdropCss(colors)
     expect(css.match(/radial-gradient\(/g)).toHaveLength(3)
     expect(css).toContain(`${SPOTS[0].w}% ${SPOTS[0].h}% at ${SPOTS[0].x}% ${SPOTS[0].y}%, rgb(${colors.lights[0].rgb} / ${colors.lights[0].alpha}), rgb(${colors.lights[0].rgb} / 0)`)
@@ -44,18 +42,18 @@ describe('Glass', () => {
     expect(backdropAt({ ...lone, lights: [...lone.lights] }, SPOTS[0].x, SPOTS[0].y)).toEqual([132.5, 10, 15])
   })
 
-  it('makes the accent gradient from the accent: its three colors over a base in its hue (mono: grey)', () => {
-    const red = backdropColors('accent', 'dark', { colors: ACCENTS.red.dark, hue: ACCENTS.red.hue })
+  it('makes the gradient from the accent: its three colors over a base in its hue (mono: grey)', () => {
+    const red = backdropColors('dark', { colors: ACCENTS.red.dark, hue: ACCENTS.red.hue })
     expect(red.lights.map((l) => l.rgb)).toEqual(ACCENTS.red.dark)
     expect(red.base).toBe(hsl(0, 0.45, 0.045))
-    const mono = backdropColors('accent', 'light', { colors: ACCENTS.mono.light, hue: ACCENTS.mono.hue })
+    expect(backdropColors('light', { colors: ACCENTS.red.light, hue: 0 }).base).toBe(hsl(0, 0.4, 0.955))
+    const mono = backdropColors('light', { colors: ACCENTS.mono.light, hue: ACCENTS.mono.hue })
     const [r, g, b] = mono.base.split(' ')
     expect(r === g && g === b).toBe(true)
-    expect(backdropColors('aurora', 'light', { colors: ACCENTS.red.light, hue: 0 })).toBe(backdropColors('aurora', 'light', { colors: ACCENTS.cyan.light, hue: 215 }))
   })
 
   it('sets its surfaces, the base as the ground and the gradient — every property theme.ts may have to take away again', () => {
-    const colors = backdropColors('aurora', 'light', { colors: ACCENTS.cyan.light, hue: 215 })
+    const colors = backdropColors('light', { colors: ACCENTS.cyan.light, hue: 215 })
     const tokens = glassTokens('light', colors)
     expect(tokens['--bg-void']).toBe(colors.base)
     expect(tokens['--glass-backdrop']).toBe(backdropCss(colors))

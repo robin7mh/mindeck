@@ -1935,17 +1935,9 @@ agents: {
       cyber: 'Surfaces, lines and grid in the accent color.',
       black: 'True black, neutral lines.',
       graphite: 'Neutral grey, no tint.',
-      glass: 'Floating glass panels over a gradient, in light and dark mode.'
+      glass: 'Floating glass panels over a gradient in your accent color, in light and dark mode.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
-    backdrop: 'Gradient',
-    backdrops: { accent: 'Accent', aurora: 'Aurora', dusk: 'Dusk', deepsea: 'Deep sea' },
-    backdropHints: {
-      accent: 'In your accent color.',
-      aurora: 'Teal, a breath of green and violet.',
-      dusk: 'Indigo, rose and a warm glow.',
-      deepsea: 'Navy, petrol and a little cyan.'
-    },
     resetAppearance: 'Reset to default',
     agentsCard: 'Coding agents',
     agentsIntro: 'Your own agents, signed in with your own accounts — Mindeck starts them, shows their work and asks you before anything risky.',

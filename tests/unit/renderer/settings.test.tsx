@@ -1304,23 +1304,19 @@ describe('Appearance', () => {
     expect(screen.getByText('Applies to dark mode.')).toBeInTheDocument()
     expect(screen.queryByRole('radiogroup', { name: 'Gradient' })).toBeNull()
 
-    // Glass, in light mode too: its gradient to pick, and back to a dark-only background from here.
+    // Glass, in light mode too, over a gradient in the accent's colors; back to a dark-only background from here.
     fireEvent.click(screen.getByRole('radio', { name: 'Glass' }))
     expect(root.dataset.surface).toBe('glass')
-    expect(screen.getByText('Floating glass panels over a gradient, in light and dark mode.')).toBeInTheDocument()
-    expect(screen.getByText('In your accent color.')).toBeInTheDocument()
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Gradient' })).getByRole('radio', { name: 'Aurora' }))
-    expect(root.dataset.backdrop).toBe('aurora')
-    expect(root.style.getPropertyValue('--glass-backdrop')).toBe(glassFor('light', 'pink', 'aurora')['--glass-backdrop'])
-    expect(screen.getByText('Teal, a breath of green and violet.')).toBeInTheDocument()
+    expect(screen.getByText('Floating glass panels over a gradient in your accent color, in light and dark mode.')).toBeInTheDocument()
+    expect(root.style.getPropertyValue('--glass-backdrop')).toBe(glassFor('light', 'pink')['--glass-backdrop'])
     fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }))
     expect(root.dataset.surface).toBe('graphite')
 
     fireEvent.click(reset)
-    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber', backdrop: 'accent' })
+    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber' })
   })
 
-  it('in the settings: mode, accent and background at once — Glass and its gradient in both modes — and back to the defaults', async () => {
+  it('in the settings: mode, accent and background at once — Glass in both modes — and back to the defaults', async () => {
     useAppearance.getState().reset()
     installBridge(settingsCore())
     await renderSettings('general')
@@ -1350,13 +1346,11 @@ describe('Appearance', () => {
     const background = within(screen.getByRole('radiogroup', { name: 'Background' }))
     expect(screen.queryByRole('radiogroup', { name: 'Gradient' })).toBeNull()
     fireEvent.click(background.getByRole('radio', { name: 'Glass' }))
-    expect(screen.getByText('Floating glass panels over a gradient, in light and dark mode.')).toBeInTheDocument()
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Gradient' })).getByRole('radio', { name: 'Deep sea' }))
-    expect([root.dataset.surface, root.dataset.backdrop]).toEqual(['glass', 'deepsea'])
-    expect(screen.getByText('Navy, petrol and a little cyan.')).toBeInTheDocument()
+    expect(screen.getByText('Floating glass panels over a gradient in your accent color, in light and dark mode.')).toBeInTheDocument()
+    expect(root.dataset.surface).toBe('glass')
 
     fireEvent.click(reset)
-    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber', backdrop: 'accent' })
+    expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber' })
     expect(reset).toBeDisabled()
   })
 })

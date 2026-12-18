@@ -3,7 +3,6 @@ import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AppInfo, CoreMode, ServerConfig } from '@shared/types/server'
 import type { TerminalData, TerminalExit } from '@shared/types/terminal'
-import { DEFAULT_BACKDROP } from '@shared/types/appearance'
 import type { MindeckPaths } from '../lib/paths'
 import type { Platform } from '../platform/types'
 import { openInVsCode } from '../lib/openInVsCode'
@@ -530,9 +529,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   router.register('cloud:syncPull', () => sync.pull())
   // The look the desktop, its web UI and the paired phones share: who changes it, changes it everywhere.
   router.register('appearance:get', () => settings.get().appearance ?? null)
-  router.register('appearance:set', async ({ accent, surface, backdrop }) => {
-    // A device from before Glass sends no gradient: the one the core has stays.
-    const appearance = { accent, surface, backdrop: backdrop ?? settings.get().appearance?.backdrop ?? DEFAULT_BACKDROP }
+  router.register('appearance:set', async ({ accent, surface }) => {
+    const appearance = { accent, surface }
     await settings.update({ appearance })
     hub.publish('appearance:changed', appearance)
     return appearance

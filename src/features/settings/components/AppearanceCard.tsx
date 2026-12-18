@@ -5,7 +5,7 @@ import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
-import { BackdropPicker, surfaceHint, swatchLook } from './swatches'
+import { surfaceHint, swatchLook } from './swatches'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
@@ -92,7 +92,7 @@ export function AppearanceCard() {
         <Field label={s.surface} hint={light && appearance.surface !== 'glass' ? s.surfaceDarkOnly : surfaceHint(s, appearance.surface, false)}>
           <div role="radiogroup" aria-label={s.surface} className="grid grid-cols-4 gap-2">
             {SURFACES.map((id) => {
-              const look = swatchLook(id, appearance.accent, appearance.backdrop, theme)
+              const look = swatchLook(id, appearance.accent, theme)
               const on = appearance.surface === id
               return (
                 <button
@@ -118,12 +118,6 @@ export function AppearanceCard() {
             })}
           </div>
         </Field>
-
-        {appearance.surface === 'glass' && (
-          <Field label={s.backdrop} hint={s.backdropHints[appearance.backdrop]}>
-            <BackdropPicker className="gap-2" />
-          </Field>
-        )}
       </div>
 
       <div className="-mx-4 -mb-4 mt-4 flex items-center justify-between gap-2 rounded-b-lg border-t border-hud/40 bg-surface/60 px-4 py-3">
