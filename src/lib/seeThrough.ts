@@ -54,7 +54,8 @@ function apply(on: boolean): void {
   if (on === requested) return
   requested = on
   const bridge = window.mindeck
-  if (!bridge) return
+  // No desktop window (the web UI), or a main process from before see-through.
+  if (!bridge?.setSeeThrough) return
   bridge.setSeeThrough(on).then(
     (active) => {
       if (requested === on && active) root.dataset.seeThrough = ''
@@ -73,12 +74,14 @@ export function startSeeThrough(): () => void {
   }
   const offChoice = useSeeThrough.subscribe(update)
   const offAppearance = useAppearance.subscribe(update)
-  void window.mindeck?.seeThroughSupported().then(
-    (supported) => useSeeThrough.setState({ supported }),
-    () => {
-      /* an older main process: not offered */
-    }
-  )
+  // A desktop window whose main process predates see-through has no such call: not offered.
+  if (window.mindeck?.seeThroughSupported)
+    void window.mindeck.seeThroughSupported().then(
+      (supported) => useSeeThrough.setState({ supported }),
+      () => {
+        /* an older main process: not offered */
+      }
+    )
   return () => {
     offChoice()
     offAppearance()

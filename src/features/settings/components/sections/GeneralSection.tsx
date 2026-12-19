@@ -5,9 +5,10 @@ import type { CloseBehavior, DesktopStatus } from '@shared/types/desktop'
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
+import { useSeeThrough } from '@/lib/seeThrough'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { useOnboarding } from '@/features/onboarding/store'
-import { Callout, Group, Pill, Row, Segmented, SectionHeader, btn, SelectBox } from '../ui'
+import { Callout, Group, Pill, Row, Segmented, SectionHeader, SwitchRow, btn, SelectBox } from '../ui'
 import { surfaceHint, swatchLook } from '../swatches'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
@@ -19,6 +20,7 @@ function AppearanceGroup() {
   const theme = useAppearance((st) => st.theme)
   const update = useAppearance((st) => st.update)
   const isDefault = JSON.stringify(appearance) === JSON.stringify(DEFAULT_APPEARANCE)
+  const seeThrough = useSeeThrough()
 
   return (
     <Group title={s.groups.appearance}>
@@ -75,6 +77,10 @@ function AppearanceGroup() {
           })}
         </div>
       </Row>
+      {/* See-through belongs to Glass, and only the desktop app on macOS and Windows 11 can show what lies behind it. */}
+      {seeThrough.supported && appearance.surface === 'glass' && (
+        <SwitchRow label={s.seeThrough} hint={s.seeThroughHint} checked={seeThrough.wanted} onChange={seeThrough.set} indent />
+      )}
       <Row label={s.defaultLook} hint={s.appearanceHint}>
         <button type="button" className={btn} disabled={isDefault} onClick={() => useAppearance.getState().reset()}>
           {s.resetAppearance}

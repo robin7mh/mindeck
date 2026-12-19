@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceCard } from '@/features/settings/components/AppearanceCard'
+import { GeneralSection } from '@/features/settings/components/sections/GeneralSection'
 import { resetSeeThroughForTests, startSeeThrough, useSeeThrough } from '@/lib/seeThrough'
 import { useAppearance } from '@/lib/theme'
 
@@ -80,6 +81,20 @@ describe('see-through', () => {
     expect(localStorage.getItem('mindeck.seeThrough')).toBe('0')
   })
 
+  it('in Settings → General, right under the background — with Glass only', async () => {
+    const bridge = installBridge()
+    stop = startSeeThrough()
+    await flush()
+    render(<GeneralSection />)
+    expect(screen.queryByRole('switch', { name: 'Let the desktop show through' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Glass' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Let the desktop show through' }))
+    await flush()
+    expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(true)
+    expect(root.dataset.seeThrough).toBe('')
+    expect(screen.getByRole('switch', { name: 'Let the desktop show through' })).toBeChecked()
+  })
+
   it('a window that stays solid, or answers too late, never loses the page’s ground', async () => {
     const bridge = installBridge({ active: false })
     useAppearance.getState().update({ surface: 'glass' })
@@ -116,6 +131,16 @@ describe('see-through', () => {
     expect(useSeeThrough.getState().supported).toBe(false)
     // Even if asked: an older main process just keeps the window's ground.
     useSeeThrough.setState({ supported: true })
+    act(() => useSeeThrough.getState().set(true))
+    await flush()
+    expect(root.dataset.seeThrough).toBeUndefined()
+    stop()
+
+    // A desktop bridge from before see-through: not offered, and asking breaks nothing.
+    ;(window as { mindeck?: unknown }).mindeck = {}
+    resetSeeThroughForTests()
+    stop = startSeeThrough()
+    act(() => useSeeThrough.getState().set(false))
     act(() => useSeeThrough.getState().set(true))
     await flush()
     expect(root.dataset.seeThrough).toBeUndefined()
