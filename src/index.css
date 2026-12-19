@@ -696,6 +696,18 @@
   pointer-events: none;
 }
 
+/*
+ * See-through (the desktop app on macOS and Windows 11, src/lib/seeThrough.ts): the window has no
+ * ground of its own; the system blurs the desktop behind it and the gradient lies over it as a tint.
+ */
+:root[data-surface='glass'][data-see-through],
+:root[data-surface='glass'][data-see-through] body {
+  background: transparent;
+}
+:root[data-surface='glass'][data-see-through] .app-backdrop {
+  background: var(--see-through-backdrop);
+}
+
 /* Opaque for those who ask the system for less transparency: the same panels, solid, no blur, no gradient. */
 @media (prefers-reduced-transparency: reduce) {
   :root[data-surface='glass'] {
@@ -705,7 +717,8 @@
     --fill-panel-a: 1 !important;
     --glass-float-a: 1;
   }
-  :root[data-surface='glass'] .app-backdrop {
+  :root[data-surface='glass'] .app-backdrop,
+  :root[data-surface='glass'][data-see-through] .app-backdrop {
     background: rgb(var(--bg-void));
   }
   :root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface, .shell-sidebar)::before {

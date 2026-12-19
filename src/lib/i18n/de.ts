@@ -1910,6 +1910,8 @@ agents: {
       glass: 'Schwebende Glasflächen über einem Verlauf in deiner Akzentfarbe, im hellen und im dunklen Modus.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
+    seeThrough: 'Desktop durchscheinen lassen',
+    seeThroughHint: 'Dein Hintergrundbild schimmert unscharf durch das Fenster. Nur in der Desktop-App auf macOS und Windows 11.',
     resetAppearance: 'Auf Standard zurücksetzen',
     agentsCard: 'Coding-Agents',
     agentsIntro: 'Deine eigenen Agents mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',

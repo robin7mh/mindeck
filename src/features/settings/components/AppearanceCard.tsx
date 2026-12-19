@@ -4,8 +4,10 @@ import { Card } from '@/components/ui/Card'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
+import { useSeeThrough } from '@/lib/seeThrough'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { surfaceHint, swatchLook } from './swatches'
+import { Switch } from './ui'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
@@ -52,6 +54,7 @@ export function AppearanceCard() {
   const update = useAppearance((st) => st.update)
   const light = theme === 'light'
   const isDefault = JSON.stringify(appearance) === JSON.stringify(DEFAULT_APPEARANCE)
+  const seeThrough = useSeeThrough()
 
   return (
     // Columns by the card's own width, not the window's: in the setup dialog it is narrower than the screen.
@@ -119,6 +122,17 @@ export function AppearanceCard() {
           </div>
         </Field>
       </div>
+
+      {/* See-through belongs to Glass, and only the desktop app on macOS and Windows 11 can show what lies behind it. */}
+      {seeThrough.supported && appearance.surface === 'glass' && (
+        <div className="mt-4 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="font-sans text-[14px] font-medium text-text-primary">{s.seeThrough}</div>
+            <p className="mt-0.5 font-sans text-[12.5px] text-text-muted">{s.seeThroughHint}</p>
+          </div>
+          <Switch label={s.seeThrough} checked={seeThrough.wanted} onChange={seeThrough.set} />
+        </div>
+      )}
 
       <div className="-mx-4 -mb-4 mt-4 flex items-center justify-between gap-2 rounded-b-lg border-t border-hud/40 bg-surface/60 px-4 py-3">
         <span className="font-sans text-[12.5px] text-text-muted">{s.appearanceHint}</span>

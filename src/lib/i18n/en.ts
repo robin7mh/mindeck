@@ -1938,6 +1938,8 @@ agents: {
       glass: 'Floating glass panels over a gradient in your accent color, in light and dark mode.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
+    seeThrough: 'Let the desktop show through',
+    seeThroughHint: 'Your wallpaper shines through the window, blurred. Only in the desktop app on macOS and Windows 11.',
     resetAppearance: 'Reset to default',
     agentsCard: 'Coding agents',
     agentsIntro: 'Your own agents, signed in with your own accounts — Mindeck starts them, shows their work and asks you before anything risky.',

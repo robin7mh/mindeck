@@ -32,6 +32,10 @@ const api = {
     }
   },
   platform: process.platform,
+  /** Whether this system can show the desktop through the window (macOS, Windows 11). */
+  seeThroughSupported: (): Promise<boolean> => ipcRenderer.invoke('window:see-through-supported'),
+  /** Turns see-through on or off; resolves to whether the window is see-through now. */
+  setSeeThrough: (on: boolean): Promise<boolean> => ipcRenderer.invoke('window:set-see-through', on),
 
   /** Files dragged out of Mindeck into Finder / Explorer / other apps (the OS drag, with the file's icon). */
   startDrag: (paths: string[]) => ipcRenderer.send('files:start-drag', paths),

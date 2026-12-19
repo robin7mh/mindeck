@@ -703,6 +703,10 @@ describe('preload bridge', () => {
     await api.isFullScreen()
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:is-maximized')
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:is-fullscreen')
+    await api.seeThroughSupported()
+    await api.setSeeThrough(true)
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:see-through-supported')
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:set-see-through', true)
 
     expect(await api.invoke('projects:list', { x: 1 })).toEqual({ invoked: ['projects:list', { x: 1 }] })
     await expect(api.invoke('evil:channel')).rejects.toThrow('Blocked IPC channel: evil:channel')

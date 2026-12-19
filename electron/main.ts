@@ -19,6 +19,7 @@ import { createBrowserHost } from './main/platform/browser/host'
 import { isFullScreenKey } from './main/platform/browser/shortcuts'
 import { FILE_SCHEME, serveFile } from './main/platform/fileProtocol'
 import { appMenuTemplate } from './main/platform/menu'
+import { applySeeThrough, seeThroughSupported } from './main/lib/seeThrough'
 import { guardSession } from './main/platform/sessionGuard'
 import { TRIAL_IDLE_MS } from '@shared/types/cloud'
 
@@ -170,6 +171,11 @@ function broadcast(channel: string, payload: unknown): void {
   }
 }
 
+/** The window's own ground — the --bg-void the renderer picks by default (OS appearance). */
+function solidBackground(): string {
+  return nativeTheme.shouldUseDarkColors ? '#04060b' : '#eef2f7'
+}
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1440,
@@ -183,7 +189,9 @@ function createWindow(): void {
       ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 17 } }
       : { frame: false }),
     // Matches --bg-void of the theme the renderer will pick by default (OS appearance).
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#04060b' : '#eef2f7',
+    backgroundColor: solidBackground(),
+    // See-through (Settings → Appearance): the vibrancy stays on while another app has the focus.
+    ...(process.platform === 'darwin' ? { visualEffectState: 'active' as const } : {}),
     // Windows and Linux: the taskbar's icon, in the system's appearance (macOS takes the Dock's).
     ...(process.platform === 'darwin' ? {} : { icon: appIcon('window') }),
     autoHideMenuBar: true,
@@ -289,6 +297,12 @@ ipcMain.on('window:close', () => mainWindow?.close())
 ipcMain.on('window:toggle-fullscreen', () => mainWindow?.setFullScreen(!mainWindow.isFullScreen()))
 ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false)
 ipcMain.handle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false)
+// See-through (Settings → Appearance, with Glass): the desktop blurred behind the window.
+ipcMain.handle('window:see-through-supported', () => seeThroughSupported(process.platform, release()))
+ipcMain.handle('window:set-see-through', (event, on: unknown) => {
+  if (!mainWindow || !isAppUrl(event.senderFrame?.url ?? '')) return false
+  return applySeeThrough(mainWindow, on === true, solidBackground(), process.platform, release())
+})
 
 // Files dragged out of the Files module: an OS drag, so Finder, mail or chat apps take them.
 ipcMain.on('files:start-drag', (event, paths: unknown) => {

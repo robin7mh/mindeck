@@ -117,12 +117,24 @@ export const GLASS: Record<Theme, Record<string, string>> = {
  */
 export const GLASS_FLOAT: Record<Theme, Light> = { dark: { rgb: '16 18 30', alpha: 0.9 }, light: { rgb: '252 253 255', alpha: 0.92 } }
 
-/** The custom properties Glass sets on <html> (theme.ts removes them again for the other backgrounds). */
-export const GLASS_PROPERTIES = [...Object.keys(GLASS.dark), '--bg-void', '--glass-backdrop']
+/**
+ * See-through (the desktop app on macOS and Windows 11): the desktop, blurred by the system,
+ * shows through the window. The gradient's base then covers it only this much, so the desktop
+ * stays visible and the panels' text keeps a ground in the theme's own brightness.
+ */
+export const SEE_THROUGH_TINT: Record<Theme, number> = { dark: 0.5, light: 0.5 }
 
-/** The properties of Glass for one theme: the surfaces, the gradient's base color as `--bg-void` and the gradient. */
+/** The gradient for see-through: the same lights over a translucent base instead of a solid one. */
+export function seeThroughCss(c: BackdropColors, theme: Theme): string {
+  return backdropCss({ ...c, base: `${c.base} / ${SEE_THROUGH_TINT[theme]}` })
+}
+
+/** The custom properties Glass sets on <html> (theme.ts removes them again for the other backgrounds). */
+export const GLASS_PROPERTIES = [...Object.keys(GLASS.dark), '--bg-void', '--glass-backdrop', '--see-through-backdrop']
+
+/** The properties of Glass for one theme: the surfaces, the gradient's base color as `--bg-void`, the gradient and its see-through form. */
 export function glassTokens(theme: Theme, colors: BackdropColors): Record<string, string> {
-  return { ...GLASS[theme], '--bg-void': colors.base, '--glass-backdrop': backdropCss(colors) }
+  return { ...GLASS[theme], '--bg-void': colors.base, '--glass-backdrop': backdropCss(colors), '--see-through-backdrop': seeThroughCss(colors, theme) }
 }
 
 // ——— Color math: what the gradient and the panels over it paint, and how readable text is there. ———

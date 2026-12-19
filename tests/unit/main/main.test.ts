@@ -38,6 +38,8 @@ class FakeWindow {
   isFullScreen = () => this.fullScreen
   setFullScreen = vi.fn((v: boolean) => (this.fullScreen = v))
   setIcon = vi.fn()
+  setBackgroundColor = vi.fn()
+  setVibrancy = vi.fn()
   isVisible = () => this.visible
   isMinimized = () => this.minimized
   isFocused = () => this.focused
@@ -725,6 +727,26 @@ describe('window wiring', () => {
     drag(['/no/such/file'])
     await flush()
     expect(startDrag).toHaveBeenCalledTimes(2)
+  })
+
+  it('see-through: the vibrancy behind the window on macOS — only from Mindeck’s page, and safe without a window', async () => {
+    await boot({ devUrl: 'http://localhost:5173', ready: false })
+    const set = (on: unknown, url: string | null = 'http://localhost:5173/') => h.ipcHandle.get('window:set-see-through')!({ senderFrame: url ? { url } : null }, on)
+    expect(h.ipcHandle.get('window:see-through-supported')!()).toBe(true)
+    expect(set(true)).toBe(false) // no window yet
+    h.ready!()
+    await flush()
+    const win = FakeWindow.all[0]
+    expect(win.opts.visualEffectState).toBe('active')
+    expect(set(true)).toBe(true)
+    expect(win.setVibrancy).toHaveBeenLastCalledWith('under-window')
+    expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#00000000')
+    expect(set('yes')).toBe(false) // only a real `true` turns it on
+    expect(win.setVibrancy).toHaveBeenLastCalledWith(null)
+    expect(win.setBackgroundColor).toHaveBeenLastCalledWith(win.opts.backgroundColor)
+    expect(set(true, 'https://evil.example/')).toBe(false)
+    expect(set(true, null)).toBe(false)
+    expect(win.setVibrancy).toHaveBeenCalledTimes(2)
   })
 
   it('window-control IPC acts on the current window, and is safe without one', async () => {
