@@ -6,17 +6,14 @@ import { useAppearance } from './theme'
  * (electron/main/lib/seeThrough.ts). Only the desktop app on macOS and Windows 11 can; the web
  * UI and the phone see Glass instead. `<html data-see-through>` is set only once the window
  * really is see-through, so the page never drops its ground over a window that kept its own.
- * On macOS a window becomes transparent only when it is created: then `restart` says so.
  */
 
 interface SeeThroughState {
   /** Whether this window can show the desktop: the desktop app on macOS or Windows 11. */
   supported: boolean
-  /** Transparent is chosen, but the window shows it only after a restart of Mindeck (macOS). */
-  restart: boolean
 }
 
-export const useSeeThrough = create<SeeThroughState>(() => ({ supported: false, restart: false }))
+export const useSeeThrough = create<SeeThroughState>(() => ({ supported: false }))
 
 /** What the window was last asked for — so a change of accent or mode asks nothing again. */
 let requested = false
@@ -24,30 +21,20 @@ let requested = false
 /** Asks the window for see-through (or for its ground again) and marks <html> once it is see-through. */
 function apply(on: boolean): void {
   const root = document.documentElement
-  if (!on) {
-    delete root.dataset.seeThrough
-    useSeeThrough.setState({ restart: false })
-  }
+  if (!on) delete root.dataset.seeThrough
   if (on === requested) return
   requested = on
   const bridge = window.mindeck
   // No desktop window (the web UI), or a main process from before Transparent.
   if (!bridge?.setSeeThrough) return
   bridge.setSeeThrough(on).then(
-    ({ active, restart }) => {
-      if (requested !== on) return
-      if (active) root.dataset.seeThrough = ''
-      useSeeThrough.setState({ restart })
+    (active) => {
+      if (requested === on && active) root.dataset.seeThrough = ''
     },
     () => {
       /* an older main process: the window keeps its ground */
     }
   )
-}
-
-/** Starts Mindeck again, so the window comes back transparent (macOS). */
-export function relaunchForSeeThrough(): void {
-  window.mindeck?.relaunch?.()
 }
 
 /** Follows the background: Transparent asks the window to show the desktop. Returns the unsubscribe. */
@@ -75,5 +62,5 @@ export function startSeeThrough(): () => void {
 export function resetSeeThroughForTests(): void {
   requested = false
   delete document.documentElement.dataset.seeThrough
-  useSeeThrough.setState({ supported: false, restart: false })
+  useSeeThrough.setState({ supported: false })
 }

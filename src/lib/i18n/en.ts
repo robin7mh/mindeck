@@ -1939,8 +1939,6 @@ agents: {
       clear: 'Pale, neutral panels with your desktop wallpaper showing through. Only in the desktop app on macOS and Windows 11.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
-    clearRestart: 'Transparent shows after Mindeck restarts.',
-    clearRestartButton: 'Restart now',
     resetAppearance: 'Reset to default',
     agentsCard: 'Coding agents',
     agentsIntro: 'Your own agents, signed in with your own accounts — Mindeck starts them, shows their work and asks you before anything risky.',

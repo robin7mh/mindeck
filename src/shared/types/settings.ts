@@ -34,8 +34,6 @@ export interface AppSettings {
   agents?: { pushToPhone?: boolean }
   /** The Terminal: font, cursor, scrollback, profiles, restore and shell integration. */
   terminal?: Partial<TerminalSettings>
-  /** Desktop (macOS): the window starts transparent — the Transparent background was chosen. */
-  seeThrough?: boolean
   /** The look the core's devices share (accent, background); unset until a device brings its own. */
   appearance?: SharedAppearance
   /** Settings Sync: the account copy's version this core last saved or loaded. */

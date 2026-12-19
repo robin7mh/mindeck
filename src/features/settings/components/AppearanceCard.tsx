@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/Card'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { relaunchForSeeThrough, useSeeThrough } from '@/lib/seeThrough'
+import { useSeeThrough } from '@/lib/seeThrough'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { surfaceHint, swatchLook } from './swatches'
 
@@ -53,9 +53,9 @@ export function AppearanceCard() {
   const update = useAppearance((st) => st.update)
   const light = theme === 'light'
   const isDefault = JSON.stringify(appearance) === JSON.stringify(DEFAULT_APPEARANCE)
-  const seeThrough = useSeeThrough()
+  const supported = useSeeThrough((st) => st.supported)
   // Transparent only where the window can show the desktop (or when it was chosen elsewhere, so it stays visible).
-  const surfaces = SURFACES.filter((id) => id !== 'clear' || seeThrough.supported || appearance.surface === 'clear')
+  const surfaces = SURFACES.filter((id) => id !== 'clear' || supported || appearance.surface === 'clear')
   const bothModes = appearance.surface === 'glass' || appearance.surface === 'clear'
 
   return (
@@ -124,20 +124,6 @@ export function AppearanceCard() {
           </div>
         </Field>
       </div>
-
-      {/* macOS makes a window transparent only when it is created. */}
-      {appearance.surface === 'clear' && seeThrough.restart && (
-        <div className="mt-4 flex items-center justify-between gap-4">
-          <p className="font-sans text-[12.5px] text-text-muted">{s.clearRestart}</p>
-          <button
-            type="button"
-            onClick={relaunchForSeeThrough}
-            className="flex h-8 shrink-0 items-center rounded-md border border-hud/60 px-3 font-sans text-[13px] font-medium text-text-primary transition-colors hover:bg-elevated"
-          >
-            {s.clearRestartButton}
-          </button>
-        </div>
-      )}
 
       <div className="-mx-4 -mb-4 mt-4 flex items-center justify-between gap-2 rounded-b-lg border-t border-hud/40 bg-surface/60 px-4 py-3">
         <span className="font-sans text-[12.5px] text-text-muted">{s.appearanceHint}</span>

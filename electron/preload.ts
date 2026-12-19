@@ -34,10 +34,8 @@ const api = {
   platform: process.platform,
   /** Whether this system can show the desktop through the window (macOS, Windows 11). */
   seeThroughSupported: (): Promise<boolean> => ipcRenderer.invoke('window:see-through-supported'),
-  /** The Transparent background on or off: whether the desktop shows through now, or after a restart (macOS). */
-  setSeeThrough: (on: boolean): Promise<{ active: boolean; restart: boolean }> => ipcRenderer.invoke('window:set-see-through', on),
-  /** Starts Mindeck again (Transparent on macOS needs a new window). */
-  relaunch: () => ipcRenderer.send('window:relaunch'),
+  /** The Transparent background on or off: whether the desktop shows through now. */
+  setSeeThrough: (on: boolean): Promise<boolean> => ipcRenderer.invoke('window:set-see-through', on),
 
   /** Files dragged out of Mindeck into Finder / Explorer / other apps (the OS drag, with the file's icon). */
   startDrag: (paths: string[]) => ipcRenderer.send('files:start-drag', paths),

@@ -2,25 +2,24 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceCard } from '@/features/settings/components/AppearanceCard'
 import { GeneralSection } from '@/features/settings/components/sections/GeneralSection'
-import { relaunchForSeeThrough, resetSeeThroughForTests, startSeeThrough, useSeeThrough } from '@/lib/seeThrough'
+import { resetSeeThroughForTests, startSeeThrough, useSeeThrough } from '@/lib/seeThrough'
 import { useAppearance } from '@/lib/theme'
 
 const flush = () => act(async () => {})
 
-/** The bridge calls Transparent uses; `active`/`restart` are what the window answers when asked to show the desktop. */
-function installBridge(opts: { supported?: boolean | 'fails'; active?: boolean; restart?: boolean; fails?: boolean } = {}) {
-  const { supported = true, active = true, restart = false, fails = false } = opts
+/** The bridge calls Transparent uses; `active` is what the window answers when asked to show the desktop. */
+function installBridge(opts: { supported?: boolean | 'fails'; active?: boolean; fails?: boolean } = {}) {
+  const { supported = true, active = true, fails = false } = opts
   const setSeeThrough = vi.fn(async (on: boolean) => {
     if (fails) throw new Error('older main process')
-    return { active: on && active, restart: on && restart }
+    return on && active
   })
   const seeThroughSupported = vi.fn(async () => {
     if (supported === 'fails') throw new Error('older main process')
     return supported
   })
-  const relaunch = vi.fn()
-  ;(window as { mindeck?: unknown }).mindeck = { setSeeThrough, seeThroughSupported, relaunch }
-  return { setSeeThrough, seeThroughSupported, relaunch }
+  ;(window as { mindeck?: unknown }).mindeck = { setSeeThrough, seeThroughSupported }
+  return { setSeeThrough, seeThroughSupported }
 }
 
 const root = document.documentElement
@@ -52,8 +51,7 @@ describe('Transparent', () => {
     expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(0 0 0 / 0.22)')
     await flush()
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(true)
-    expect(root.dataset.seeThrough).toBe('')
-    expect(screen.queryByRole('button', { name: 'Restart now' })).toBeNull()
+    expect(root.dataset.seeThrough).toBe('') // at once: no restart
 
     // An accent or a mode changes nothing about the window.
     fireEvent.click(screen.getByRole('radio', { name: 'Neon pink' }))
@@ -70,28 +68,17 @@ describe('Transparent', () => {
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(false)
   })
 
-  it('macOS before the restart: says so, and restarts Mindeck on request — in the onboarding card too', async () => {
-    const bridge = installBridge({ active: false, restart: true })
+  it('a window that stays solid keeps the page’s ground — in the onboarding card too', async () => {
+    const bridge = installBridge({ active: false })
     stop = startSeeThrough()
     await flush()
-    const { unmount } = render(<GeneralSection />)
-    fireEvent.click(screen.getByRole('radio', { name: 'Transparent' }))
-    await flush()
-    expect(root.dataset.seeThrough).toBeUndefined() // the window isn't transparent yet: the page keeps its ground
-    expect(screen.getByText('Transparent shows after Mindeck restarts.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
-    expect(bridge.relaunch).toHaveBeenCalledTimes(1)
-    unmount()
-
     render(<AppearanceCard />)
+    expect(screen.getByRole('radio', { name: 'Transparent' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Transparent' }))
     expect(screen.getByText('Pale, neutral panels with your desktop wallpaper showing through. Only in the desktop app on macOS and Windows 11.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
-    expect(bridge.relaunch).toHaveBeenCalledTimes(2)
-    // Another background: no restart needed any more.
-    fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }))
     await flush()
-    expect(screen.queryByRole('button', { name: 'Restart now' })).toBeNull()
-    expect(useSeeThrough.getState().restart).toBe(false)
+    expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(true)
+    expect(root.dataset.seeThrough).toBeUndefined()
   })
 
   it('not offered where the window can’t (Linux, the web UI, an older main process) — unless already chosen', async () => {
@@ -128,7 +115,6 @@ describe('Transparent', () => {
     act(() => useSeeThrough.setState({ supported: true }))
     await flush()
     expect(root.dataset.seeThrough).toBeUndefined()
-    relaunchForSeeThrough()
     stop()
 
     // No bridge at all (the web UI).
@@ -138,23 +124,21 @@ describe('Transparent', () => {
     act(() => useSeeThrough.setState({ supported: true }))
     await flush()
     expect(root.dataset.seeThrough).toBeUndefined()
-    relaunchForSeeThrough()
   })
 
   it('an answer that comes too late, after another background was picked, is ignored', async () => {
     const bridge = installBridge()
     useAppearance.getState().update({ surface: 'clear' })
-    let answer!: (v: { active: boolean; restart: boolean }) => void
+    let answer!: (active: boolean) => void
     bridge.setSeeThrough.mockImplementationOnce(() => new Promise((r) => (answer = r)))
     stop = startSeeThrough()
     await flush()
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(true)
     act(() => useAppearance.getState().update({ surface: 'black' }))
-    await act(async () => answer({ active: true, restart: true }))
+    await act(async () => answer(true))
     expect(root.dataset.seeThrough).toBeUndefined()
-    expect(useSeeThrough.getState().restart).toBe(false)
     // A change that isn't about support asks nothing.
-    act(() => useSeeThrough.setState({ restart: false }))
+    act(() => useSeeThrough.setState({ supported: true }))
     expect(bridge.setSeeThrough).toHaveBeenCalledTimes(2)
   })
 })

@@ -176,12 +176,7 @@ function solidBackground(): string {
   return nativeTheme.shouldUseDarkColors ? '#04060b' : '#eef2f7'
 }
 
-/** Whether the window was created transparent (macOS with the Transparent background). */
-let transparentWindow = false
-
 function createWindow(): void {
-  const windowGround = seeThroughWindowOptions(process.platform, core?.settings.get().seeThrough === true, solidBackground())
-  transparentWindow = windowGround.transparent === true
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -193,9 +188,9 @@ function createWindow(): void {
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 17 } }
       : { frame: false }),
-    // Matches --bg-void of the theme the renderer will pick by default (OS appearance) —
-    // or, on macOS with the Transparent background, a transparent window (electron/main/lib/seeThrough.ts).
-    ...windowGround,
+    // Matches --bg-void of the theme the renderer will pick by default (OS appearance) — on macOS
+    // a transparent window whose page paints the ground, for the Transparent background (lib/seeThrough.ts).
+    ...seeThroughWindowOptions(process.platform, solidBackground()),
     // Windows and Linux: the taskbar's icon, in the system's appearance (macOS takes the Dock's).
     ...(process.platform === 'darwin' ? {} : { icon: appIcon('window') }),
     autoHideMenuBar: true,
@@ -304,17 +299,8 @@ ipcMain.handle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false
 // The Transparent background (Settings → Appearance): the desktop through the window.
 ipcMain.handle('window:see-through-supported', () => seeThroughSupported(process.platform, release()))
 ipcMain.handle('window:set-see-through', (event, on: unknown) => {
-  if (!mainWindow || !isAppUrl(event.senderFrame?.url ?? '')) return { active: false, restart: false }
-  const wanted = on === true
-  // Remembered for the next window: macOS makes a window transparent only when it is created.
-  if (core && (core.settings.get().seeThrough === true) !== wanted) void core.settings.update({ seeThrough: wanted }).catch(() => {})
-  return applySeeThrough(mainWindow, wanted, { platform: process.platform, release: release(), transparentWindow, solid: solidBackground() })
-})
-// Transparent waits for a restart (macOS): Mindeck starts again, asking first if agents or terminals run.
-ipcMain.on('window:relaunch', (event) => {
-  if (!isAppUrl(event.senderFrame?.url ?? '')) return
-  app.relaunch()
-  app.quit()
+  if (!mainWindow || !isAppUrl(event.senderFrame?.url ?? '')) return false
+  return applySeeThrough(mainWindow, on === true, { platform: process.platform, release: release(), solid: solidBackground() })
 })
 
 // Files dragged out of the Files module: an OS drag, so Finder, mail or chat apps take them.

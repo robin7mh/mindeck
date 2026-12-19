@@ -1911,8 +1911,6 @@ agents: {
       clear: 'Blasse, neutrale Flächen, durch die dein Desktop-Hintergrund scheint. Nur in der Desktop-App auf macOS und Windows 11.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
-    clearRestart: 'Transparent wird nach einem Neustart von Mindeck sichtbar.',
-    clearRestartButton: 'Jetzt neu starten',
     resetAppearance: 'Auf Standard zurücksetzen',
     agentsCard: 'Coding-Agents',
     agentsIntro: 'Deine eigenen Agents mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',

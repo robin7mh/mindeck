@@ -5,7 +5,7 @@ import type { CloseBehavior, DesktopStatus } from '@shared/types/desktop'
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { relaunchForSeeThrough, useSeeThrough } from '@/lib/seeThrough'
+import { useSeeThrough } from '@/lib/seeThrough'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { useOnboarding } from '@/features/onboarding/store'
 import { Callout, Group, Pill, Row, Segmented, SectionHeader, btn, SelectBox } from '../ui'
@@ -20,9 +20,9 @@ function AppearanceGroup() {
   const theme = useAppearance((st) => st.theme)
   const update = useAppearance((st) => st.update)
   const isDefault = JSON.stringify(appearance) === JSON.stringify(DEFAULT_APPEARANCE)
-  const seeThrough = useSeeThrough()
+  const supported = useSeeThrough((st) => st.supported)
   // Transparent only where the window can show the desktop (or when it was chosen elsewhere, so it stays visible).
-  const surfaces = SURFACES.filter((id) => id !== 'clear' || seeThrough.supported || appearance.surface === 'clear')
+  const surfaces = SURFACES.filter((id) => id !== 'clear' || supported || appearance.surface === 'clear')
 
   return (
     <Group title={s.groups.appearance}>
@@ -79,14 +79,6 @@ function AppearanceGroup() {
           })}
         </div>
       </Row>
-      {/* macOS makes a window transparent only when it is created. */}
-      {appearance.surface === 'clear' && seeThrough.restart && (
-        <Row label={s.clearRestart} indent>
-          <button type="button" className={btn} onClick={relaunchForSeeThrough}>
-            {s.clearRestartButton}
-          </button>
-        </Row>
-      )}
       <Row label={s.defaultLook} hint={s.appearanceHint}>
         <button type="button" className={btn} disabled={isDefault} onClick={() => useAppearance.getState().reset()}>
           {s.resetAppearance}

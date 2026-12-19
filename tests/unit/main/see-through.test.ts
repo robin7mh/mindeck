@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
-import { applySeeThrough, seeThroughSupported, seeThroughWindowOptions } from '../../../electron/main/lib/seeThrough'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SHADOW_AFTER_MS, applySeeThrough, seeThroughSupported, seeThroughWindowOptions } from '../../../electron/main/lib/seeThrough'
 
-const fakeWindow = () => ({ setBackgroundColor: vi.fn(), setBackgroundMaterial: vi.fn() })
+const fakeWindow = (destroyed = false) => ({ setBackgroundColor: vi.fn(), setBackgroundMaterial: vi.fn(), invalidateShadow: vi.fn(), isDestroyed: () => destroyed })
 const mac = { platform: 'darwin' as const, release: '25.1.0', solid: '#04060b' }
-const win11 = { platform: 'win32' as const, release: '10.0.22631', transparentWindow: false, solid: '#eef2f7' }
+const win11 = { platform: 'win32' as const, release: '10.0.22631', solid: '#eef2f7' }
+
+afterEach(() => vi.useRealTimers())
 
 describe('Transparent: the desktop through the window', () => {
   it('is offered on macOS and on Windows 11 22H2 and later — not on older Windows or Linux', () => {
@@ -16,40 +18,50 @@ describe('Transparent: the desktop through the window', () => {
     expect(seeThroughSupported('linux', '6.8.0')).toBe(false)
   })
 
-  it('a new window: transparent on macOS when chosen, else its own ground', () => {
-    expect(seeThroughWindowOptions('darwin', true, '#04060b')).toEqual({ transparent: true, backgroundColor: '#00000000' })
-    expect(seeThroughWindowOptions('darwin', false, '#04060b')).toEqual({ backgroundColor: '#04060b' })
-    expect(seeThroughWindowOptions('win32', true, '#04060b')).toEqual({ backgroundColor: '#04060b' })
-    expect(seeThroughWindowOptions('linux', true, '#04060b')).toEqual({ backgroundColor: '#04060b' })
+  it('a new window: always transparent on macOS (with its shadow), else its own ground', () => {
+    expect(seeThroughWindowOptions('darwin', '#04060b')).toEqual({ transparent: true, hasShadow: true, backgroundColor: '#00000000' })
+    expect(seeThroughWindowOptions('win32', '#04060b')).toEqual({ backgroundColor: '#04060b' })
+    expect(seeThroughWindowOptions('linux', '#04060b')).toEqual({ backgroundColor: '#04060b' })
   })
 
-  it('macOS: shown by a transparent window, else after a restart — the window itself is never touched', () => {
+  it('macOS: shown at once — the window is not switched, only its shadow drawn again once the page painted', () => {
+    vi.useFakeTimers()
     const win = fakeWindow()
-    expect(applySeeThrough(win, true, { ...mac, transparentWindow: true })).toEqual({ active: true, restart: false })
-    expect(applySeeThrough(win, true, { ...mac, transparentWindow: false })).toEqual({ active: false, restart: true })
-    expect(applySeeThrough(win, false, { ...mac, transparentWindow: true })).toEqual({ active: false, restart: false })
-    expect(applySeeThrough(win, false, { ...mac, transparentWindow: false })).toEqual({ active: false, restart: false })
+    expect(applySeeThrough(win, true, mac)).toBe(true)
+    expect(win.invalidateShadow).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(SHADOW_AFTER_MS)
+    expect(win.invalidateShadow).toHaveBeenCalledTimes(1)
+    expect(applySeeThrough(win, false, mac)).toBe(false)
+    vi.advanceTimersByTime(SHADOW_AFTER_MS)
+    expect(win.invalidateShadow).toHaveBeenCalledTimes(2)
     expect(win.setBackgroundColor).not.toHaveBeenCalled()
     expect(win.setBackgroundMaterial).not.toHaveBeenCalled()
+    // A window closed in the meantime is left alone; one without the call is fine too.
+    const gone = fakeWindow(true)
+    applySeeThrough(gone, true, mac)
+    applySeeThrough({ setBackgroundColor: vi.fn() }, true, mac)
+    vi.runAllTimers()
+    expect(gone.invalidateShadow).not.toHaveBeenCalled()
   })
 
   it('Windows 11: Acrylic at once; an older Windows keeps its ground even when asked', () => {
     const win = fakeWindow()
-    expect(applySeeThrough(win, true, win11)).toEqual({ active: true, restart: false })
+    expect(applySeeThrough(win, true, win11)).toBe(true)
     expect(win.setBackgroundMaterial).toHaveBeenLastCalledWith('acrylic')
     expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#00000000')
-    expect(applySeeThrough(win, true, { ...win11, release: '10.0.19045' })).toEqual({ active: false, restart: false })
+    expect(applySeeThrough(win, true, { ...win11, release: '10.0.19045' })).toBe(false)
     expect(win.setBackgroundMaterial).toHaveBeenLastCalledWith('none')
     expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#eef2f7')
     // A window without the native call is fine too.
     const bare = { setBackgroundColor: vi.fn() }
-    expect(applySeeThrough(bare, true, win11)).toEqual({ active: true, restart: false })
+    expect(applySeeThrough(bare, true, win11)).toBe(true)
   })
 
   it('Linux: nothing to switch, nothing shown', () => {
     const win = fakeWindow()
-    expect(applySeeThrough(win, true, { platform: 'linux', release: '6.8.0', transparentWindow: false, solid: '#04060b' })).toEqual({ active: false, restart: false })
+    expect(applySeeThrough(win, true, { platform: 'linux', release: '6.8.0', solid: '#04060b' })).toBe(false)
     expect(win.setBackgroundColor).not.toHaveBeenCalled()
     expect(win.setBackgroundMaterial).not.toHaveBeenCalled()
+    expect(win.invalidateShadow).not.toHaveBeenCalled()
   })
 })
