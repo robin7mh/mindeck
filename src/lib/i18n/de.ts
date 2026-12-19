@@ -1902,11 +1902,12 @@ agents: {
     accent: 'Akzentfarbe',
     accents: { cyan: 'Cyan', blue: 'Blau', violet: 'Violett', pink: 'Neon-Pink', red: 'Rot', green: 'Matrix-Grün', amber: 'Bernstein', mono: 'Mono' },
     surface: 'Hintergrund',
-    surfaces: { cyber: 'Cyber', black: 'Schwarz', graphite: 'Graphit' },
+    surfaces: { cyber: 'Cyber', black: 'Schwarz', graphite: 'Graphit', glass: 'Glas' },
     surfaceHints: {
       cyber: 'Flächen, Linien und Raster in der Akzentfarbe.',
       black: 'Echtes Schwarz, neutrale Linien.',
-      graphite: 'Neutrales Grau, ohne Farbstich.'
+      graphite: 'Neutrales Grau, ohne Farbstich.',
+      glass: 'Schwebende Glasflächen über einem Verlauf in deiner Akzentfarbe, im hellen und im dunklen Modus.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
     resetAppearance: 'Auf Standard zurücksetzen',

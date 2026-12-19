@@ -178,6 +178,8 @@ describe('createCore', () => {
     expect(await c.router.dispatch('appearance:set', { accent: 'green', surface: 'cyber' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber' } })
     expect(await c.router.dispatch('appearance:get', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'green', surface: 'cyber' } })
     expect(c.settings.get().appearance).toEqual({ accent: 'green', surface: 'cyber' })
+    // Glass is a background like the others; its gradient comes from the accent.
+    expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'glass' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'glass' } })
     expect(pushed).toContain('appearance:changed')
     expect(await c.router.dispatch('appearance:set', { accent: 'gold', surface: 'cyber' } as never, { transport: 'ipc' })).toMatchObject({ ok: false })
     // Remote: none yet; an unknown project has no container; the follower channel refuses a core that signs in itself.

@@ -16,7 +16,7 @@ import { useSession } from '@/features/session/store'
 import { linkFromHash, PairScreen } from '@/features/session/components/PairScreen'
 import { formatFingerprint, normalizeFingerprint, pairingLink, parsePairingLink } from '@shared/ipc/transport'
 import { AppearanceCard } from '@/features/settings/components/AppearanceCard'
-import { surfaceTokens, useAppearance } from '@/lib/theme'
+import { glassFor, surfaceTokens, useAppearance } from '@/lib/theme'
 import { en } from '@/lib/i18n/en'
 import { useBrowser } from '@/features/browser/store'
 import { DEFAULT_BROWSER_SETTINGS, type BrowserSettings } from '@shared/types/browser'
@@ -1302,13 +1302,21 @@ describe('Appearance', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
     expect(root.dataset.theme).toBe('light')
     expect(screen.getByText('Applies to dark mode.')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Graphite' })).toBeDisabled()
+    expect(screen.queryByRole('radiogroup', { name: 'Gradient' })).toBeNull()
+
+    // Glass, in light mode too, over a gradient in the accent's colors; back to a dark-only background from here.
+    fireEvent.click(screen.getByRole('radio', { name: 'Glass' }))
+    expect(root.dataset.surface).toBe('glass')
+    expect(screen.getByText('Floating glass panels over a gradient in your accent color, in light and dark mode.')).toBeInTheDocument()
+    expect(root.style.getPropertyValue('--glass-backdrop')).toBe(glassFor('light', 'pink')['--glass-backdrop'])
+    fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }))
+    expect(root.dataset.surface).toBe('graphite')
 
     fireEvent.click(reset)
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber' })
   })
 
-  it('in the settings: mode, accent and background at once — the background only in dark mode — and back to the defaults', async () => {
+  it('in the settings: mode, accent and background at once — Glass in both modes — and back to the defaults', async () => {
     useAppearance.getState().reset()
     installBridge(settingsCore())
     await renderSettings('general')
@@ -1334,7 +1342,12 @@ describe('Appearance', () => {
     fireEvent.click(mode.getByRole('radio', { name: 'Light' }))
     expect(root.dataset.theme).toBe('light')
     expect(mode.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.queryByRole('radiogroup', { name: 'Background' })).toBeNull()
+    // The background stays: Glass applies to light mode too.
+    const background = within(screen.getByRole('radiogroup', { name: 'Background' }))
+    expect(screen.queryByRole('radiogroup', { name: 'Gradient' })).toBeNull()
+    fireEvent.click(background.getByRole('radio', { name: 'Glass' }))
+    expect(screen.getByText('Floating glass panels over a gradient in your accent color, in light and dark mode.')).toBeInTheDocument()
+    expect(root.dataset.surface).toBe('glass')
 
     fireEvent.click(reset)
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber' })

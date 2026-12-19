@@ -954,6 +954,11 @@ describe('SessionSide and diffs', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(x.diff.disposed).toBe(1)
     expect(x.diff.models.every((m) => m.disposed)).toBe(true)
+    // Esc closes it too.
+    act(() => useAgents.setState({ diff: { path: 'src/b.ts', original: '', modified: 'b' } }))
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Changes in src/b.ts' }), { key: 'Escape' })
+    expect(useAgents.getState().diff).toBeUndefined()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 

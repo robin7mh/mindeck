@@ -365,7 +365,10 @@ describe('pane steps', () => {
     expect(paneSteps(0)).toBe('')
     expect(paneSteps(PANE_STEPS.md)).toBe('sm md')
     expect(paneSteps(5000)).toBe('sm md lg xl 2xl')
-    // A 1280 px window with the navigation open (232 px) is an `xl:` window: the agents' side panel lives there.
-    expect(paneSteps(1280 - 232)).toContain('xl')
+    // Beside the pane: the navigation open (232 px), floating with its margin and border (12), and the workspace's padding (20).
+    const shell = 232 + 12 + 20
+    // A 1280 px window is an `xl:` window: the agents' side panel lives there. A 1536 px one is `2xl:`.
+    expect(paneSteps(1280 - shell)).toContain('xl')
+    expect(paneSteps(1536 - shell)).toContain('2xl')
   })
 })

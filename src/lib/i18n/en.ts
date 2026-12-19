@@ -1930,11 +1930,12 @@ agents: {
     accent: 'Accent color',
     accents: { cyan: 'Cyan', blue: 'Blue', violet: 'Violet', pink: 'Neon pink', red: 'Red', green: 'Matrix green', amber: 'Amber', mono: 'Mono' },
     surface: 'Background',
-    surfaces: { cyber: 'Cyber', black: 'Black', graphite: 'Graphite' },
+    surfaces: { cyber: 'Cyber', black: 'Black', graphite: 'Graphite', glass: 'Glass' },
     surfaceHints: {
       cyber: 'Surfaces, lines and grid in the accent color.',
       black: 'True black, neutral lines.',
-      graphite: 'Neutral grey, no tint.'
+      graphite: 'Neutral grey, no tint.',
+      glass: 'Floating glass panels over a gradient in your accent color, in light and dark mode.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
     resetAppearance: 'Reset to default',

@@ -4,7 +4,8 @@ import { Card } from '@/components/ui/Card'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, surfaceTokens, useAppearance, type Accent, type Mode } from '@/lib/theme'
+import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
+import { surfaceHint, swatchLook } from './swatches'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
@@ -42,7 +43,7 @@ function Segmented<T extends string>({ label, options, value, onChange }: { labe
   )
 }
 
-/** Theme, accent color and dark background — per device. */
+/** Theme, accent color and background (Glass with its gradient) — per device. */
 export function AppearanceCard() {
   const t = useT()
   const s = t.settings
@@ -87,10 +88,11 @@ export function AppearanceCard() {
           </div>
         </Field>
 
-        <Field label={s.surface} hint={light ? s.surfaceDarkOnly : s.surfaceHints[appearance.surface]}>
-          <div role="radiogroup" aria-label={s.surface} className={cn('grid grid-cols-3 gap-2', light && 'opacity-50')}>
+        {/* The dark backgrounds apply to dark mode; Glass to both — so all of them stay choosable in light mode. */}
+        <Field label={s.surface} hint={light && appearance.surface !== 'glass' ? s.surfaceDarkOnly : surfaceHint(s, appearance.surface, false)}>
+          <div role="radiogroup" aria-label={s.surface} className="grid grid-cols-4 gap-2">
             {SURFACES.map((id) => {
-              const tokens = surfaceTokens(id, appearance.accent)
+              const look = swatchLook(id, appearance.accent, theme)
               const on = appearance.surface === id
               return (
                 <button
@@ -98,16 +100,15 @@ export function AppearanceCard() {
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  disabled={light}
                   onClick={() => update({ surface: id })}
                   className={cn(
                     'flex flex-col gap-2 rounded-md border p-1.5 text-left transition-colors',
-                    on ? 'border-cyan/60 shadow-glow' : 'border-hud/50 enabled:hover:border-hud-strong'
+                    on ? 'border-cyan/60 shadow-glow' : 'border-hud/50 hover:border-hud-strong'
                   )}
                 >
-                  <span className="flex h-12 overflow-hidden rounded-sm" style={{ background: `rgb(${tokens['--bg-void']})` }}>
-                    <span className="block w-1/4" style={{ background: `rgb(${tokens['--bg-surface']})`, borderRight: `1px solid rgb(${tokens['--border-hud']} / 0.6)` }} />
-                    <span className="m-2 flex flex-1 items-end rounded-xs border p-1" style={{ background: `rgb(${tokens['--bg-panel']})`, borderColor: `rgb(${tokens['--border-hud']} / 0.6)` }}>
+                  <span className="flex h-12 overflow-hidden rounded-sm" style={{ background: look.ground }}>
+                    <span className="block w-1/4" style={{ background: look.side, borderRight: `1px solid ${look.line}` }} />
+                    <span className="m-2 flex flex-1 items-end rounded-xs border p-1" style={{ background: look.panel, borderColor: look.line }}>
                       <span className="block h-1 w-1/2 rounded-full bg-cyan" />
                     </span>
                   </span>

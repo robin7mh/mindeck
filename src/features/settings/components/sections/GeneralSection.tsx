@@ -5,9 +5,10 @@ import type { CloseBehavior, DesktopStatus } from '@shared/types/desktop'
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, surfaceTokens, useAppearance, type Accent, type Mode } from '@/lib/theme'
+import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { useOnboarding } from '@/features/onboarding/store'
 import { Callout, Group, Pill, Row, Segmented, SectionHeader, btn, SelectBox } from '../ui'
+import { surfaceHint, swatchLook } from '../swatches'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
@@ -44,38 +45,36 @@ function AppearanceGroup() {
           })}
         </div>
       </Row>
-      {/* The background tints the dark theme only: in light mode it isn't offered. */}
-      {theme === 'dark' && (
-        <Row label={s.surface} hint={`${s.surfaceDarkOnly} ${s.surfaceHints[appearance.surface]}`} align="start">
-          <div role="radiogroup" aria-label={s.surface} className="flex flex-wrap gap-2.5">
-            {SURFACES.map((id) => {
-              const tokens = surfaceTokens(id, appearance.accent)
-              const on = appearance.surface === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => update({ surface: id })}
-                  className={cn(
-                    'flex w-[132px] flex-col gap-2 rounded-[10px] border p-2 text-left transition-colors',
-                    on ? 'border-cyan shadow-[0_0_0_1px_rgb(var(--accent-cyan))]' : 'border-hud/60 hover:border-hud-strong'
-                  )}
-                >
-                  <span className="flex h-14 gap-1 rounded-md p-1.5" style={{ background: `rgb(${tokens['--bg-void']})` }}>
-                    <span className="w-1/4 rounded-[3px]" style={{ background: `rgb(${tokens['--bg-panel']})` }} />
-                    <span className="flex flex-1 items-end rounded-[3px] p-1.5" style={{ background: `rgb(${tokens['--bg-panel']})` }}>
-                      <span className="block h-1 w-1/2 rounded-full bg-cyan" />
-                    </span>
+      {/* The dark backgrounds tint the dark theme only; Glass has a light one too, so the choice is there in both modes. */}
+      <Row label={s.surface} hint={surfaceHint(s, appearance.surface, true)} align="start">
+        <div role="radiogroup" aria-label={s.surface} className="flex flex-wrap gap-2.5">
+          {SURFACES.map((id) => {
+            const look = swatchLook(id, appearance.accent, theme)
+            const on = appearance.surface === id
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => update({ surface: id })}
+                className={cn(
+                  'flex w-[132px] flex-col gap-2 rounded-[10px] border p-2 text-left transition-colors',
+                  on ? 'border-cyan shadow-[0_0_0_1px_rgb(var(--accent-cyan))]' : 'border-hud/60 hover:border-hud-strong'
+                )}
+              >
+                <span className="flex h-14 gap-1 rounded-md p-1.5" style={{ background: look.ground }}>
+                  <span className="w-1/4 rounded-[3px]" style={{ background: look.panel }} />
+                  <span className="flex flex-1 items-end rounded-[3px] p-1.5" style={{ background: look.panel }}>
+                    <span className="block h-1 w-1/2 rounded-full bg-cyan" />
                   </span>
-                  <span className={cn('px-0.5 font-sans text-[13px]', on ? 'font-medium text-text-primary' : 'text-text-secondary')}>{s.surfaces[id]}</span>
-                </button>
-              )
-            })}
-          </div>
-        </Row>
-      )}
+                </span>
+                <span className={cn('px-0.5 font-sans text-[13px]', on ? 'font-medium text-text-primary' : 'text-text-secondary')}>{s.surfaces[id]}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Row>
       <Row label={s.defaultLook} hint={s.appearanceHint}>
         <button type="button" className={btn} disabled={isDefault} onClick={() => useAppearance.getState().reset()}>
           {s.resetAppearance}

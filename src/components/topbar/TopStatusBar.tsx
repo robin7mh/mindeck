@@ -46,7 +46,8 @@ export function TopStatusBar({ since, showClock = true }: { since?: number; show
   return (
     <header
       className={cn(
-        'drag-region relative z-20 flex h-[52px] shrink-0 items-center gap-3 border-b border-hud/40 bg-surface px-3 pl-4',
+        // `shell-titlebar`: the bar is part of the window's ground, in every look (index.css).
+        'shell-titlebar drag-region relative z-20 flex h-[52px] shrink-0 items-center gap-3 border-b border-hud/40 bg-surface px-3 pl-4',
         isMac && !fullScreen && 'pl-[88px]' // clear the native traffic lights (hidden in fullscreen)
       )}
     >
