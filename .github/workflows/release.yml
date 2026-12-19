@@ -12,6 +12,9 @@
 # a download instead of installing it; Windows unsigned, SmartScreen warns).
 # A manual run builds everything and keeps it as workflow artifacts — no
 # release (unsigned is allowed there). Secrets: docs/RELEASE.md.
+# The repository variable RELEASE_PLATFORMS (e.g. "mac" or "mac linux") limits
+# the desktop platforms built and released; unset means all three. The server
+# packages and the web bundle always go along.
 # This is the one workflow that publishes a tag's release, and only once all of
 # it is built: `releases/latest` is what every updater and download link reads.
 name: Release
@@ -127,29 +130,44 @@ jobs:
           if-no-files-found: error
           path: out/remote/mindeck-server-*.tar.gz
 
+  # Which desktop platforms this run builds and releases: RELEASE_PLATFORMS (space- or
+  # comma-separated: mac, win, linux), all three when unset. A platform left out has no
+  # download and no update feed in the release, so the website must not offer it
+  # (mindeck-web src/site.ts → platforms).
+  plan:
+    name: Platforms
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - id: plan
+        env:
+          RELEASE_PLATFORMS: ${{ vars.RELEASE_PLATFORMS }}
+        run: |
+          platforms=$(printf '%s' "${RELEASE_PLATFORMS:-mac win linux}" | tr ',' ' ' | xargs -n1 | sort -u | xargs)
+          if [ -z "$platforms" ]; then echo "::error::RELEASE_PLATFORMS names no platform (mac, win, linux)"; exit 1; fi
+          for p in $platforms; do
+            case "$p" in mac|win|linux) ;; *) echo "::error::RELEASE_PLATFORMS: unknown platform '$p' (mac, win, linux)"; exit 1 ;; esac
+          done
+          all='[
+            {"name": "macOS (arm64 + x64)", "os": "macos-latest", "platform": "mac", "arch": "universal"},
+            {"name": "Windows (x64 + arm64)", "os": "windows-latest", "platform": "win", "arch": "universal"},
+            {"name": "Linux x64", "os": "ubuntu-latest", "platform": "linux", "arch": "x64"},
+            {"name": "Linux arm64", "os": "ubuntu-24.04-arm", "platform": "linux", "arch": "arm64"}
+          ]'
+          matrix=$(jq -c --arg p "$platforms" '{include: [.[] | select(.platform as $x | $p | split(" ") | index($x))]}' <<<"$all")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          echo "Desktop platforms: $platforms"
+
   build:
     name: ${{ matrix.name }}
-    needs: remote
+    needs: [remote, plan]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: macOS (arm64 + x64)
-            os: macos-latest
-            platform: mac
-            arch: universal
-          - name: Windows (x64 + arm64)
-            os: windows-latest
-            platform: win
-            arch: universal
-          - name: Linux x64
-            os: ubuntu-latest
-            platform: linux
-            arch: x64
-          - name: Linux arm64
-            os: ubuntu-24.04-arm
-            platform: linux
-            arch: arm64
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -302,7 +320,7 @@ jobs:
   publish:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, web]
+    needs: [build, web, plan]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -327,14 +345,20 @@ jobs:
       # The website links releases/latest/download/<name>, the updaters read latest*.yml.
       - name: Every download and feed is there
         working-directory: release
+        env:
+          PLATFORMS: ${{ needs.plan.outputs.platforms }}
         run: |
           missing=0
           version="${GITHUB_REF_NAME#v}"
-          for file in Mindeck-mac-arm64.dmg Mindeck-mac-x64.dmg Mindeck-mac-arm64.zip Mindeck-mac-x64.zip \
-                      Mindeck-Setup.exe Mindeck.AppImage Mindeck.deb Mindeck-arm64.AppImage Mindeck-arm64.deb \
-                      latest-mac.yml latest.yml latest-linux.yml latest-linux-arm64.yml \
-                      "mindeck-server-${version}-linux-x64.tar.gz" "mindeck-server-${version}-linux-arm64.tar.gz" \
-                      "mindeck-web-${GITHUB_REF_NAME}.tar.gz"; do
+          files=("mindeck-server-${version}-linux-x64.tar.gz" "mindeck-server-${version}-linux-arm64.tar.gz" "mindeck-web-${GITHUB_REF_NAME}.tar.gz")
+          for p in $PLATFORMS; do
+            case "$p" in
+              mac) files+=(Mindeck-mac-arm64.dmg Mindeck-mac-x64.dmg Mindeck-mac-arm64.zip Mindeck-mac-x64.zip latest-mac.yml) ;;
+              win) files+=(Mindeck-Setup.exe latest.yml) ;;
+              linux) files+=(Mindeck.AppImage Mindeck.deb Mindeck-arm64.AppImage Mindeck-arm64.deb latest-linux.yml latest-linux-arm64.yml) ;;
+            esac
+          done
+          for file in "${files[@]}"; do
             if [ ! -f "$file" ]; then echo "::error::$file is missing"; missing=1; fi
           done
           ls -l
