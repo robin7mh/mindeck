@@ -45,13 +45,15 @@ describe('Transparent', () => {
     expect(screen.queryByRole('switch')).toBeNull() // no extra switch any more
     fireEvent.click(screen.getByRole('radio', { name: 'Transparent' }))
     expect(root.dataset.surface).toBe('clear')
-    expect(screen.getByText('Pale, neutral panels with your desktop wallpaper showing through. Only in the desktop app on macOS and Windows 11.')).toBeInTheDocument()
-    // No gradient and no accent tint: Glass's properties are gone, Transparent's neutral ones are set.
-    expect(root.style.getPropertyValue('--glass-backdrop')).toBe('')
+    expect(screen.getByText('Pale, neutral panels with your desktop wallpaper showing through — and the same one behind them on your phone. Only in the desktop app on macOS and Windows 11.')).toBeInTheDocument()
+    // No accent tint: Transparent's neutral panels; Glass's gradient only stands by for a window that can't see through.
+    expect(root.style.getPropertyValue('--fill-panel')).toBe('14 14 18')
+    expect(root.style.getPropertyValue('--glass-backdrop')).toContain('radial-gradient')
     expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(0 0 0 / 0.22)')
     await flush()
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(true)
     expect(root.dataset.seeThrough).toBe('') // at once: no restart
+    expect(root.dataset.solidWindow).toBeUndefined() // this window can: no gradient under the panels
 
     // An accent or a mode changes nothing about the window.
     fireEvent.click(screen.getByRole('radio', { name: 'Neon pink' }))
@@ -61,9 +63,10 @@ describe('Transparent', () => {
     expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(255 255 255 / 0.55)')
 
     // Another background: the page takes its ground back at once, and the window is told.
-    fireEvent.click(screen.getByRole('radio', { name: 'Glass' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Black' }))
     expect(root.dataset.seeThrough).toBeUndefined()
     expect(root.style.getPropertyValue('--clear-veil')).toBe('')
+    expect(root.style.getPropertyValue('--glass-backdrop')).toBe('')
     await flush()
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(false)
   })
@@ -75,7 +78,7 @@ describe('Transparent', () => {
     render(<AppearanceCard />)
     expect(screen.getByRole('radio', { name: 'Transparent' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'Transparent' }))
-    expect(screen.getByText('Pale, neutral panels with your desktop wallpaper showing through. Only in the desktop app on macOS and Windows 11.')).toBeInTheDocument()
+    expect(screen.getByText('Pale, neutral panels with your desktop wallpaper showing through — and the same one behind them on your phone. Only in the desktop app on macOS and Windows 11.')).toBeInTheDocument()
     await flush()
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(true)
     expect(root.dataset.seeThrough).toBeUndefined()
@@ -90,11 +93,13 @@ describe('Transparent', () => {
     unmount()
     render(<AppearanceCard />)
     expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull()
-    // Chosen on another machine (Settings Sync): still shown, so it can be changed here — the page keeps its ground.
+    // Chosen on another device (a phone, Settings Sync): still shown, so it can be changed here — and
+    // this window, which can't see through, lays Glass's gradient under the pale panels.
     act(() => useAppearance.getState().update({ surface: 'clear' }))
     expect(screen.getByRole('radio', { name: 'Transparent' })).toHaveAttribute('aria-checked', 'true')
     await flush()
     expect(root.dataset.seeThrough).toBeUndefined()
+    expect(root.dataset.solidWindow).toBe('')
     stop()
 
     installBridge({ supported: 'fails', fails: true })
@@ -102,6 +107,7 @@ describe('Transparent', () => {
     stop = startSeeThrough()
     await flush()
     expect(useSeeThrough.getState().supported).toBe(false)
+    expect(root.dataset.solidWindow).toBe('')
     // Even if asked: an older main process just keeps the window's ground.
     act(() => useSeeThrough.setState({ supported: true }))
     await flush()
@@ -117,10 +123,11 @@ describe('Transparent', () => {
     expect(root.dataset.seeThrough).toBeUndefined()
     stop()
 
-    // No bridge at all (the web UI).
+    // No bridge at all (the web UI): solid from the start — Glass's gradient under the panels.
     delete (window as { mindeck?: unknown }).mindeck
     resetSeeThroughForTests()
     stop = startSeeThrough()
+    expect(root.dataset.solidWindow).toBe('')
     act(() => useSeeThrough.setState({ supported: true }))
     await flush()
     expect(root.dataset.seeThrough).toBeUndefined()

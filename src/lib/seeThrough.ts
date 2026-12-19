@@ -3,9 +3,11 @@ import { useAppearance } from './theme'
 
 /**
  * The Transparent background (Settings → Appearance): the desktop shows through the window
- * (electron/main/lib/seeThrough.ts). Only the desktop app on macOS and Windows 11 can; the web
- * UI and the phone see Glass instead. `<html data-see-through>` is set only once the window
- * really is see-through, so the page never drops its ground over a window that kept its own.
+ * (electron/main/lib/seeThrough.ts). Only the desktop app on macOS and Windows 11 can; the phones
+ * get the wallpaper from the core. `<html data-see-through>` is set only once the window really
+ * is see-through, so the page never drops its ground over a window that kept its own; and
+ * `<html data-solid-window>` once it is clear that this one never will be (the web UI, Windows 10,
+ * Linux) — there Glass's gradient lies under the pale panels (index.css).
  */
 
 interface SeeThroughState {
@@ -14,6 +16,11 @@ interface SeeThroughState {
 }
 
 export const useSeeThrough = create<SeeThroughState>(() => ({ supported: false }))
+
+/** This window never shows the desktop: Transparent gets Glass's gradient under its panels. */
+function solidWindow(): void {
+  document.documentElement.dataset.solidWindow = ''
+}
 
 /** What the window was last asked for — so a change of accent or mode asks nothing again. */
 let requested = false
@@ -47,11 +54,13 @@ export function startSeeThrough(): () => void {
   // A desktop window whose main process predates Transparent has no such call: not offered.
   if (window.mindeck?.seeThroughSupported)
     void window.mindeck.seeThroughSupported().then(
-      (supported) => useSeeThrough.setState({ supported }),
+      (supported) => (supported ? useSeeThrough.setState({ supported }) : solidWindow()),
       () => {
         /* an older main process: not offered */
+        solidWindow()
       }
     )
+  else solidWindow()
   return () => {
     offSupport()
     offAppearance()
@@ -62,5 +71,6 @@ export function startSeeThrough(): () => void {
 export function resetSeeThroughForTests(): void {
   requested = false
   delete document.documentElement.dataset.seeThrough
+  delete document.documentElement.dataset.solidWindow
   useSeeThrough.setState({ supported: false })
 }

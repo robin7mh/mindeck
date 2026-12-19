@@ -184,7 +184,7 @@ describe('lib', () => {
     again()
   })
 
-  it('syncAppearance with Transparent: it goes out as Glass, and Glass coming back leaves it as it is', async () => {
+  it('syncAppearance with Transparent: it goes out as it is — the phones show the wallpaper — and comes back as it is', async () => {
     useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
     const sent: SharedAppearance[] = []
     const bridge = installBridge({
@@ -198,10 +198,18 @@ describe('lib', () => {
     const off = syncAppearance()
     await settle()
     s().update({ surface: 'clear' })
-    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'cyan', surface: 'glass' }]))
+    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'cyan', surface: 'clear' }]))
     // The phone changes the accent: taken over, and this desktop stays Transparent.
-    bridge.emit('appearance:changed', { accent: 'green', surface: 'glass' })
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'clear' })
     expect([s().appearance.accent, s().appearance.surface]).toEqual(['green', 'clear'])
+    // Glass from elsewhere is Glass here too.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'glass' })
+    expect(s().appearance.surface).toBe('glass')
+    // Transparent chosen on a phone: this desktop goes Transparent as well.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'clear' })
+    expect(s().appearance.surface).toBe('clear')
+    expect(document.documentElement.style.getPropertyValue('--glass-backdrop')).toContain('radial-gradient')
+    expect(sent).toHaveLength(1)
     // Another background from elsewhere replaces it.
     bridge.emit('appearance:changed', { accent: 'green', surface: 'black' })
     expect(s().appearance.surface).toBe('black')
@@ -350,7 +358,8 @@ describe('data & shared constants', () => {
       'browser:bookmarks',
       'browser:import',
       'finder:progress',
-      'appearance:changed'
+      'appearance:changed',
+      'wallpaper:changed'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.

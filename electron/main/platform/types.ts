@@ -1,5 +1,6 @@
 import type { NodeLauncher } from '../lib/nodeProcess'
 import type { RestorableTrash } from './trash'
+import type { WallpaperSource } from './wallpaper'
 
 /**
  * What the core needs from its host. The same services run inside Electron
@@ -36,6 +37,8 @@ export interface Platform {
    * `process.execPath` is a real Node (the headless core).
    */
   node?: NodeLauncher
+  /** The desktop's wallpaper — the phones show it behind Transparent. Absent on a server (no desktop of its own). */
+  wallpaper?: WallpaperSource
 }
 
 function coded(code: string, message: string): Error {

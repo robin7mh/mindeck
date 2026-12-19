@@ -482,6 +482,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'cloud:syncPull': none,
   'appearance:get': none,
   'appearance:set': z.object({ accent: z.enum(SHARED_ACCENTS), surface: z.enum(SHARED_SURFACES) }),
+  'wallpaper:get': z.object({ have: z.string().max(64).optional() }),
 
   'update:status': none,
   'update:check': none,

@@ -1908,7 +1908,7 @@ agents: {
       black: 'Echtes Schwarz, neutrale Linien.',
       graphite: 'Neutrales Grau, ohne Farbstich.',
       glass: 'Schwebende Glasflächen über einem Verlauf in deiner Akzentfarbe, im hellen und im dunklen Modus.',
-      clear: 'Blasse, neutrale Flächen, durch die dein Desktop-Hintergrund scheint. Nur in der Desktop-App auf macOS und Windows 11.'
+      clear: 'Blasse, neutrale Flächen, durch die dein Desktop-Hintergrund scheint – auf dem Handy dahinter derselbe. Nur in der Desktop-App auf macOS und Windows 11.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
     resetAppearance: 'Auf Standard zurücksetzen',

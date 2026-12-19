@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AppInfo, CoreMode, ServerConfig } from '@shared/types/server'
@@ -92,6 +92,7 @@ import { CloudService } from '../services/cloud/CloudService'
 import { PushService } from '../services/cloud/PushService'
 import { cloudConfig, type CloudConfig } from '../services/cloud/config'
 import { isLicenseFree } from '@shared/types/cloud'
+import { WallpaperService } from '../services/wallpaper/WallpaperService'
 
 export interface CoreOptions {
   mode: CoreMode
@@ -528,13 +529,18 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   router.register('cloud:syncPush', ({ force, ...ui }) => sync.push(ui, force))
   router.register('cloud:syncPull', () => sync.pull())
   // The look the desktop, its web UI and the paired phones share: who changes it, changes it everywhere.
+  // Transparent on the phones: the desktop's wallpaper behind their panels — watched while it is the shared look.
+  const wallpaper = new WallpaperService({ source: opts.platform.wallpaper, publish: (id) => hub.publish('wallpaper:changed', { id }), stat: (path) => stat(path) })
+  wallpaper.watch(settings.get().appearance?.surface === 'clear')
   router.register('appearance:get', () => settings.get().appearance ?? null)
   router.register('appearance:set', async ({ accent, surface }) => {
     const appearance = { accent, surface }
     await settings.update({ appearance })
     hub.publish('appearance:changed', appearance)
+    wallpaper.watch(surface === 'clear')
     return appearance
   })
+  router.register('wallpaper:get', ({ have }) => wallpaper.get(have))
   // Remote-SSH and Dev Containers: this core starts Mindeck elsewhere and opens a window on it.
   const remote = new RemoteService({
     version: opts.version,
@@ -583,6 +589,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     browser,
     info,
     async dispose() {
+      wallpaper.dispose()
       cloud.dispose()
       await assistant.dispose()
       await agents.dispose()

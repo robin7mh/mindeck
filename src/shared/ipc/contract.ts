@@ -46,7 +46,7 @@ import type { LanguageStatus, RuntimeInfo, ToolProgress } from '@shared/types/la
 import type { LiveServerStatus, SassResult } from '@shared/types/live'
 import type { SftpEntry, SftpProgress, SftpTarget } from '@shared/types/sftp'
 import type { SyncStatus, SyncUi } from '@shared/types/sync'
-import type { SharedAppearance } from '@shared/types/appearance'
+import type { SharedAppearance, WallpaperReply } from '@shared/types/appearance'
 import type { RemoteConnection, SshHost } from '@shared/types/remote'
 import type { LintResult } from '@shared/types/lint'
 import type { TestItem, TestRunState } from '@shared/types/tests'
@@ -473,6 +473,11 @@ export interface IpcChannels {
   'appearance:get': { request: void; response: SharedAppearance | null }
   /** Change it everywhere: every connected device takes it over at once (`appearance:changed`). */
   'appearance:set': { request: SharedAppearance; response: SharedAppearance }
+  /**
+   * The desktop's wallpaper, for Transparent on the phones. `have`: the id of the picture the
+   * caller keeps — then only `{ id, unchanged }` comes back. A change shows as `wallpaper:changed`.
+   */
+  'wallpaper:get': { request: { have?: string }; response: WallpaperReply }
 
   'update:status': { request: void; response: UpdateStatus }
   'update:check': { request: void; response: UpdateStatus }
@@ -908,6 +913,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   // Only colors: what the desktop, the web UI and the phones show, nothing they reach.
   'appearance:get': 'any',
   'appearance:set': 'any',
+  // The picture behind Transparent: the user's own wallpaper, to the user's own devices.
+  'wallpaper:get': 'any',
   // The desktop app updates itself; nothing a remote client should trigger.
   'update:status': 'desktop',
   'update:check': 'desktop',
@@ -1061,6 +1068,8 @@ export interface IpcEvents {
   'finder:progress': FinderProgress
   /** A device changed the shared look: everyone takes it over. */
   'appearance:changed': SharedAppearance
+  /** The desktop's wallpaper changed (null: it has none to show now) — phones on Transparent fetch it (`wallpaper:get`). */
+  'wallpaper:changed': { id: string | null }
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1104,7 +1113,8 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'browser:bookmarks',
   'browser:import',
   'finder:progress',
-  'appearance:changed'
+  'appearance:changed',
+  'wallpaper:changed'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */

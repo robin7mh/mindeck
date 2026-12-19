@@ -746,6 +746,10 @@
 :root[data-surface='clear'][data-see-through] .app-backdrop {
   background: var(--clear-veil);
 }
+/* A window that never shows the desktop (the web UI, Windows 10, Linux): Glass's gradient under the veil, as on a phone without its wallpaper. */
+:root[data-surface='clear'][data-solid-window] .app-backdrop {
+  background: linear-gradient(var(--clear-veil), var(--clear-veil)), var(--glass-backdrop);
+}
 
 /* Opaque for those who ask the system for less transparency: the same panels, solid, no blur, no gradient. */
 @media (prefers-reduced-transparency: reduce) {
@@ -757,7 +761,7 @@
     --glass-float-a: 1;
   }
   :root[data-surface='glass'] .app-backdrop,
-  :root[data-surface='clear'][data-see-through] .app-backdrop {
+  :root[data-surface='clear']:is([data-see-through], [data-solid-window]) .app-backdrop {
     background: rgb(var(--bg-void));
   }
   :root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface, .shell-sidebar)::before {

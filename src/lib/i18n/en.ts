@@ -1936,7 +1936,7 @@ agents: {
       black: 'True black, neutral lines.',
       graphite: 'Neutral grey, no tint.',
       glass: 'Floating glass panels over a gradient in your accent color, in light and dark mode.',
-      clear: 'Pale, neutral panels with your desktop wallpaper showing through. Only in the desktop app on macOS and Windows 11.'
+      clear: 'Pale, neutral panels with your desktop wallpaper showing through — and the same one behind them on your phone. Only in the desktop app on macOS and Windows 11.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
     resetAppearance: 'Reset to default',

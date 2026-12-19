@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeTheme, safeStorage, session, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, nativeTheme, safeStorage, session, shell, utilityProcess } from 'electron'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { fileClipboard } from './fileClipboard'
 import { guardSession } from './sessionGuard'
 import { desktopTrash } from './trash'
 import type { Platform } from './types'
+import { desktopWallpaper, nodeWallpaperHost, phoneSize } from './wallpaper'
 
 /**
  * The remote core's web UI gets a profile of its own: the Mindeck UI's
@@ -35,6 +36,14 @@ async function osTrash(path: string): Promise<void> {
   await shell.trashItem(path)
 }
 
+/** A PNG or JPEG made phone-sized (Windows' and GNOME's wallpaper; macOS's goes through ImageIO). */
+export function electronJpeg(data: Buffer, short: number, long: number): Buffer | null {
+  const image = nativeImage.createFromBuffer(data)
+  if (image.isEmpty()) return null
+  const { width, height } = image.getSize()
+  return image.resize({ ...phoneSize(width, height, short, long), quality: 'best' }).toJPEG(82)
+}
+
 /** Desktop host: native dialogs, the OS file manager, its link handlers and the OS trash. */
 export const electronPlatform: Platform = {
   kind: 'desktop',
@@ -57,6 +66,7 @@ export const electronPlatform: Platform = {
   trashItem: osTrash,
   restorableTrash: desktopTrash({ platform: process.platform, env: process.env, home: homedir(), trashItem: osTrash }),
   fileClipboard: fileClipboard(clipboard, (data) => new ClipboardItem(data), process.platform),
+  wallpaper: desktopWallpaper(process.platform, process.env, homedir(), nodeWallpaperHost(electronJpeg)),
   // Next to the main bundle: out/main/nodeHost.js (electron.vite.config.ts).
   node: utilityNode((modulePath, args, options) => utilityProcess.fork(modulePath, args, options), join(__dirname, 'nodeHost.js')),
   openRemoteWindow({ title, url, token, deviceId }) {

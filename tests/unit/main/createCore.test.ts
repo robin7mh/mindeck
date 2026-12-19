@@ -66,6 +66,30 @@ async function core(opts: Partial<Parameters<typeof createCore>[0]> = {}) {
 }
 
 describe('createCore', () => {
+  it('Transparent on the phones: the desktop’s wallpaper, watched while it is the shared look — from the start, too', async () => {
+    const source = { probe: vi.fn(async () => 'p'), locate: vi.fn(async () => ({ path: '/w.png' })), render: vi.fn(async () => ({ light: Buffer.from('day') })) }
+    const platform = { ...headlessPlatform, kind: 'desktop' as const, wallpaper: source }
+    const first = await core({ mode: 'desktop', platform })
+    expect(source.probe).not.toHaveBeenCalled() // another look: nothing watched
+    const pushed: unknown[] = []
+    first.hub.subscribe((channel, data) => pushed.push([channel, data]))
+    expect(await first.router.dispatch('wallpaper:get', {}, { transport: 'ipc' })).toEqual({ ok: true, data: { id: expect.any(String), light: Buffer.from('day').toString('base64') } })
+    // Another picture: every device hears of it.
+    source.locate.mockResolvedValue({ path: '/other.png' })
+    await first.router.dispatch('wallpaper:get', {}, { transport: 'ipc' })
+    expect(pushed).toContainEqual(['wallpaper:changed', { id: expect.any(String) }])
+    await first.router.dispatch('appearance:set', { accent: 'cyan', surface: 'clear' }, { transport: 'ipc' })
+    await vi.waitFor(() => expect(source.probe).toHaveBeenCalled())
+    await first.router.dispatch('appearance:set', { accent: 'cyan', surface: 'glass' }, { transport: 'ipc' })
+    await first.dispose()
+    cores.splice(cores.indexOf(first), 1)
+    // Started again with Transparent kept in the settings: watched at once.
+    await first.settings.update({ appearance: { accent: 'cyan', surface: 'clear' } })
+    source.probe.mockClear()
+    await core({ mode: 'desktop', platform })
+    await vi.waitFor(() => expect(source.probe).toHaveBeenCalled())
+  })
+
   it('wires every service onto one router', async () => {
     const c = await core({ serverConfig: { enabled: false, lan: false, tls: true, port: 0, remoteTerminal: false, remoteRoots: [], relay: false, keepAwake: false } })
     expect(await c.router.dispatch('app:info', undefined, { transport: 'ipc' })).toMatchObject({
@@ -182,6 +206,9 @@ describe('createCore', () => {
     expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'glass' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'glass' } })
     expect(pushed).toContain('appearance:changed')
     expect(await c.router.dispatch('appearance:set', { accent: 'gold', surface: 'cyber' } as never, { transport: 'ipc' })).toMatchObject({ ok: false })
+    // Transparent is shared too; a server has no desktop of its own: no wallpaper for the phones.
+    expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'clear' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'clear' } })
+    expect(await c.router.dispatch('wallpaper:get', {}, { transport: 'ipc' })).toEqual({ ok: true, data: null })
     // Remote: none yet; an unknown project has no container; the follower channel refuses a core that signs in itself.
     expect(await c.router.dispatch('remote:list', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
     // The user's ssh, nobody listening: the connection fails (and the license knows no remote window is open).

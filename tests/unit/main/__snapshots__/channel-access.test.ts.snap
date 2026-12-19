@@ -116,6 +116,7 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "tests:state",
     "tools:runtimes",
     "tools:status",
+    "wallpaper:get",
   ],
   "terminal": [
     "agents:accept",

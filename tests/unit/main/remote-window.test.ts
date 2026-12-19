@@ -47,6 +47,18 @@ vi.mock('electron', async () => {
     app: { getApplicationNameForProtocol: () => '', getPath: () => join(tmpdir(), `mindeck-remote-window-${process.pid}`) },
     BrowserWindow: FakeWindow,
     clipboard: {},
+    // A picture the size it says (`WxH`), or nothing decodable ('broken').
+    nativeImage: {
+      createFromBuffer: (data: Buffer) => {
+        const [width = 0, height = 0] = data.toString().split('x').map(Number)
+        const image = {
+          isEmpty: () => !width,
+          getSize: () => ({ width, height }),
+          resize: (to: { width: number; height: number; quality: string }) => ({ toJPEG: (quality: number) => Buffer.from(`${to.width}x${to.height}@${quality}/${to.quality}`) })
+        }
+        return image
+      }
+    },
     ClipboardItem: class {},
     dialog: {},
     nativeTheme: {
@@ -69,7 +81,7 @@ vi.mock('electron', async () => {
   }
 })
 
-import { electronPlatform, REMOTE_PARTITION, safeExternal } from '../../../electron/main/platform/electron'
+import { electronJpeg, electronPlatform, REMOTE_PARTITION, safeExternal } from '../../../electron/main/platform/electron'
 
 type Win = EventEmitter & {
   opts: Record<string, unknown>
@@ -164,5 +176,13 @@ describe('remote windows', () => {
     const win = h.windows.at(-1) as Win
     expect(win.opts.backgroundColor).toBe('#eef2f7')
     expect(win.loaded).toEqual([])
+  })
+})
+
+describe('the wallpaper for the phones', () => {
+  it('this desktop’s own; PNG and JPEG made phone-sized by Electron, nothing it can’t decode', () => {
+    expect(electronPlatform.wallpaper).toMatchObject({ probe: expect.any(Function), locate: expect.any(Function), render: expect.any(Function) })
+    expect(electronJpeg(Buffer.from('2880x1800'), 1440, 2560)?.toString()).toBe('2304x1440@82/best')
+    expect(electronJpeg(Buffer.from('broken'), 1440, 2560)).toBeNull()
   })
 })
