@@ -117,25 +117,66 @@ export const GLASS: Record<Theme, Record<string, string>> = {
  */
 export const GLASS_FLOAT: Record<Theme, Light> = { dark: { rgb: '16 18 30', alpha: 0.9 }, light: { rgb: '252 253 255', alpha: 0.92 } }
 
-/**
- * See-through (the desktop app on macOS and Windows 11): the desktop, blurred by the system,
- * shows through the window. The gradient's base then covers it only this much, so the desktop
- * stays visible and the panels' text keeps a ground in the theme's own brightness.
- */
-export const SEE_THROUGH_TINT: Record<Theme, number> = { dark: 0.5, light: 0.5 }
-
-/** The gradient for see-through: the same lights over a translucent base instead of a solid one. */
-export function seeThroughCss(c: BackdropColors, theme: Theme): string {
-  return backdropCss({ ...c, base: `${c.base} / ${SEE_THROUGH_TINT[theme]}` })
-}
-
 /** The custom properties Glass sets on <html> (theme.ts removes them again for the other backgrounds). */
-export const GLASS_PROPERTIES = [...Object.keys(GLASS.dark), '--bg-void', '--glass-backdrop', '--see-through-backdrop']
+export const GLASS_PROPERTIES = [...Object.keys(GLASS.dark), '--bg-void', '--glass-backdrop']
 
-/** The properties of Glass for one theme: the surfaces, the gradient's base color as `--bg-void`, the gradient and its see-through form. */
+/** The properties of Glass for one theme: the surfaces, the gradient's base color as `--bg-void` and the gradient. */
 export function glassTokens(theme: Theme, colors: BackdropColors): Record<string, string> {
-  return { ...GLASS[theme], '--bg-void': colors.base, '--glass-backdrop': backdropCss(colors), '--see-through-backdrop': seeThroughCss(colors, theme) }
+  return { ...GLASS[theme], '--bg-void': colors.base, '--glass-backdrop': backdropCss(colors) }
 }
+
+/**
+ * Transparent (the desktop app on macOS and Windows 11): pale, neutral panels — no gradient,
+ * no tint in the accent's hue — and the desktop showing through the window around and under
+ * them. `--clear-veil` is the thin film over the whole window that makes the app look pale;
+ * the `--bg-*` stay solid colors for what paints its own ground, and for the window that
+ * isn't see-through yet (it shows `--bg-void` then).
+ */
+export const CLEAR: Record<Theme, Record<string, string>> = {
+  dark: {
+    '--bg-void': '14 14 17',
+    '--bg-surface': '22 22 26',
+    '--bg-panel': '27 27 31',
+    '--bg-elevated': '40 40 46',
+    '--fill-surface': '14 14 18',
+    '--fill-surface-a': '0.24',
+    '--fill-panel': '14 14 18',
+    '--fill-panel-a': '0.4',
+    '--fill-elevated': '255 255 255',
+    '--fill-elevated-a': '0.09',
+    '--border-hud': '255 255 255',
+    '--border-hud-a': '0.2',
+    '--border-hud-strong': '255 255 255',
+    '--border-hud-strong-a': '0.34',
+    '--text-primary': '250 250 252',
+    '--text-secondary': '226 228 234',
+    '--text-muted': '196 200 208',
+    '--clear-veil': 'rgb(0 0 0 / 0.22)'
+  },
+  light: {
+    '--bg-void': '238 239 242',
+    '--bg-surface': '245 246 248',
+    '--bg-panel': '251 251 252',
+    '--bg-elevated': '234 235 239',
+    '--fill-surface': '255 255 255',
+    '--fill-surface-a': '0.34',
+    '--fill-panel': '255 255 255',
+    '--fill-panel-a': '0.52',
+    '--fill-elevated': '0 0 0',
+    '--fill-elevated-a': '0.05',
+    '--border-hud': '0 0 0',
+    '--border-hud-a': '0.14',
+    '--border-hud-strong': '0 0 0',
+    '--border-hud-strong-a': '0.26',
+    '--text-primary': '10 12 16',
+    '--text-secondary': '40 44 52',
+    '--text-muted': '70 74 84',
+    '--clear-veil': 'rgb(255 255 255 / 0.3)'
+  }
+}
+
+/** The custom properties Transparent sets on <html> (theme.ts removes them again for the other backgrounds). */
+export const CLEAR_PROPERTIES = Object.keys(CLEAR.dark)
 
 // ——— Color math: what the gradient and the panels over it paint, and how readable text is there. ———
 

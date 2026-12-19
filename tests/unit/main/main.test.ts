@@ -39,7 +39,7 @@ class FakeWindow {
   setFullScreen = vi.fn((v: boolean) => (this.fullScreen = v))
   setIcon = vi.fn()
   setBackgroundColor = vi.fn()
-  setVibrancy = vi.fn()
+  setBackgroundMaterial = vi.fn()
   isVisible = () => this.visible
   isMinimized = () => this.minimized
   isFocused = () => this.focused
@@ -63,6 +63,7 @@ const h = vi.hoisted(() => ({
   ipcOn: new Map<string, (...a: unknown[]) => unknown>(),
   ipcHandle: new Map<string, (...a: unknown[]) => unknown>(),
   quit: vi.fn(),
+  relaunch: vi.fn(),
   exit: vi.fn(),
   errorBox: vi.fn(),
   openExternal: vi.fn(async () => {}),
@@ -162,6 +163,7 @@ vi.mock('electron', () => ({
     setPath: h.setPath,
     requestSingleInstanceLock: () => h.singleInstance,
     quit: h.quit,
+    relaunch: h.relaunch,
     exit: h.exit,
     getFileIcon: async (path: string) => {
       if (h.fileIconFails) throw new Error('no icon')
@@ -729,24 +731,66 @@ describe('window wiring', () => {
     expect(startDrag).toHaveBeenCalledTimes(2)
   })
 
-  it('see-through: the vibrancy behind the window on macOS — only from Mindeck’s page, and safe without a window', async () => {
+  it('Transparent on macOS: chosen, it waits for a restart; the next window is created transparent', async () => {
+    h.settings = {}
+    h.core.settings.update.mockClear()
     await boot({ devUrl: 'http://localhost:5173', ready: false })
-    const set = (on: unknown, url: string | null = 'http://localhost:5173/') => h.ipcHandle.get('window:set-see-through')!({ senderFrame: url ? { url } : null }, on)
+    const app = 'http://localhost:5173/'
+    const set = (on: unknown, url: string | null = app) => h.ipcHandle.get('window:set-see-through')!({ senderFrame: url ? { url } : null }, on)
     expect(h.ipcHandle.get('window:see-through-supported')!()).toBe(true)
-    expect(set(true)).toBe(false) // no window yet
+    expect(set(true)).toEqual({ active: false, restart: false }) // no window yet
     h.ready!()
     await flush()
     const win = FakeWindow.all[0]
-    expect(win.opts.visualEffectState).toBe('active')
-    expect(set(true)).toBe(true)
-    expect(win.setVibrancy).toHaveBeenLastCalledWith('under-window')
-    expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#00000000')
-    expect(set('yes')).toBe(false) // only a real `true` turns it on
-    expect(win.setVibrancy).toHaveBeenLastCalledWith(null)
+    expect(win.opts.transparent).toBeUndefined()
+    expect(win.opts.backgroundColor).toBe('#04060b')
+    // A window that isn't transparent shows it only after a restart; the choice is remembered for that window.
+    expect(set(true)).toEqual({ active: false, restart: true })
+    expect(h.core.settings.update).toHaveBeenLastCalledWith({ seeThrough: true })
+    expect(set(true)).toEqual({ active: false, restart: true })
+    expect(h.core.settings.update).toHaveBeenCalledTimes(1) // already remembered
+    expect(set(true, 'https://evil.example/')).toEqual({ active: false, restart: false })
+    expect(set(true, null)).toEqual({ active: false, restart: false })
+    // Restart now: only from Mindeck's page.
+    h.ipcOn.get('window:relaunch')!({ senderFrame: { url: 'https://evil.example/' } })
+    h.ipcOn.get('window:relaunch')!({ senderFrame: null })
+    expect(h.relaunch).not.toHaveBeenCalled()
+    h.ipcOn.get('window:relaunch')!({ senderFrame: { url: app } })
+    expect(h.relaunch).toHaveBeenCalledTimes(1)
+    expect(h.quit).toHaveBeenCalled()
+    // A failing save loses only the memory of the choice.
+    h.core.settings.update.mockRejectedValueOnce(new Error('disk full'))
+    expect(set('yes')).toEqual({ active: false, restart: false }) // only a real `true` turns it on
+    await flush()
+    h.relaunch.mockClear()
+  })
+
+  it('Transparent on macOS after the restart: the window is transparent and shows the desktop at once', async () => {
+    h.settings = { seeThrough: true }
+    h.core.settings.update.mockClear()
+    await boot({ devUrl: 'http://localhost:5173' })
+    const win = FakeWindow.all[0]
+    expect(win.opts.transparent).toBe(true)
+    expect(win.opts.backgroundColor).toBe('#00000000')
+    const set = (on: boolean) => h.ipcHandle.get('window:set-see-through')!({ senderFrame: { url: 'http://localhost:5173/' } }, on)
+    expect(set(true)).toEqual({ active: true, restart: false })
+    expect(h.core.settings.update).not.toHaveBeenCalled()
+    // Another background: the page paints its ground again, the window needs nothing; the next one starts solid.
+    expect(set(false)).toEqual({ active: false, restart: false })
+    expect(h.core.settings.update).toHaveBeenLastCalledWith({ seeThrough: false })
+    h.settings = {}
+  })
+
+  it('Transparent on Windows: Acrylic switched at once where the system has it, else the window keeps its ground', async () => {
+    h.settings = { seeThrough: true }
+    await boot({ platform: 'win32', devUrl: 'http://localhost:5173' })
+    const win = FakeWindow.all[0]
+    expect(win.opts.transparent).toBeUndefined() // Windows: never a transparent window
+    // This test's machine reports no Windows 11 build, so Acrylic stays off.
+    expect(h.ipcHandle.get('window:set-see-through')!({ senderFrame: { url: 'http://localhost:5173/' } }, true)).toEqual({ active: false, restart: false })
+    expect(win.setBackgroundMaterial).toHaveBeenLastCalledWith('none')
     expect(win.setBackgroundColor).toHaveBeenLastCalledWith(win.opts.backgroundColor)
-    expect(set(true, 'https://evil.example/')).toBe(false)
-    expect(set(true, null)).toBe(false)
-    expect(win.setVibrancy).toHaveBeenCalledTimes(2)
+    h.settings = {}
   })
 
   it('window-control IPC acts on the current window, and is safe without one', async () => {

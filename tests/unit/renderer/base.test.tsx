@@ -184,6 +184,30 @@ describe('lib', () => {
     again()
   })
 
+  it('syncAppearance with Transparent: it goes out as Glass, and Glass coming back leaves it as it is', async () => {
+    useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
+    const sent: SharedAppearance[] = []
+    const bridge = installBridge({
+      'appearance:get': () => ({ accent: 'cyan', surface: 'cyber' }),
+      'appearance:set': (look: SharedAppearance) => {
+        sent.push(look)
+        return look
+      }
+    })
+    const s = () => useAppearance.getState()
+    const off = syncAppearance()
+    await settle()
+    s().update({ surface: 'clear' })
+    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'cyan', surface: 'glass' }]))
+    // The phone changes the accent: taken over, and this desktop stays Transparent.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'glass' })
+    expect([s().appearance.accent, s().appearance.surface]).toEqual(['green', 'clear'])
+    // Another background from elsewhere replaces it.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'black' })
+    expect(s().appearance.surface).toBe('black')
+    off()
+  })
+
   it('syncAppearance in the web UI: an older core leaves the look alone; after a reconnect the core is asked again', async () => {
     useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
     let older = true

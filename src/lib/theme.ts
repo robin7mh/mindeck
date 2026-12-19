@@ -1,17 +1,21 @@
 import { create } from 'zustand'
 import { ipc, onEvent, onResync } from '@shared/ipc/client'
 import type { SharedAccent, SharedAppearance, SharedSurface } from '@shared/types/appearance'
-import { backdropColors, GLASS_PROPERTIES, glassTokens, hsl } from '@shared/types/glass'
+import { backdropColors, CLEAR, CLEAR_PROPERTIES, GLASS_PROPERTIES, glassTokens, hsl } from '@shared/types/glass'
 
 /** The token set in use (index.css). */
 export type Theme = 'dark' | 'light'
 /** What the user picked: a fixed theme, or follow the OS. */
 export type Mode = Theme | 'system'
 export type Accent = SharedAccent
-/** The background: in dark mode tinted in the accent's hue or neutral; Glass in both modes. */
-export type Surface = SharedSurface
-/** The backgrounds of the dark theme alone (Glass has a light one too). */
-export type DarkSurface = Exclude<Surface, 'glass'>
+/**
+ * The background: in dark mode tinted in the accent's hue or neutral; Glass and Transparent
+ * (`clear`) in both modes. Transparent is this desktop's own: the core's other devices,
+ * which can't see through their window, get Glass instead (`sharedPart`).
+ */
+export type Surface = SharedSurface | 'clear'
+/** The backgrounds of the dark theme alone (Glass and Transparent have a light one too). */
+export type DarkSurface = Exclude<Surface, 'glass' | 'clear'>
 
 export interface Appearance {
   mode: Mode
@@ -22,7 +26,7 @@ export interface Appearance {
 export const DEFAULT_APPEARANCE: Appearance = { mode: 'system', accent: 'cyan', surface: 'cyber' }
 
 export const MODES: Mode[] = ['dark', 'light', 'system']
-export const SURFACES: Surface[] = ['cyber', 'black', 'graphite', 'glass']
+export const SURFACES: Surface[] = ['cyber', 'black', 'graphite', 'glass', 'clear']
 
 /** RGB channels, space-separated — the format of every token in index.css. */
 type Rgb = string
@@ -108,7 +112,7 @@ const KEY = 'mindeck.appearance'
 const LEGACY_KEY = 'mindeck.theme'
 const LIGHT_QUERY = '(prefers-color-scheme: light)'
 /** Every property a background sets on <html>: the dark ones' and Glass's. */
-const SURFACE_PROPERTIES = [...new Set([...Object.keys(CYBER), ...GLASS_PROPERTIES])]
+const SURFACE_PROPERTIES = [...new Set([...Object.keys(CYBER), ...GLASS_PROPERTIES, ...CLEAR_PROPERTIES])]
 
 const pick = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
   options.includes(value as T) ? (value as T) : fallback
@@ -164,7 +168,7 @@ export function applyAppearance(a: Appearance): Theme {
   root.style.setProperty('--accent-2', second)
   root.style.setProperty('--accent-3', third)
   const surface: Record<string, string> =
-    a.surface === 'glass' ? glassFor(theme, a.accent) : theme === 'dark' ? surfaceTokens(a.surface, a.accent) : {}
+    a.surface === 'glass' ? glassFor(theme, a.accent) : a.surface === 'clear' ? CLEAR[theme] : theme === 'dark' ? surfaceTokens(a.surface, a.accent) : {}
   for (const name of SURFACE_PROPERTIES) {
     if (name in surface) root.style.setProperty(name, surface[name])
     else root.style.removeProperty(name)
@@ -183,8 +187,8 @@ interface AppearanceState {
   reset: () => void
 }
 
-/** The part every device of the core shares; light or dark stays this device's. */
-const sharedPart = (a: Appearance): SharedAppearance => ({ accent: a.accent, surface: a.surface })
+/** The part every device of the core shares; light or dark stays this device's, and Transparent goes out as Glass. */
+const sharedPart = (a: Appearance): SharedAppearance => ({ accent: a.accent, surface: a.surface === 'clear' ? 'glass' : a.surface })
 const sameShared = (a: SharedAppearance, b: SharedAppearance) => a.accent === b.accent && a.surface === b.surface
 
 /** Hands this device's accent and background to the core, which passes them on to every other device. */
@@ -215,7 +219,8 @@ export const useAppearance = create<AppearanceState>((set, get) => {
 function adoptShared(shared: SharedAppearance): void {
   const current = useAppearance.getState().appearance
   if (sameShared(sharedPart(current), shared)) return
-  const appearance = toAppearance({ ...current, ...shared })
+  // Glass from another device leaves this desktop's Transparent as it is (that is how Transparent goes out).
+  const appearance = toAppearance({ ...current, ...shared, surface: current.surface === 'clear' && shared.surface === 'glass' ? 'clear' : shared.surface })
   saveAppearance(appearance)
   useAppearance.setState({ appearance, theme: applyAppearance(appearance) })
 }

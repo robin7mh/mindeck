@@ -1902,16 +1902,17 @@ agents: {
     accent: 'Akzentfarbe',
     accents: { cyan: 'Cyan', blue: 'Blau', violet: 'Violett', pink: 'Neon-Pink', red: 'Rot', green: 'Matrix-Grün', amber: 'Bernstein', mono: 'Mono' },
     surface: 'Hintergrund',
-    surfaces: { cyber: 'Cyber', black: 'Schwarz', graphite: 'Graphit', glass: 'Glas' },
+    surfaces: { cyber: 'Cyber', black: 'Schwarz', graphite: 'Graphit', glass: 'Glas', clear: 'Transparent' },
     surfaceHints: {
       cyber: 'Flächen, Linien und Raster in der Akzentfarbe.',
       black: 'Echtes Schwarz, neutrale Linien.',
       graphite: 'Neutrales Grau, ohne Farbstich.',
-      glass: 'Schwebende Glasflächen über einem Verlauf in deiner Akzentfarbe, im hellen und im dunklen Modus.'
+      glass: 'Schwebende Glasflächen über einem Verlauf in deiner Akzentfarbe, im hellen und im dunklen Modus.',
+      clear: 'Blasse, neutrale Flächen, durch die dein Desktop-Hintergrund scheint. Nur in der Desktop-App auf macOS und Windows 11.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
-    seeThrough: 'Desktop durchscheinen lassen',
-    seeThroughHint: 'Dein Hintergrundbild schimmert unscharf durch das Fenster. Nur in der Desktop-App auf macOS und Windows 11.',
+    clearRestart: 'Transparent wird nach einem Neustart von Mindeck sichtbar.',
+    clearRestartButton: 'Jetzt neu starten',
     resetAppearance: 'Auf Standard zurücksetzen',
     agentsCard: 'Coding-Agents',
     agentsIntro: 'Deine eigenen Agents mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',

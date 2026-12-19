@@ -620,7 +620,7 @@
  * - Menus and popovers over content are nearly solid too (`--glass-float`): they lie over
  *   text, where a see-through ground would make both unreadable.
  */
-:root[data-surface='glass'] {
+:root:is([data-surface='glass'], [data-surface='clear']) {
   --glass-blur: 24px;
   --glass-saturate: 150%;
   /* The light edge at a panel's top, and its shadow. */
@@ -629,7 +629,7 @@
   --glass-float: 16 18 30;
   --glass-float-a: 0.9;
 }
-:root[data-surface='glass'][data-theme='light'] {
+:root:is([data-surface='glass'], [data-surface='clear'])[data-theme='light'] {
   --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.9);
   --glass-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 24px 44px -26px rgb(15 23 42 / 0.32);
   --glass-float: 252 253 255;
@@ -642,10 +642,10 @@
 }
 
 /* A large panel: its fill (bg-panel, through --fill-panel), the light edge, a soft shadow, and the blur behind it. */
-:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface) {
+:root:is([data-surface='glass'], [data-surface='clear']) :is(.panel, .panel-flush, .glass-surface) {
   box-shadow: var(--glass-edge), var(--glass-shadow);
 }
-:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface)::before {
+:root:is([data-surface='glass'], [data-surface='clear']) :is(.panel, .panel-flush, .glass-surface)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -655,17 +655,17 @@
   pointer-events: none;
 }
 /* Never one blur inside another: a panel in a panel is a plain tinted card. */
-:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface) :is(.panel, .panel-flush, .glass-surface)::before,
-:root[data-surface='glass'] [data-solid]::before {
+:root:is([data-surface='glass'], [data-surface='clear']) :is(.panel, .panel-flush, .glass-surface) :is(.panel, .panel-flush, .glass-surface)::before,
+:root:is([data-surface='glass'], [data-surface='clear']) [data-solid]::before {
   backdrop-filter: none;
 }
 /* …and the small blurs of the other looks (pane headers, menus) stay off inside a panel. */
-:root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface, .shell-sidebar) [class*='backdrop-blur'] {
+:root:is([data-surface='glass'], [data-surface='clear']) :is(.panel, .panel-flush, .glass-surface, .shell-sidebar) [class*='backdrop-blur'] {
   backdrop-filter: none;
 }
 
 /* Nearly solid: terminal, editor, long text. Their own rows and chips stay lifted as before. */
-:root[data-surface='glass'] [data-solid] {
+:root:is([data-surface='glass'], [data-surface='clear']) [data-solid] {
   --fill-surface: var(--bg-surface);
   --fill-surface-a: 0.94;
   --fill-panel: var(--bg-panel);
@@ -674,7 +674,7 @@
 }
 
 /* Menus and popovers over content (the app draws them as a shadowed panel). */
-:root[data-surface='glass'] :is(.shadow-xl, .shadow-2xl, [role='menu'], [role='listbox']):is(.bg-panel, .bg-surface, .bg-elevated) {
+:root:is([data-surface='glass'], [data-surface='clear']) :is(.shadow-xl, .shadow-2xl, [role='menu'], [role='listbox']):is(.bg-panel, .bg-surface, .bg-elevated) {
   --fill-panel: var(--glass-float);
   --fill-panel-a: var(--glass-float-a);
   --fill-surface: var(--glass-float);
@@ -683,10 +683,10 @@
 }
 
 /* The side bar's glass: the light edge, the shadow and the blur behind it (its shape is the same in every look, below). */
-:root[data-surface='glass'] .shell-sidebar {
+:root:is([data-surface='glass'], [data-surface='clear']) .shell-sidebar {
   box-shadow: var(--glass-edge), var(--glass-shadow);
 }
-:root[data-surface='glass'] .shell-sidebar::before {
+:root:is([data-surface='glass'], [data-surface='clear']) .shell-sidebar::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -697,20 +697,59 @@
 }
 
 /*
- * See-through (the desktop app on macOS and Windows 11, src/lib/seeThrough.ts): the window has no
- * ground of its own; the system blurs the desktop behind it and the gradient lies over it as a tint.
+ * ——— Transparent (Settings → General → Background; the desktop app on macOS and Windows 11) ———
+ * Glass's panels without its gradient and without any blur: the colors are neutral and pale
+ * (src/shared/types/glass.ts → CLEAR), the window is transparent (src/lib/seeThrough.ts sets
+ * `data-see-through` once it is), and the desktop shows through sharp. No `backdrop-filter`
+ * anywhere: over a transparent window every blurred layer is redrawn on each frame.
  */
-:root[data-surface='glass'][data-see-through],
-:root[data-surface='glass'][data-see-through] body {
+:root[data-surface='clear'] {
+  /* Menus and popovers: nearly solid as in Glass, but neutral grey instead of a blue-black. */
+  --glass-float: 24 24 28;
+}
+:root[data-surface='clear'][data-theme='light'] {
+  --glass-float: 252 252 253;
+}
+:root[data-surface='clear'] .app-backdrop {
+  background: rgb(var(--bg-void));
+}
+/*
+ * What floats over content — menus, popovers, hints, dialogs — is nearly solid: without Glass's blur
+ * the text beneath would show through it sharp (Glass matches only the plain `bg-panel`; here
+ * `bg-panel/95` and the like count too).
+ */
+:root[data-surface='clear'] :is(.shadow-lg, .shadow-xl, .shadow-2xl, [role='menu'], [role='listbox'], [role='dialog'], [role='tooltip']) {
+  --fill-panel: var(--glass-float);
+  --fill-panel-a: 0.94;
+  --fill-surface: var(--glass-float);
+  --fill-surface-a: 0.94;
+}
+/* …but what lies inside them keeps the panel's own lifted rows and chips. */
+:root[data-surface='clear'] :is(.shadow-lg, .shadow-xl, .shadow-2xl, [role='menu'], [role='listbox'], [role='dialog'], [role='tooltip']) :is(.panel, .panel-flush, .glass-surface) {
+  --fill-panel-a: 0.4;
+}
+/* Terminal, editor and long text: still a steady ground, but the desktop glimmers through them too. */
+:root[data-surface='clear'] [data-solid] {
+  --fill-surface-a: 0.86;
+  --fill-panel-a: 0.86;
+  background-color: rgb(var(--bg-panel) / 0.86);
+}
+:root[data-surface='clear'] *,
+:root[data-surface='clear'] *::before,
+:root[data-surface='clear'] *::after {
+  backdrop-filter: none !important;
+}
+:root[data-surface='clear'][data-see-through],
+:root[data-surface='clear'][data-see-through] body {
   background: transparent;
 }
-:root[data-surface='glass'][data-see-through] .app-backdrop {
-  background: var(--see-through-backdrop);
+:root[data-surface='clear'][data-see-through] .app-backdrop {
+  background: var(--clear-veil);
 }
 
 /* Opaque for those who ask the system for less transparency: the same panels, solid, no blur, no gradient. */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-surface='glass'] {
+  :root:is([data-surface='glass'], [data-surface='clear']) {
     --fill-surface: var(--bg-surface) !important;
     --fill-surface-a: 1 !important;
     --fill-panel: var(--bg-panel) !important;
@@ -718,7 +757,7 @@
     --glass-float-a: 1;
   }
   :root[data-surface='glass'] .app-backdrop,
-  :root[data-surface='glass'][data-see-through] .app-backdrop {
+  :root[data-surface='clear'][data-see-through] .app-backdrop {
     background: rgb(var(--bg-void));
   }
   :root[data-surface='glass'] :is(.panel, .panel-flush, .glass-surface, .shell-sidebar)::before {

@@ -4,10 +4,9 @@ import { Card } from '@/components/ui/Card'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { useSeeThrough } from '@/lib/seeThrough'
+import { relaunchForSeeThrough, useSeeThrough } from '@/lib/seeThrough'
 import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
 import { surfaceHint, swatchLook } from './swatches'
-import { Switch } from './ui'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
@@ -55,6 +54,9 @@ export function AppearanceCard() {
   const light = theme === 'light'
   const isDefault = JSON.stringify(appearance) === JSON.stringify(DEFAULT_APPEARANCE)
   const seeThrough = useSeeThrough()
+  // Transparent only where the window can show the desktop (or when it was chosen elsewhere, so it stays visible).
+  const surfaces = SURFACES.filter((id) => id !== 'clear' || seeThrough.supported || appearance.surface === 'clear')
+  const bothModes = appearance.surface === 'glass' || appearance.surface === 'clear'
 
   return (
     // Columns by the card's own width, not the window's: in the setup dialog it is narrower than the screen.
@@ -91,10 +93,10 @@ export function AppearanceCard() {
           </div>
         </Field>
 
-        {/* The dark backgrounds apply to dark mode; Glass to both — so all of them stay choosable in light mode. */}
-        <Field label={s.surface} hint={light && appearance.surface !== 'glass' ? s.surfaceDarkOnly : surfaceHint(s, appearance.surface, false)}>
-          <div role="radiogroup" aria-label={s.surface} className="grid grid-cols-4 gap-2">
-            {SURFACES.map((id) => {
+        {/* The dark backgrounds apply to dark mode; Glass and Transparent to both — so all of them stay choosable in light mode. */}
+        <Field label={s.surface} hint={light && !bothModes ? s.surfaceDarkOnly : surfaceHint(s, appearance.surface, false)}>
+          <div role="radiogroup" aria-label={s.surface} className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-2">
+            {surfaces.map((id) => {
               const look = swatchLook(id, appearance.accent, theme)
               const on = appearance.surface === id
               return (
@@ -123,14 +125,17 @@ export function AppearanceCard() {
         </Field>
       </div>
 
-      {/* See-through belongs to Glass, and only the desktop app on macOS and Windows 11 can show what lies behind it. */}
-      {seeThrough.supported && appearance.surface === 'glass' && (
+      {/* macOS makes a window transparent only when it is created. */}
+      {appearance.surface === 'clear' && seeThrough.restart && (
         <div className="mt-4 flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="font-sans text-[14px] font-medium text-text-primary">{s.seeThrough}</div>
-            <p className="mt-0.5 font-sans text-[12.5px] text-text-muted">{s.seeThroughHint}</p>
-          </div>
-          <Switch label={s.seeThrough} checked={seeThrough.wanted} onChange={seeThrough.set} />
+          <p className="font-sans text-[12.5px] text-text-muted">{s.clearRestart}</p>
+          <button
+            type="button"
+            onClick={relaunchForSeeThrough}
+            className="flex h-8 shrink-0 items-center rounded-md border border-hud/60 px-3 font-sans text-[13px] font-medium text-text-primary transition-colors hover:bg-elevated"
+          >
+            {s.clearRestartButton}
+          </button>
         </div>
       )}
 

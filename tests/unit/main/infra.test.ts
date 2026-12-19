@@ -707,6 +707,8 @@ describe('preload bridge', () => {
     await api.setSeeThrough(true)
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:see-through-supported')
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:set-see-through', true)
+    api.relaunch()
+    expect(electron.ipcRenderer.send).toHaveBeenCalledWith('window:relaunch')
 
     expect(await api.invoke('projects:list', { x: 1 })).toEqual({ invoked: ['projects:list', { x: 1 }] })
     await expect(api.invoke('evil:channel')).rejects.toThrow('Blocked IPC channel: evil:channel')

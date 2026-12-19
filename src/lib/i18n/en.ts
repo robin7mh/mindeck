@@ -1930,16 +1930,17 @@ agents: {
     accent: 'Accent color',
     accents: { cyan: 'Cyan', blue: 'Blue', violet: 'Violet', pink: 'Neon pink', red: 'Red', green: 'Matrix green', amber: 'Amber', mono: 'Mono' },
     surface: 'Background',
-    surfaces: { cyber: 'Cyber', black: 'Black', graphite: 'Graphite', glass: 'Glass' },
+    surfaces: { cyber: 'Cyber', black: 'Black', graphite: 'Graphite', glass: 'Glass', clear: 'Transparent' },
     surfaceHints: {
       cyber: 'Surfaces, lines and grid in the accent color.',
       black: 'True black, neutral lines.',
       graphite: 'Neutral grey, no tint.',
-      glass: 'Floating glass panels over a gradient in your accent color, in light and dark mode.'
+      glass: 'Floating glass panels over a gradient in your accent color, in light and dark mode.',
+      clear: 'Pale, neutral panels with your desktop wallpaper showing through. Only in the desktop app on macOS and Windows 11.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
-    seeThrough: 'Let the desktop show through',
-    seeThroughHint: 'Your wallpaper shines through the window, blurred. Only in the desktop app on macOS and Windows 11.',
+    clearRestart: 'Transparent shows after Mindeck restarts.',
+    clearRestartButton: 'Restart now',
     resetAppearance: 'Reset to default',
     agentsCard: 'Coding agents',
     agentsIntro: 'Your own agents, signed in with your own accounts — Mindeck starts them, shows their work and asks you before anything risky.',
