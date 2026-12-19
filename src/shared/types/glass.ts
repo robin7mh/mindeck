@@ -159,9 +159,9 @@ export const CLEAR: Record<Theme, Record<string, string>> = {
     '--bg-panel': '251 251 252',
     '--bg-elevated': '234 235 239',
     '--fill-surface': '255 255 255',
-    '--fill-surface-a': '0.34',
+    '--fill-surface-a': '0.4',
     '--fill-panel': '255 255 255',
-    '--fill-panel-a': '0.52',
+    '--fill-panel-a': '0.56',
     '--fill-elevated': '0 0 0',
     '--fill-elevated-a': '0.05',
     '--border-hud': '0 0 0',
@@ -169,9 +169,9 @@ export const CLEAR: Record<Theme, Record<string, string>> = {
     '--border-hud-strong': '0 0 0',
     '--border-hud-strong-a': '0.26',
     '--text-primary': '10 12 16',
-    '--text-secondary': '40 44 52',
-    '--text-muted': '70 74 84',
-    '--clear-veil': 'rgb(255 255 255 / 0.3)'
+    '--text-secondary': '34 38 46',
+    '--text-muted': '58 62 72',
+    '--clear-veil': 'rgb(255 255 255 / 0.55)'
   }
 }
 

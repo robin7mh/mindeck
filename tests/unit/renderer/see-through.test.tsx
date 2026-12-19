@@ -58,7 +58,7 @@ describe('Transparent', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
     await flush()
     expect(bridge.setSeeThrough).toHaveBeenCalledTimes(1)
-    expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(255 255 255 / 0.3)')
+    expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(255 255 255 / 0.55)')
 
     // Another background: the page takes its ground back at once, and the window is told.
     fireEvent.click(screen.getByRole('radio', { name: 'Glass' }))
