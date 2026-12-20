@@ -7,11 +7,12 @@ import { promisify } from 'node:util'
 /**
  * The desktop's wallpaper, for Transparent on the phones (services/wallpaper/WallpaperService.ts):
  * where it lies, a cheap sign that it may have changed, and the picture made phone-sized. Read
- * the way the system hands it to any app — no permission asked: macOS's NSWorkspace and ImageIO
- * (through JavaScript for Automation), the Windows registry, GNOME's settings.
+ * the way the system keeps it, readable for any app — no permission asked: macOS's wallpaper store
+ * and its ImageIO and AVFoundation (through JavaScript for Automation), the Windows registry,
+ * GNOME's settings.
  */
 
-/** The wallpaper's picture: one file — or GNOME's two, `dark` for dark mode. */
+/** The wallpaper's picture: one file — or two, `dark` for dark mode (GNOME's, a macOS aerial's). */
 export interface WallpaperFile {
   path: string
   dark?: string
@@ -65,66 +66,185 @@ export function phoneSize(width: number, height: number, short = SHORT_SIDE, lon
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
-/** The picture on the main screen (the one with the menu bar), as NSWorkspace knows it — '' if it is none. */
+/**
+ * Where the wallpaper lies (argv[0]: the home folder), as macOS's wallpaper store says — since
+ * Sonoma the truth: NSWorkspace still names a picture for wallpapers it doesn't know, the default
+ * one for an aerial. The main screen's own choice, else the one for all screens. An aerial (a video
+ * wallpaper) gives its downloaded videos for light and dark mode — the portrait ones where there are
+ * (made for phones) — or, not downloaded, their thumbnails. A plain color gives none. What the store
+ * doesn't name (older macOS, a provider it doesn't know): NSWorkspace. Prints `{ path, dark? }` or `null`.
+ */
 export const MAC_LOCATE_SCRIPT = `ObjC.import('AppKit')
-function run() {
-  const screens = $.NSScreen.screens
-  const screen = screens.count > 0 ? screens.objectAtIndex(0) : $.NSScreen.mainScreen
-  if (screen.isNil()) return ''
-  const url = $.NSWorkspace.sharedWorkspace.desktopImageURLForScreen(screen)
-  return !url.isNil() && url.isFileURL ? url.path.js : ''
+ObjC.import('CoreGraphics')
+function run(argv) {
+  const home = argv[0]
+  const root = home + '/Library/Application Support/com.apple.wallpaper'
+  const exists = (path) => $.NSFileManager.defaultManager.fileExistsAtPath($(path))
+  const plistOf = (data) => (data.isNil() ? null : ObjC.deepUnwrap($.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, Ref())))
+  const workspace = () => {
+    const screens = $.NSScreen.screens
+    const screen = screens.count > 0 ? screens.objectAtIndex(0) : $.NSScreen.mainScreen
+    if (screen.isNil()) return null
+    const url = $.NSWorkspace.sharedWorkspace.desktopImageURLForScreen(screen)
+    return !url.isNil() && url.isFileURL ? { path: url.path.js } : null
+  }
+  const store = $.NSDictionary.dictionaryWithContentsOfFile($(root + '/Store/Index.plist'))
+  if (store.isNil()) return JSON.stringify(workspace())
+  // The main screen's own wallpaper, else the one for all screens, else any screen's.
+  let main = null
+  try {
+    const uuid = $.CGDisplayCreateUUIDFromDisplayID($.CGMainDisplayID())
+    main = uuid ? ObjC.castRefToObject($.CFUUIDCreateString(null, uuid)).js : null
+  } catch (e) {}
+  const displays = store.objectForKey('Displays')
+  const scopes = [main && !displays.isNil() ? displays.objectForKey(main) : null, store.objectForKey('AllSpacesAndDisplays'), !displays.isNil() && displays.count > 0 ? displays.objectForKey(displays.allKeys.firstObject) : null]
+  let choice = null
+  for (const scope of scopes) {
+    if (!scope || scope.isNil()) continue
+    const desktop = scope.objectForKey('Desktop')
+    const content = desktop.isNil() ? null : desktop.objectForKey('Content')
+    const choices = !content || content.isNil() ? null : content.objectForKey('Choices')
+    if (choices && !choices.isNil() && choices.count > 0) {
+      choice = choices.firstObject
+      break
+    }
+  }
+  if (!choice) return JSON.stringify(workspace())
+  const provider = choice.objectForKey('Provider').isNil() ? '' : choice.objectForKey('Provider').js
+  if (/\\.color$/.test(provider)) return 'null'
+  if (/\\.aerials$/.test(provider)) {
+    const config = plistOf(choice.objectForKey('Configuration'))
+    const id = config && config.assetID
+    const text = $.NSString.stringWithContentsOfFileEncodingError($(root + '/aerials/manifest/entries.json'), $.NSUTF8StringEncoding, null)
+    const assets = !id || text.isNil() ? [] : JSON.parse(text.js).assets || []
+    const variants = assets.filter((a) => (a.subcategories || []).indexOf(id) >= 0)
+    const pool = variants.length ? variants : assets.filter((a) => a.id === id)
+    const video = (a) => root + '/aerials/videos/' + a.id + '.mov'
+    const thumb = (a) => root + '/aerials/thumbnails/' + a.id + '.png'
+    const pick = (appearance) => {
+      const fits = pool.filter((a) => !a.variant || !a.variant.appearance || a.variant.appearance === appearance)
+      const portrait = (a) => (a.variant && a.variant.orientation === 'portrait' ? 1 : 0)
+      const ranked = fits.slice().sort((a, b) => portrait(b) - portrait(a))
+      for (const a of ranked) if (exists(video(a))) return video(a)
+      for (const a of ranked) if (exists(thumb(a))) return thumb(a)
+      return id && exists(root + '/aerials/thumbnails/' + id + '.png') ? root + '/aerials/thumbnails/' + id + '.png' : null
+    }
+    const light = pick('light')
+    const dark = pick('dark')
+    if (!light && !dark) return 'null'
+    return JSON.stringify(dark && dark !== light ? { path: light || dark, dark } : { path: light || dark })
+  }
+  const files = ObjC.deepUnwrap(choice.objectForKey('Files')) || []
+  for (const f of files) {
+    const ref = typeof f === 'string' ? f : f && (f.relative || f.url || f.path)
+    if (typeof ref !== 'string') continue
+    const url = ref.indexOf('file:') === 0 ? $.NSURL.URLWithString($(ref)) : $.NSURL.fileURLWithPath($(ref))
+    if (!url.isNil() && url.isFileURL && exists(url.path.js)) return JSON.stringify({ path: url.path.js })
+  }
+  return JSON.stringify(workspace())
 }`
 
 /**
- * The picture (argv[0]) as phone-sized JPEGs, through ImageIO: HEIC, PNG, JPEG, TIFF — whatever
- * macOS reads. A dynamic wallpaper keeps several pictures in one HEIC; its metadata says which is
- * for light and which for dark mode (`apple_desktop:apr`, or the `ap` of a solar or time-of-day one).
- * Prints `{ light, dark? }` as base64, or `null`.
+ * The picture (argv[2]; argv[3] the dark one where there are two files) as phone-sized JPEGs:
+ * a picture through ImageIO — HEIC, PNG, JPEG, whatever macOS reads; a dynamic wallpaper keeps its
+ * light and dark picture in one HEIC, its metadata says which is which (`apple_desktop:apr`, or the
+ * `ap` of a solar or time-of-day one) — and a video through AVFoundation: its first frame. argv[0]
+ * and argv[1]: the short side and the long side at most. Prints `{ light, dark? }` as base64, or `null`.
  */
 export const MAC_RENDER_SCRIPT = `ObjC.import('AppKit')
 ObjC.import('ImageIO')
+ObjC.import('AVFoundation')
+ObjC.import('CoreMedia')
 function run(argv) {
-  const short = Number(argv[1])
-  const longest = Number(argv[2])
-  const src = $.CGImageSourceCreateWithURL($.NSURL.fileURLWithPath(argv[0]), null)
-  if (!src) return 'null'
-  const count = $.CGImageSourceGetCount(src)
-  if (!(count > 0)) return 'null'
-  let light = 0
-  let dark = 0
-  const meta = $.CGImageSourceCopyMetadataAtIndex(src, 0, null)
-  for (const key of ['apple_desktop:apr', 'apple_desktop:solar', 'apple_desktop:h24']) {
-    if (!meta) break
-    const b64 = ObjC.castRefToObject($.CGImageMetadataCopyStringValueWithPath(meta, null, $(key))).js
-    if (!b64) continue
-    const data = $.NSData.alloc.initWithBase64EncodedStringOptions($(b64), 0)
-    const plist = data.isNil() ? null : ObjC.deepUnwrap($.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, Ref()))
-    const ap = plist && (plist.ap || plist)
-    if (ap && Number.isInteger(ap.l) && Number.isInteger(ap.d) && ap.l < count && ap.d < count) {
-      light = ap.l
-      dark = ap.d
-    }
-    break
-  }
-  const props = ObjC.deepUnwrap(ObjC.castRefToObject($.CGImageSourceCopyPropertiesAtIndex(src, light, null)))
-  const w = props && props.PixelWidth
-  const h = props && props.PixelHeight
-  if (!(w > 0 && h > 0)) return 'null'
-  const max = Math.min(longest, Math.max(w, h), Math.ceil((short * Math.max(w, h)) / Math.min(w, h)))
-  const options = $({ kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max })
-  const jpeg = (i) => {
-    const image = $.CGImageSourceCreateThumbnailAtIndex(src, i, options)
+  const short = Number(argv[0])
+  const longest = Number(argv[1])
+  const jpegOf = (image) => {
     if (!image) return null
     const data = $.NSBitmapImageRep.alloc.initWithCGImage(image).representationUsingTypeProperties($.NSBitmapImageFileTypeJPEG, $({ NSImageCompressionFactor: 0.82 }))
     return data.isNil() ? null : data.base64EncodedStringWithOptions(0).js
   }
-  const out = { light: jpeg(light) }
-  if (!out.light) return 'null'
-  if (dark !== light) {
-    const d = jpeg(dark)
-    if (d) out.dark = d
+  // A video wallpaper (an aerial): its first frame, the size a phone needs.
+  const frame = (path) => {
+    $.NSBundle.bundleWithPath('/System/Library/Frameworks/AVFoundation.framework').load
+    const Asset = $.NSClassFromString('AVURLAsset')
+    const Generator = $.NSClassFromString('AVAssetImageGenerator')
+    if (Asset.isNil() || Generator.isNil()) return null
+    const generator = Generator.assetImageGeneratorWithAsset(Asset.URLAssetWithURLOptions($.NSURL.fileURLWithPath(path), $()))
+    generator.appliesPreferredTrackTransform = true
+    const grab = (w, h) => {
+      generator.maximumSize = { width: w, height: h }
+      return generator.copyCGImageAtTimeActualTimeError($.CMTimeMake(0, 600), null, null)
+    }
+    let image = grab(longest, longest)
+    const w = image ? $.CGImageGetWidth(image) : 0
+    const h = image ? $.CGImageGetHeight(image) : 0
+    if (!(w > 0 && h > 0)) return null
+    const scale = Math.min(1, short / Math.min(w, h))
+    if (scale < 1) {
+      const smaller = grab(Math.ceil(w * scale), Math.ceil(h * scale))
+      if (smaller && $.CGImageGetWidth(smaller) > 0) image = smaller
+    }
+    return jpegOf(image)
   }
-  return JSON.stringify(out)
+  // A picture (HEIC, PNG, JPEG…): a dynamic one has its light and dark picture inside.
+  const pictures = (path) => {
+    const src = $.CGImageSourceCreateWithURL($.NSURL.fileURLWithPath(path), null)
+    if (!src) return null
+    const count = $.CGImageSourceGetCount(src)
+    if (!(count > 0)) return null
+    let light = 0
+    let dark = 0
+    const meta = $.CGImageSourceCopyMetadataAtIndex(src, 0, null)
+    for (const key of ['apple_desktop:apr', 'apple_desktop:solar', 'apple_desktop:h24']) {
+      if (!meta) break
+      const b64 = ObjC.castRefToObject($.CGImageMetadataCopyStringValueWithPath(meta, null, $(key))).js
+      if (!b64) continue
+      const data = $.NSData.alloc.initWithBase64EncodedStringOptions($(b64), 0)
+      const plist = data.isNil() ? null : ObjC.deepUnwrap($.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, Ref()))
+      const ap = plist && (plist.ap || plist)
+      if (ap && Number.isInteger(ap.l) && Number.isInteger(ap.d) && ap.l < count && ap.d < count) {
+        light = ap.l
+        dark = ap.d
+      }
+      break
+    }
+    const props = ObjC.deepUnwrap(ObjC.castRefToObject($.CGImageSourceCopyPropertiesAtIndex(src, light, null)))
+    const w = props && props.PixelWidth
+    const h = props && props.PixelHeight
+    if (!(w > 0 && h > 0)) return null
+    const max = Math.min(longest, Math.max(w, h), Math.ceil((short * Math.max(w, h)) / Math.min(w, h)))
+    const options = $({ kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max })
+    const jpeg = (i) => jpegOf($.CGImageSourceCreateThumbnailAtIndex(src, i, options))
+    const out = { light: jpeg(light) }
+    if (!out.light) return null
+    if (dark !== light) {
+      const d = jpeg(dark)
+      if (d) out.dark = d
+    }
+    return out
+  }
+  // Whatever can't be read gives nothing — never an exception out of the script.
+  const safely = (work) => {
+    try {
+      return work()
+    } catch (e) {
+      return null
+    }
+  }
+  const video = (path) => /\\.(mov|mp4|m4v)$/i.test(path)
+  const one = (path) => safely(() => (video(path) ? frame(path) : (pictures(path) || {}).light || null))
+  if (argv[3]) {
+    const light = one(argv[2])
+    const dark = one(argv[3])
+    if (!light) return dark ? JSON.stringify({ light: dark }) : 'null'
+    return JSON.stringify(dark ? { light, dark } : { light })
+  }
+  if (video(argv[2])) {
+    const light = one(argv[2])
+    return light ? JSON.stringify({ light }) : 'null'
+  }
+  const out = safely(() => pictures(argv[2]))
+  return out ? JSON.stringify(out) : 'null'
 }`
 
 /** Never throws: a source that can't tell answers as if there were nothing. */
@@ -151,20 +271,25 @@ async function decoded(host: WallpaperHost, file: WallpaperFile): Promise<Wallpa
 /**
  * macOS. The wallpaper's settings live in one file the system rewrites on every change
  * (`com.apple.wallpaper/Store/Index.plist` since Sonoma, the Dock's `desktoppicture.db` before):
- * its time is the probe. A wallpaper from the system's gallery may come as a `.madesktop` — a
- * pointer to the picture it downloaded (or, until then, to its thumbnail).
+ * its time is the probe. A wallpaper from the system's gallery that NSWorkspace names may come as a
+ * `.madesktop` — a pointer to the picture it downloaded (or, until then, to its thumbnail).
  */
 export function macWallpaper(home: string, host: WallpaperHost): WallpaperSource {
   const support = join(home, 'Library', 'Application Support')
   const stores = [join(support, 'com.apple.wallpaper', 'Store', 'Index.plist'), join(support, 'Dock', 'desktoppicture.db')]
-  const locate = async (): Promise<WallpaperFile | null> => {
-    const path = (await quietly(() => host.run('osascript', ['-l', 'JavaScript', '-e', MAC_LOCATE_SCRIPT]), '')).trim()
-    if (!path) return null
-    if (!path.endsWith('.madesktop')) return { path }
+  const pointedAt = async (path: string): Promise<string | null> => {
     const info = await quietly(async () => JSON.parse(await host.run('plutil', ['-convert', 'json', '-o', '-', '--', path])) as { mobileAssetID?: unknown; thumbnailPath?: unknown }, {})
     const asset = typeof info.mobileAssetID === 'string' ? join(support, 'com.apple.mobileAssetDesktop', `${info.mobileAssetID}.heic`) : null
-    if (asset && (await exists(host, asset))) return { path: asset }
-    return typeof info.thumbnailPath === 'string' ? { path: info.thumbnailPath } : null
+    if (asset && (await exists(host, asset))) return asset
+    return typeof info.thumbnailPath === 'string' ? info.thumbnailPath : null
+  }
+  const locate = async (): Promise<WallpaperFile | null> => {
+    const out = await quietly(() => host.run('osascript', ['-l', 'JavaScript', '-e', MAC_LOCATE_SCRIPT, home]), 'null')
+    const found = await quietly(async () => JSON.parse(out) as { path?: unknown; dark?: unknown } | null, null)
+    if (!found || typeof found.path !== 'string' || !found.path) return null
+    const path = found.path.endsWith('.madesktop') ? await pointedAt(found.path) : found.path
+    if (!path) return null
+    return typeof found.dark === 'string' && found.dark && found.dark !== path ? { path, dark: found.dark } : { path }
   }
   return {
     async probe() {
@@ -177,7 +302,8 @@ export function macWallpaper(home: string, host: WallpaperHost): WallpaperSource
     },
     locate,
     async render(file) {
-      const out = await quietly(() => host.run('osascript', ['-l', 'JavaScript', '-e', MAC_RENDER_SCRIPT, file.path, String(SHORT_SIDE), String(LONG_SIDE)]), 'null')
+      const args = ['-l', 'JavaScript', '-e', MAC_RENDER_SCRIPT, String(SHORT_SIDE), String(LONG_SIDE), file.path, ...(file.dark ? [file.dark] : [])]
+      const out = await quietly(() => host.run('osascript', args), 'null')
       const parsed = await quietly(async () => JSON.parse(out) as { light?: unknown; dark?: unknown } | null, null)
       if (!parsed || typeof parsed.light !== 'string' || !parsed.light) return null
       const light = Buffer.from(parsed.light, 'base64')

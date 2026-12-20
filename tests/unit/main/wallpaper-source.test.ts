@@ -69,8 +69,10 @@ describe('phone-sized', () => {
 })
 
 describe('macOS', () => {
+  const found = (file: unknown) => () => JSON.stringify(file)
+
   it('the probe: the wallpaper store’s time — the Dock’s file before Sonoma — else the picture itself', async () => {
-    const osascript = vi.fn(() => '/Pictures/a.jpg\n')
+    const osascript = vi.fn(found({ path: '/Pictures/a.jpg' }))
     expect(await macWallpaper(HOME, machine({ osascript }, { [INDEX]: 5, [DOCK]: 3 })).probe()).toBe('5')
     expect(await macWallpaper(HOME, machine({ osascript }, { [DOCK]: 3 })).probe()).toBe('3')
     expect(osascript).not.toHaveBeenCalled()
@@ -78,33 +80,47 @@ describe('macOS', () => {
     expect(await macWallpaper(HOME, machine({})).probe()).toBe('')
   })
 
-  it('finds the picture through NSWorkspace — without one (or osascript) there is none', async () => {
-    const host = machine({ osascript: () => '/Library/Application Support/com.apple.mobileAssetDesktop/Chroma Blue.heic\n' })
-    expect(await macWallpaper(HOME, host).locate()).toEqual({ path: '/Library/Application Support/com.apple.mobileAssetDesktop/Chroma Blue.heic' })
-    expect(host.run).toHaveBeenCalledWith('osascript', ['-l', 'JavaScript', '-e', MAC_LOCATE_SCRIPT])
-    expect(await macWallpaper(HOME, machine({ osascript: () => '' })).locate()).toBeNull()
+  it('finds the picture the wallpaper store names — an aerial’s light and dark video too', async () => {
+    const host = machine({ osascript: found({ path: '/Pictures/a.heic' }) })
+    expect(await macWallpaper(HOME, host).locate()).toEqual({ path: '/Pictures/a.heic' })
+    expect(host.run).toHaveBeenCalledWith('osascript', ['-l', 'JavaScript', '-e', MAC_LOCATE_SCRIPT, HOME])
+    const aerial = { path: `${SUPPORT}/com.apple.wallpaper/aerials/videos/L.mov`, dark: `${SUPPORT}/com.apple.wallpaper/aerials/videos/D.mov` }
+    expect(await macWallpaper(HOME, machine({ osascript: found(aerial) })).locate()).toEqual(aerial)
+    // The same file for both modes is one.
+    expect(await macWallpaper(HOME, machine({ osascript: found({ path: '/a.mov', dark: '/a.mov' }) })).locate()).toEqual({ path: '/a.mov' })
+    expect(await macWallpaper(HOME, machine({ osascript: found({ path: '/a.mov', dark: '' }) })).locate()).toEqual({ path: '/a.mov' })
+  })
+
+  it('none for a plain color, an answer that isn’t one, or no osascript', async () => {
+    for (const answer of [() => 'null', found({ path: '' }), found({ path: 4 }), () => 'garbage']) {
+      expect(await macWallpaper(HOME, machine({ osascript: answer })).locate()).toBeNull()
+    }
     expect(await macWallpaper(HOME, machine({})).locate()).toBeNull()
   })
 
-  it('a gallery wallpaper (.madesktop): the picture it downloaded, else its thumbnail', async () => {
+  it('a gallery wallpaper NSWorkspace names (.madesktop): the picture it downloaded, else its thumbnail', async () => {
     const pointer = '/System/Library/Desktop Pictures/Big Sur.madesktop'
     const asset = `${SUPPORT}/com.apple.mobileAssetDesktop/Big Sur.heic`
-    const info = (json: unknown) => ({ osascript: () => pointer, plutil: (args: string[]) => (expect(args).toEqual(['-convert', 'json', '-o', '-', '--', pointer]), JSON.stringify(json)) })
+    const info = (json: unknown) => ({ osascript: found({ path: pointer }), plutil: (args: string[]) => (expect(args).toEqual(['-convert', 'json', '-o', '-', '--', pointer]), JSON.stringify(json)) })
     expect(await macWallpaper(HOME, machine(info({ mobileAssetID: 'Big Sur', thumbnailPath: '/t.heic' }), { [asset]: 1 })).locate()).toEqual({ path: asset })
     expect(await macWallpaper(HOME, machine(info({ mobileAssetID: 'Big Sur', thumbnailPath: '/t.heic' }))).locate()).toEqual({ path: '/t.heic' })
     expect(await macWallpaper(HOME, machine(info({ mobileAssetID: 7 }))).locate()).toBeNull()
-    expect(await macWallpaper(HOME, machine({ osascript: () => pointer })).locate()).toBeNull()
+    expect(await macWallpaper(HOME, machine({ osascript: found({ path: pointer }) })).locate()).toBeNull()
   })
 
-  it('renders through ImageIO: a dynamic wallpaper’s light and dark picture, else one; nothing it can’t read', async () => {
+  it('renders through ImageIO and AVFoundation: light and dark picture, else one; nothing it can’t read', async () => {
     const b64 = (s: string) => Buffer.from(s).toString('base64')
-    const render = (out: string | (() => string)) => {
+    const render = (out: string | (() => string), file: { path: string; dark?: string } = { path: '/w.heic' }) => {
       const host = machine({ osascript: typeof out === 'string' ? () => out : out })
-      return { host, pictures: macWallpaper(HOME, host).render({ path: '/w.heic' }) }
+      return { host, pictures: macWallpaper(HOME, host).render(file) }
     }
     const both = render(JSON.stringify({ light: b64('day'), dark: b64('night') }))
     expect(await both.pictures).toEqual({ light: Buffer.from('day'), dark: Buffer.from('night') })
-    expect(both.host.run).toHaveBeenCalledWith('osascript', ['-l', 'JavaScript', '-e', MAC_RENDER_SCRIPT, '/w.heic', '1440', '2560'])
+    expect(both.host.run).toHaveBeenCalledWith('osascript', ['-l', 'JavaScript', '-e', MAC_RENDER_SCRIPT, '1440', '2560', '/w.heic'])
+    // An aerial: its two videos go in, one frame of each comes out.
+    const aerial = render(JSON.stringify({ light: b64('day'), dark: b64('night') }), { path: '/L.mov', dark: '/D.mov' })
+    expect(await aerial.pictures).toEqual({ light: Buffer.from('day'), dark: Buffer.from('night') })
+    expect(aerial.host.run).toHaveBeenCalledWith('osascript', ['-l', 'JavaScript', '-e', MAC_RENDER_SCRIPT, '1440', '2560', '/L.mov', '/D.mov'])
     expect(await render(JSON.stringify({ light: b64('day') })).pictures).toEqual({ light: Buffer.from('day') })
     expect(await render(JSON.stringify({ light: b64('day'), dark: '' })).pictures).toEqual({ light: Buffer.from('day') })
     expect(await render('null').pictures).toBeNull()
