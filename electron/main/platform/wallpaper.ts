@@ -67,19 +67,23 @@ export function phoneSize(width: number, height: number, short = SHORT_SIDE, lon
 }
 
 /**
- * Where the wallpaper lies (argv[0]: the home folder), as macOS's wallpaper store says — since
- * Sonoma the truth: NSWorkspace still names a picture for wallpapers it doesn't know, the default
- * one for an aerial. The main screen's own choice, else the one for all screens. An aerial (a video
- * wallpaper) gives its downloaded videos for light and dark mode — the portrait ones where there are
- * (made for phones) — or, not downloaded, their thumbnails. A plain color gives none. What the store
- * doesn't name (older macOS, a provider it doesn't know): NSWorkspace. Prints `{ path, dark? }` or `null`.
+ * Where the wallpaper lies (argv[0]: the home folder; argv[1]: the system's Library, for tests), as
+ * macOS's wallpaper store says — since Sonoma the truth: NSWorkspace still names a picture for
+ * wallpapers it doesn't know, the default one (an aerial of the Golden Gate) for an aerial or Tahoe.
+ * The main screen's own choice, else the one for all screens. An aerial (a video wallpaper) gives its
+ * downloaded videos for light and dark mode — the portrait ones where there are (made for phones) —
+ * or, not downloaded, their thumbnails; a wallpaper an extension draws, the pictures it brings; a
+ * plain color, none. What the store doesn't name (older macOS): NSWorkspace — but not its default
+ * picture where the store named another. Prints `{ path, dark? }` or `null`.
  */
 export const MAC_LOCATE_SCRIPT = `ObjC.import('AppKit')
 ObjC.import('CoreGraphics')
 function run(argv) {
   const home = argv[0]
+  const system = argv[1] || '/System/Library'
   const root = home + '/Library/Application Support/com.apple.wallpaper'
   const exists = (path) => $.NSFileManager.defaultManager.fileExistsAtPath($(path))
+  const list = (dir) => ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError($(dir), null)) || []
   const plistOf = (data) => (data.isNil() ? null : ObjC.deepUnwrap($.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, Ref())))
   const workspace = () => {
     const screens = $.NSScreen.screens
@@ -87,6 +91,39 @@ function run(argv) {
     if (screen.isNil()) return null
     const url = $.NSWorkspace.sharedWorkspace.desktopImageURLForScreen(screen)
     return !url.isNil() && url.isFileURL ? { path: url.path.js } : null
+  }
+  // NSWorkspace names the default picture for any wallpaper it doesn't know: no answer, where the store named one.
+  const notDefault = (found) => {
+    const real = found ? $(found.path).stringByResolvingSymlinksInPath.js : ''
+    return found && !/\\/Wallpapers\\/\\.default\\//.test(real) && !/\\/DefaultDesktop\\.heic$/.test(found.path) ? found : null
+  }
+  // A wallpaper an extension of macOS's draws (Tahoe's, Sequoia's…): the pictures it brings, for light
+  // and dark mode where it has two; the full ones, else its thumbnails. Without any: the gallery's picture
+  // of that name (Sonoma's).
+  const drawn = (provider) => {
+    const extensions = system + '/ExtensionKit/Extensions'
+    const ids = [provider, provider.replace('.wallpaper.choice.', '.wallpaper.extension.')]
+    for (const name of list(extensions)) {
+      if (!/\\.appex$/.test(name)) continue
+      const info = $.NSDictionary.dictionaryWithContentsOfFile($(extensions + '/' + name + '/Contents/Info.plist'))
+      const id = info.isNil() || info.objectForKey('CFBundleIdentifier').isNil() ? '' : info.objectForKey('CFBundleIdentifier').js
+      if (ids.indexOf(id) < 0) continue
+      const resources = extensions + '/' + name + '/Contents/Resources'
+      const pictures = list(resources).filter((f) => /\\.(heic|png|jpe?g|tiff?)$/i.test(f))
+      const best = (pattern) => {
+        const named = pictures.filter((f) => pattern.test(f))
+        const full = named.filter((f) => !/thumbnail/i.test(f))
+        const f = (full.length ? full : named).sort()[0]
+        return f ? resources + '/' + f : null
+      }
+      const light = best(/light/i) || best(/^thumbnail\\.[a-z]+$/i)
+      const dark = best(/dark/i)
+      if (light || dark) return dark && dark !== light ? { path: light || dark, dark } : { path: light || dark }
+      break
+    }
+    const last = provider.split('.').pop() || ''
+    const gallery = system + '/Desktop Pictures/' + last.charAt(0).toUpperCase() + last.slice(1) + '.heic'
+    return last && exists(gallery) ? { path: gallery } : null
   }
   const store = $.NSDictionary.dictionaryWithContentsOfFile($(root + '/Store/Index.plist'))
   if (store.isNil()) return JSON.stringify(workspace())
@@ -109,7 +146,7 @@ function run(argv) {
       break
     }
   }
-  if (!choice) return JSON.stringify(workspace())
+  if (!choice) return JSON.stringify(notDefault(workspace()))
   const provider = choice.objectForKey('Provider').isNil() ? '' : choice.objectForKey('Provider').js
   if (/\\.color$/.test(provider)) return 'null'
   if (/\\.aerials$/.test(provider)) {
@@ -141,7 +178,7 @@ function run(argv) {
     const url = ref.indexOf('file:') === 0 ? $.NSURL.URLWithString($(ref)) : $.NSURL.fileURLWithPath($(ref))
     if (!url.isNil() && url.isFileURL && exists(url.path.js)) return JSON.stringify({ path: url.path.js })
   }
-  return JSON.stringify(workspace())
+  return JSON.stringify(drawn(provider) || notDefault(workspace()))
 }`
 
 /**

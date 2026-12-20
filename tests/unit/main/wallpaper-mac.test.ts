@@ -35,7 +35,8 @@ function store(home: string, choice: string): void {
   )
 }
 
-const locate = (home: string) => JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', MAC_LOCATE_SCRIPT, home]).toString()) as { path: string; dark?: string } | null
+const locate = (home: string, system?: string) =>
+  JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', MAC_LOCATE_SCRIPT, home, ...(system ? [system] : [])]).toString()) as { path: string; dark?: string } | null
 const render = (...files: string[]) => JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', MAC_RENDER_SCRIPT, '1440', '2560', ...files]).toString()) as { light: string; dark?: string } | null
 
 /** A PNG of `width` × `height` px in one color — made here, so the test needs no picture of the system's. */
@@ -103,6 +104,39 @@ describe.skipIf(!mac)('the macOS scripts, for real', () => {
     expect(locate(home)).toEqual({ path: picture })
     store(home, `<dict><key>Provider</key><string>com.apple.wallpaper.choice.color</string><key>Files</key><array/></dict>`)
     expect(locate(home)).toBeNull()
+  })
+
+  it('a wallpaper an extension draws: the pictures it brings — full ones before thumbnails — else the gallery’s', () => {
+    const system = join(home, 'System')
+    const extension = (name: string, id: string, files: string[]) => {
+      const dir = join(system, 'ExtensionKit', 'Extensions', `${name}.appex`, 'Contents')
+      mkdirSync(join(dir, 'Resources'), { recursive: true })
+      writeFileSync(join(dir, 'Info.plist'), xml(`<dict><key>CFBundleIdentifier</key><string>${id}</string></dict>`))
+      for (const f of files) writeFileSync(join(dir, 'Resources', f), '')
+      return join(dir, 'Resources')
+    }
+    const drawnBy = (provider: string) => `<dict><key>Provider</key><string>${provider}</string><key>Files</key><array/><key>Configuration</key><data></data></dict>`
+    // Tahoe's: its two pictures, named by the extension itself.
+    const tahoe = extension('NeptuneOneWallpaper', 'com.apple.NeptuneOneExtension', ['TahoeDark.heic', 'TahoeLight.heic', 'thumbnail.heic', 'manifest.json'])
+    store(home, drawnBy('com.apple.NeptuneOneExtension'))
+    expect(locate(home, system)).toEqual({ path: join(tahoe, 'TahoeLight.heic'), dark: join(tahoe, 'TahoeDark.heic') })
+    // Sequoia's draws live: only thumbnails — its choice and its extension named differently.
+    const sequoia = extension('WallpaperSequoiaExtension', 'com.apple.wallpaper.extension.sequoia', ['dawn.exr', 'thumbnail dark.heic', 'thumbnail light.heic', 'thumbnail.heic'])
+    store(home, drawnBy('com.apple.wallpaper.choice.sequoia'))
+    expect(locate(home, system)).toEqual({ path: join(sequoia, 'thumbnail light.heic'), dark: join(sequoia, 'thumbnail dark.heic') })
+    const one = extension('WallpaperOneExtension', 'com.apple.wallpaper.extension.one', ['thumbnail.heic'])
+    store(home, drawnBy('com.apple.wallpaper.choice.one'))
+    expect(locate(home, system)).toEqual({ path: join(one, 'thumbnail.heic') })
+    // Sonoma's brings none: the gallery's picture of its name.
+    extension('WallpaperSonomaExtension', 'com.apple.wallpaper.extension.sonoma', [])
+    mkdirSync(join(system, 'Desktop Pictures'), { recursive: true })
+    writeFileSync(join(system, 'Desktop Pictures', 'Sonoma.heic'), '')
+    store(home, drawnBy('com.apple.wallpaper.choice.sonoma'))
+    expect(locate(home, system)).toEqual({ path: join(system, 'Desktop Pictures', 'Sonoma.heic') })
+    // The Macintosh one draws from parts: none of them is the wallpaper — nor is NSWorkspace's default picture.
+    extension('WallpaperMacintoshExtension', 'com.apple.wallpaper.extension.macintosh', ['Bomb.png', 'Trash.png'])
+    store(home, drawnBy('com.apple.wallpaper.choice.macintosh'))
+    expect(locate(home, system)?.path ?? '').not.toMatch(/Bomb|Trash|DefaultDesktop|Wallpapers\/\.default/)
   })
 
   it('renders a picture as a JPEG; what it can’t read gives none, never an error', () => {
