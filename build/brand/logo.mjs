@@ -6,8 +6,9 @@
 //   tinted  grey levels on black (iOS 18+ and macOS 26+ tint them with the user's color)
 //   clear   white on nothing (the reactor on the system's glass in macOS 26+ and iOS 26+ tinted and clear icons)
 // Drawn after Robin's reference artwork (build/brand/reactor/, 2026-11-09). The builders below turn
-// it into the app icons (macOS, Windows, Linux, iOS, Android) and the tile the apps show as their
-// logo; render.mjs writes them out.
+// it into the app icons (macOS, Windows, Linux, iOS, Android) and the tile of the favicon; render.mjs
+// writes them out. Inside the app the logo has no tile and takes the user's accent: the
+// same shapes, copied to src/components/brand/MindeckMark.tsx — change both together.
 
 /** The four appearances: the tile's ground, the reactor's colors, the dark one's halo and glow. */
 const THEMES = {
@@ -96,7 +97,7 @@ const svg = (w, h, defs, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewB
  * - full:     edge to edge (iOS, Icon Composer, apple-touch-icon — the system shapes it)
  * - macos:    Apple's macOS grid — an 824 tile at (100,100), rounded, with its shadow
  * - rounded:  a rounded tile with a little margin (Windows, Linux)
- * - tile:     the rounded tile edge to edge — the logo in the apps, favicon, tray, splash
+ * - tile:     the rounded tile edge to edge — favicon, tray, splash
  * - android-bg / android-fg / android-mono: the layers of Android's adaptive icon (the reactor inside the safe zone)
  */
 export function icon(kind, theme = 'dark') {

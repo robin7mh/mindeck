@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installBridge, settle } from './bridge'
@@ -14,7 +15,7 @@ import { RadialGauge } from '@/components/monitor/RadialGauge'
 import { Sparkline } from '@/components/monitor/Sparkline'
 import { BootSequence, BOOT_TOTAL_MS } from '@/components/boot/BootSequence'
 import { MindeckMark } from '@/components/brand/MindeckMark'
-import { useAppearance } from '@/lib/theme'
+import { ACCENTS, useAppearance, type Accent } from '@/lib/theme'
 import { useAssistant as staticAssistant } from '@/features/agents/store'
 import { useAgents as staticAgents } from '@/features/agents/sessions'
 import { HudClock } from '@/features/dashboard/components/HudClock'
@@ -246,7 +247,7 @@ describe('BootSequence', () => {
     const onGone = vi.fn()
     const { container, rerender } = render(<BootSequence leaving={false} onSkip={onSkip} onGone={onGone} />)
     const screenEl = container.querySelector('[data-boot]')!
-    expect(screenEl.querySelector('img')).not.toBeNull()
+    expect(screenEl.querySelector('.start-mark svg[data-accent]')).not.toBeNull()
     expect(BOOT_TOTAL_MS).toBeLessThan(1000)
     fireEvent.click(screenEl)
     expect(onSkip).toHaveBeenCalled()
@@ -280,18 +281,41 @@ describe('BootSequence', () => {
 })
 
 describe('MindeckMark', () => {
-  it('shows the app icon\'s tile, square at the size asked for — the dark tile in the dark theme, the white one in the light', () => {
+  it('is the app icon\'s ring and deck, shape for shape, without the tile — in the user\'s accent, in both themes', () => {
+    const before = useAppearance.getState()
+    const wear = (accent: Accent, theme: 'dark' | 'light') => act(() => useAppearance.setState({ theme, appearance: { ...before.appearance, accent } }))
+    wear('cyan', 'dark')
+    const { container } = render(<MindeckMark size={26} className="x" />)
+    const svg = container.querySelector('svg')!
+    expect([svg.getAttribute('width'), svg.getAttribute('height'), svg.getAttribute('aria-hidden'), svg.getAttribute('class')]).toEqual(['26', '26', 'true', 'x'])
+    expect(container.querySelector('rect, img')).toBeNull()
+
+    // The same parts at the same places as in the icon's tile.
+    const shapes = (root: Element) =>
+      [...root.querySelectorAll('circle, path')].map((el) => ['cx', 'cy', 'r', 'd', 'stroke-dasharray', 'stroke-dashoffset'].map((a) => el.getAttribute(a)))
+    const icon = document.createElement('div')
+    icon.innerHTML = readFileSync('build/brand/tile.svg', 'utf8')
+    expect(shapes(svg)).toEqual(shapes(icon))
+
+    for (const accent of Object.keys(ACCENTS) as Accent[]) {
+      for (const theme of ['dark', 'light'] as const) {
+        wear(accent, theme)
+        expect(svg).toHaveAttribute('data-accent', accent)
+        expect(svg.outerHTML).toContain(`rgb(${ACCENTS[accent][theme][0]})`)
+        expect(svg.outerHTML).toContain(`rgb(${ACCENTS[accent][theme][1]})`)
+        expect(svg.querySelectorAll('filter')).toHaveLength(theme === 'dark' ? 1 : 0) // it glows on dark only, like the icon
+      }
+    }
+    act(() => useAppearance.setState(before))
+  })
+
+  it('two on the page (the start screen over the top bar) each glow with their own filter', () => {
     const before = useAppearance.getState().theme
     act(() => useAppearance.setState({ theme: 'dark' }))
-    const { container } = render(<MindeckMark size={26} className="x" />)
-    const img = container.querySelector('img')!
-    // Small enough for Vite to inline (index.html's policy allows data: images).
-    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml|tile\.svg$/)
-    expect([img.getAttribute('width'), img.getAttribute('height'), img.getAttribute('alt'), img.className]).toEqual(['26', '26', '', 'x'])
-    const dark = img.getAttribute('src')
-    act(() => useAppearance.setState({ theme: 'light' }))
-    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml|tile-light\.svg$/)
-    expect(img.getAttribute('src')).not.toBe(dark)
+    const { container } = render(<><MindeckMark size={32} /><MindeckMark size={64} /></>)
+    const ids = [...container.querySelectorAll('filter')].map((el) => el.id)
+    expect(new Set(ids).size).toBe(2)
+    expect([...container.querySelectorAll('g[filter]')].map((g) => g.getAttribute('filter'))).toEqual(ids.map((id) => `url(#${id})`))
     act(() => useAppearance.setState({ theme: before }))
   })
 })
