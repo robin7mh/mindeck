@@ -34,6 +34,7 @@ import { useBoot } from '@/hooks/useBoot'
 import type { ModuleId } from '@/types'
 import { Workspace } from '@/features/workspace/components/Workspace'
 import { ZenBar } from '@/features/workspace/components/ZenBar'
+import { followProjects } from '@/features/workspace/resume'
 import { useWorkspace } from '@/features/workspace/store'
 import { visiblePanes, focusedPane } from '@/features/workspace/layout'
 import { relayout } from '@/lib/relayout'
@@ -89,6 +90,9 @@ export function AppShell() {
 
   // Accent and background, the same on every device of this core (phones, web UI).
   useEffect(() => syncAppearance(), [])
+
+  // Each project is remembered as it is left, for Core's "Continue".
+  useEffect(() => followProjects(), [])
 
   const zen = useWorkspace((s) => s.zen)
   // The module in the focused pane (the side navigation marks it), and every module on screen.

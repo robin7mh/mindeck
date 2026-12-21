@@ -174,6 +174,8 @@ function fakeWindow() {
     contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
     webContents: new FakeContents(),
     isDestroyed: () => win.destroyed,
+    isFocused: () => win.focused,
+    focused: true,
     on: vi.fn(),
     removeListener: vi.fn(),
     getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
@@ -573,8 +575,24 @@ describe('the browser host · what pages report', () => {
     c.emit('before-input-event', elsewhere, key('F5')) // the page itself has the keyboard: its keys
     expect(elsewhere.preventDefault).toHaveBeenCalled()
 
+    host.show('a')
     c.emit('focus') // a click into the page
     expect(ev.focused).toHaveBeenCalledWith('a')
+
+    // a page loading out of sight takes the focus, too: back to the UI — unless another app is in front, or the window is gone
+    const hidden = open('b').webContents
+    host.show('a')
+    vi.mocked(ev.focused).mockClear()
+    win.webContents.focus.mockClear()
+    hidden.emit('focus')
+    expect(win.webContents.focus).toHaveBeenCalledTimes(1)
+    win.focused = false
+    hidden.emit('focus')
+    win.destroyed = true
+    hidden.emit('focus')
+    win.destroyed = false
+    expect(win.webContents.focus).toHaveBeenCalledTimes(1)
+    expect(ev.focused).not.toHaveBeenCalled()
 
     // full screen from a page, exactly once (the menu does not see the key)
     const full = { preventDefault: vi.fn() }

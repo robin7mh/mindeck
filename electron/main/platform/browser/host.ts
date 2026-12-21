@@ -427,7 +427,12 @@ export class ElectronBrowserHost implements BrowserHost {
     c.on('context-menu', (_e, params) =>
       this.popup(contextMenu(params, this.actions(tabId, c), labels(ev.locale()), ev.searchLabel(), app.getApplicationNameForProtocol('https://')))
     )
-    c.on('focus', () => ev.focused(tabId))
+    c.on('focus', () => {
+      if (this.visible().some(([id]) => id === tabId)) return ev.focused(tabId)
+      // A page that loads takes the focus. One nobody sees (a background tab, an agent's) gives it back — and doesn't bring the
+      // browser up. Not while another app is in front: focusing would fetch Mindeck's window.
+      if (!this.win.isDestroyed() && this.win.isFocused()) this.focusUi()
+    })
     c.on('before-input-event', (event, input) => {
       if (this.fullscreen === tabId && input.type === 'keyDown' && input.key === 'Escape') {
         event.preventDefault()

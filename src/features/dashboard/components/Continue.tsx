@@ -9,10 +9,10 @@ import { StatusDot } from '@/components/ui/StatusDot'
 import { AGENT_NAMES, relativeTime } from '@/features/agents/format'
 import { useAgents } from '@/features/agents/sessions'
 import { useAssistant } from '@/features/agents/store'
-import { useEditor } from '@/features/editor/store'
 import { useMemory } from '@/features/memory/store'
 import { useProjects } from '@/features/projects/store'
 import { useTerminals } from '@/features/terminal/store'
+import { resumeProject } from '@/features/workspace/resume'
 import { useT, type Dict } from '@/lib/i18n'
 import { cn } from '@/lib/cn'
 
@@ -72,12 +72,11 @@ function describe(item: ResumeItem, t: Dict): Row {
   return { title, detail: [AGENT_NAMES[kind], projectName].filter(Boolean).join(' · '), state: r[item.state], tone, turn }
 }
 
-/** Takes the user back: the agent's chat, the shell, or the project in the editor with the files it had open. */
+/** Takes the user back: the agent's chat, the shell, or the project as it was left (panes, files, shells, pages). */
 async function openItem(item: ResumeItem, go: Go): Promise<void> {
   if (item.type === 'project') {
     useProjects.getState().select(item.project.id)
-    go('editor')
-    return useEditor.getState().selectProject(item.project.id)
+    return resumeProject(item.project.id, go)
   }
   if (item.type === 'terminal') {
     go('terminal')
