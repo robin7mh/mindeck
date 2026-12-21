@@ -120,6 +120,7 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
   ],
   "terminal": [
     "agents:accept",
+    "agents:claudeChats",
     "agents:configure",
     "agents:create",
     "agents:discard",

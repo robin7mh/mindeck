@@ -7,6 +7,7 @@ import { onCleanup, tempDir, tick } from './helpers'
 import { AgentSessionService, type AgentSessionDeps } from '../../../electron/main/services/agents/AgentSessionService'
 import { GitService } from '../../../electron/main/services/git/GitService'
 import { hookSettings, mcpConfig } from '../../../electron/main/services/agents/claudeLaunch'
+import { folderName } from '../../../electron/main/services/agents/claudeChats'
 import type { ApprovalDecision } from '../../../src/shared/types/ai'
 import { CLAUDE_MODELS, CLAUDE_MODES } from '../../../src/shared/types/claude'
 
@@ -78,6 +79,7 @@ async function setup(opts: { projectPath?: string; projectName?: string; probe?:
     journal,
     notify: vi.fn(),
     spawnAcp: vi.fn(),
+    claudeChats: join(dir, 'claude'),
     ...(opts.probe ? { probe: opts.probe } : {})
   }
   const svc = new AgentSessionService(deps)
@@ -400,6 +402,77 @@ async function rmMessages(dir: string, id: string) {
   const { rm } = await import('node:fs/promises')
   await rm(join(dir, `${id}.json`), { force: true })
 }
+
+describe("AgentSessionService: Claude Code's own conversations", () => {
+  const CHAT = '11111111-2222-4333-8444-555555555555'
+  const line = (o: object) => JSON.stringify(o) + '\n'
+
+  /** A conversation started with `claude` in the project's folder. */
+  async function terminalChat(t: Awaited<ReturnType<typeof setup>>, id = CHAT) {
+    const dir = join(t.deps.claudeChats!, folderName(t.projectPath))
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, `${id}.jsonl`),
+      line({ type: 'user', message: { content: 'Fix the login' }, timestamp: '2026-12-20T10:00:00.000Z' }) +
+        line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Fixed.' }] } }) +
+        line({ type: 'ai-title', aiTitle: 'Login fix' })
+    )
+    return dir
+  }
+
+  it("lists the project's, without Mindeck's own sessions there", async () => {
+    const t = await setup()
+    await terminalChat(t)
+    expect(await t.svc.claudeChats('p1')).toEqual([{ id: CHAT, title: 'Login fix', updatedAt: expect.any(String) }])
+    await t.svc.create({ kind: 'claude-code', projectId: 'p1', resume: CHAT })
+    expect(await t.svc.claudeChats('p1')).toEqual([])
+    await expect(t.svc.claudeChats('nope')).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it("looks in Claude Code's own config folder by default", async () => {
+    const t = await setup()
+    const cfg = await tempDir('mindeck-claude-cfg-')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', cfg)
+    onCleanup(async () => vi.unstubAllEnvs())
+    const svc = track(new AgentSessionService({ ...t.deps, claudeChats: undefined }))
+    await svc.init()
+    await terminalChat({ ...t, deps: { ...t.deps, claudeChats: join(cfg, 'projects') } })
+    expect((await svc.claudeChats('p1')).map((c) => c.id)).toEqual([CHAT])
+  })
+
+  it('takes one up: under its id, in the project, with its last turns — `claude --resume`', async () => {
+    const t = await setup()
+    await terminalChat(t)
+    const s = await t.svc.create({ kind: 'claude-code', projectId: 'p1', resume: CHAT, title: 'Login fix', mode: 'plan' })
+    expect(s).toMatchObject({ id: CHAT, title: 'Login fix', cwd: t.projectPath, isolated: false, status: 'starting' })
+    const args = t.terminal.spawned[0].command.args
+    expect(args.slice(0, 2)).toEqual(['--resume', CHAT])
+    expect(args).not.toContain('--session-id')
+    expect(args).toContain('plan')
+    expect(t.svc.get(CHAT).messages.map((m) => [m.role, m.parts[0]])).toEqual([
+      ['user', { type: 'text', text: 'Fix the login' }],
+      ['assistant', { type: 'text', text: 'Fixed.' }]
+    ])
+    // Kept across a restart, like any session's messages.
+    await t.svc.dispose()
+    const again = track(new AgentSessionService(t.deps))
+    await again.init()
+    expect(again.get(CHAT).messages).toHaveLength(2)
+    // Taken up again: the session it already is.
+    expect(await again.create({ kind: 'claude-code', projectId: 'p1', resume: CHAT })).toMatchObject({ id: CHAT, status: 'starting' })
+    expect(again.list()).toHaveLength(1)
+  })
+
+  it('only for Claude Code, in a project and its own folder, and only one that is there', async () => {
+    const t = await setup()
+    await terminalChat(t)
+    await expect(t.svc.create({ kind: 'codex', projectId: 'p1', resume: CHAT })).rejects.toMatchObject({ code: 'bad-input' })
+    await expect(t.svc.create({ kind: 'claude-code', resume: CHAT })).rejects.toMatchObject({ code: 'bad-input' })
+    await expect(t.svc.create({ kind: 'claude-code', projectId: 'p1', isolated: true, resume: CHAT })).rejects.toMatchObject({ code: 'bad-input' })
+    await expect(t.svc.create({ kind: 'claude-code', projectId: 'p1', resume: '99999999-2222-4333-8444-555555555555' })).rejects.toMatchObject({ code: 'not-found' })
+    expect(t.terminal.spawned).toHaveLength(0)
+  })
+})
 
 describe('AgentSessionService: hooks, approvals, memory', () => {
   let t: Awaited<ReturnType<typeof setup>>

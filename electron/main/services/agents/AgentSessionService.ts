@@ -20,6 +20,7 @@ import type {
   AgentKind,
   AgentSession,
   AgentSessionDetail,
+  ClaudeChat,
   CreateSessionRequest,
   FileChange,
   FileDiff,
@@ -38,6 +39,7 @@ import { writeAtomic } from '../../lib/writeAtomic'
 import { readJson, readJsonFile } from '../../lib/jsonFile'
 import { CLAUDE_MODELS, CLAUDE_MODES } from '@shared/types/claude'
 import { CLAUDE_COMMANDS, claudeArgs, claudeEnv, hookSettings, mcpConfig } from './claudeLaunch'
+import { claudeChatFile, claudeProjectsDir, listClaudeChats, readClaudeChat } from './claudeChats'
 import { detectAgents, loginShellProbe, type Probe } from './detect'
 import { applyHook, approvalRisk, conversationOnly, landings, staysInside, toolPaths, toolOf, toolSummary, toolTitle, type Applied, type HookEvent } from './transcript'
 import { journalBody, journalTitle } from './journal'
@@ -154,6 +156,8 @@ export interface AgentSessionDeps {
   spawnAcp: (command: { file: string; args: string[] }, cwd: string, env: Record<string, string>) => AcpProcess
   /** The Claude Code binary (default `claude` from the user's PATH; tests point it at a stand-in). */
   claudeBin?: string
+  /** Where Claude Code keeps its own conversations (default `claudeProjectsDir()`: ~/.claude/projects). */
+  claudeChats?: string
   /** Opens a folder in VS Code (desktop only). */
   openFolder?: (path: string) => Promise<void>
   /** A push to the user's phone (Mindeck Cloud; the host decides if it goes out). */
@@ -244,6 +248,20 @@ export class AgentSessionService {
     return { ...l.session, messages: l.messages }
   }
 
+  /**
+   * Claude Code's own conversations in a project's folder (started with `claude` in a terminal),
+   * newest first — Mindeck's sessions there are in its list already.
+   */
+  async claudeChats(projectId: string): Promise<ClaudeChat[]> {
+    const project = this.deps.projects(projectId)
+    if (!project) throw coded('not-found', 'Project not found')
+    return listClaudeChats(this.chatsRoot(), project.path, new Set(this.live.keys()))
+  }
+
+  private chatsRoot(): string {
+    return this.deps.claudeChats ?? claudeProjectsDir()
+  }
+
   async create(req: CreateSessionRequest): Promise<AgentSession> {
     const project = req.projectId ? this.deps.projects(req.projectId) : undefined
     if (req.projectId && !project) throw coded('not-found', 'Project not found')
@@ -252,7 +270,17 @@ export class AgentSessionService {
       if (req.model && !CLAUDE_MODELS.some((m) => m.id === req.model)) throw coded('bad-input', `Unknown model: ${req.model}`)
       if (req.mode && !CLAUDE_MODES.some((m) => m.id === req.mode)) throw coded('bad-input', `Unknown mode: ${req.mode}`)
     }
-    const id = randomUUID()
+    // Taking up a Claude Code conversation: in its own folder (the project's — a worktree has none of them), under its id.
+    let history: ChatMessage[] = []
+    if (req.resume !== undefined) {
+      if (req.kind !== 'claude-code') throw coded('bad-input', 'Only Claude Code conversations can be taken up')
+      if (!project || req.isolated) throw coded('bad-input', "A Claude Code conversation is taken up in its project's folder")
+      if (this.live.has(req.resume)) return this.resume(req.resume)
+      const file = await claudeChatFile(this.chatsRoot(), project.path, req.resume)
+      if (!file) throw coded('not-found', 'No such Claude Code conversation in this project')
+      history = await readClaudeChat(file)
+    }
+    const id = req.resume ?? randomUUID()
     const title = req.title?.trim().slice(0, MAX_TITLE) || AGENT_NAMES[req.kind]
 
     // Without a project: an empty folder of its own to work in (~/Mindeck/chats) — not the user's home.
@@ -295,9 +323,10 @@ export class AgentSessionService {
       createdAt: now,
       updatedAt: now
     }
-    const l: Live = { session, baseline: await this.deps.git.baseline(cwd), projectPath: project?.path ?? cwd, messages: [] }
+    const l: Live = { session, baseline: await this.deps.git.baseline(cwd), projectPath: project?.path ?? cwd, messages: history }
     this.live.set(id, l)
-    if (req.kind === 'claude-code') await this.launch(l, { prompt: req.prompt })
+    if (req.resume !== undefined) await this.launch(l, { resume: true })
+    else if (req.kind === 'claude-code') await this.launch(l, { prompt: req.prompt })
     else this.launchAcp(l, req.prompt)
     this.deps.events.emit('session.started', {
       actor: { kind: 'agent', id: req.kind },

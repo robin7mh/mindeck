@@ -431,8 +431,10 @@ export const REQUEST_SCHEMAS: Schemas = {
     isolated: z.boolean().optional(),
     prompt: text(100_000).optional(),
     model: optionId.optional(),
-    mode: optionId.optional()
+    mode: optionId.optional(),
+    resume: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).optional()
   }),
+  'agents:claudeChats': z.object({ projectId: id }),
   'agents:send': z.object({
     id,
     text: text(100_000),

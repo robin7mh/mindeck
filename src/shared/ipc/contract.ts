@@ -61,6 +61,7 @@ import type {
   AgentSession,
   AgentSessionDetail,
   AgentInput,
+  ClaudeChat,
   CreateSessionRequest,
   FileChange,
   SessionBranch,
@@ -428,6 +429,8 @@ export interface IpcChannels {
   'agents:list': { request: void; response: AgentSession[] }
   'agents:get': { request: { id: string }; response: AgentSessionDetail }
   'agents:create': { request: CreateSessionRequest; response: AgentSession }
+  /** Claude Code's own conversations in a project's folder, newest first — to take one up (`agents:create` with `resume`). */
+  'agents:claudeChats': { request: { projectId: string }; response: ClaudeChat[] }
   'agents:send': { request: AgentInput & { id: string }; response: void }
   'agents:configure': { request: SessionConfigure & { id: string }; response: AgentSession }
   'agents:pushSettings': { request: void; response: PushSettings }
@@ -876,6 +879,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'agents:list': 'any',
   'agents:get': 'any',
   'agents:create': 'terminal',
+  'agents:claudeChats': 'terminal',
   'agents:send': 'terminal',
   'agents:configure': 'terminal',
   'agents:pushSettings': 'any',
