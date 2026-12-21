@@ -38,6 +38,7 @@ export async function detectGit(cwd: string, trusted = false): Promise<GitInfo> 
   try {
     const status = await git(cwd, guard, ['status', '--porcelain', ...(trusted ? [] : ['--ignore-submodules=all'])], 8000)
     info.dirty = status.length > 0
+    info.changes = status ? status.split('\n').length : 0
   } catch {
     /* ignore */
   }

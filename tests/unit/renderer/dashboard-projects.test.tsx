@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, installBridge, settle } from './bridge'
 import type { Project } from '@shared/types/project'
@@ -39,45 +39,8 @@ const snap = (cpu: number, ram: number, disk: number, battery: SystemSnapshot['b
   ts: 1
 })
 
-describe('Dashboard ask bar', () => {
-  it('with an API key: starts a new assistant chat and opens the Agents module', async () => {
-    const { useAssistant } = await import('@/features/agents/store')
-    const { useAgents } = await import('@/features/agents/sessions')
-    const send = vi.fn(async () => true)
-    const newChat = vi.fn()
-    useAssistant.setState({ send, newChat, status: { configured: true, model: 'claude-opus-5-5', cloud: null, source: 'stored', settings: { model: 'm', effort: 'high', inline: false, inlineModel: 'claude-opus-5-5', cloudModel: 'claude-haiku-5-5' } } })
-    const onNavigate = vi.fn()
-    render(<Dashboard onNavigate={onNavigate} />)
-    await act(settle)
-    const input = screen.getByLabelText('Ask Mindeck')
-    fireEvent.submit(input.closest('form')!) // empty: nothing
-    expect(send).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: '  What is next?  ' } })
-    fireEvent.click(screen.getByLabelText('Ask'))
-    expect(newChat).toHaveBeenCalledWith('assistant')
-    expect(onNavigate).toHaveBeenCalledWith('agents')
-    expect(send).toHaveBeenCalledWith('What is next?')
-    expect(useAgents.getState().view).toBe('assistant')
-    expect(input).toHaveValue('')
-  })
-
-  it('without an API key: opens "New chat" with the question, to pick an agent', async () => {
-    const { useAssistant } = await import('@/features/agents/store')
-    const { useAgents } = await import('@/features/agents/sessions')
-    const send = vi.fn(async () => true)
-    const openDialog = vi.fn()
-    useAssistant.setState({ send, status: undefined })
-    useAgents.setState({ openDialog })
-    const onNavigate = vi.fn()
-    render(<Dashboard onNavigate={onNavigate} />)
-    await act(settle)
-    fireEvent.change(screen.getByLabelText('Ask Mindeck'), { target: { value: 'Fix the login' } })
-    fireEvent.click(screen.getByLabelText('Ask'))
-    expect(onNavigate).toHaveBeenCalledWith('agents')
-    expect(openDialog).toHaveBeenCalledWith('Fix the login')
-    expect(send).not.toHaveBeenCalled()
-  })
-})
+/** The Projects tile (the same projects show under Continue, too). */
+const tile = () => within(screen.getByRole('heading', { name: t.projects }).closest('section')!)
 
 describe('Dashboard', () => {
   it('shows loading tiles and a nameless greeting without a bridge', async () => {
@@ -112,9 +75,9 @@ describe('Dashboard', () => {
 
     expect(screen.getByText(', Robin')).toBeInTheDocument()
     expect(screen.getByText(`1 ${t.changed}`)).toBeInTheDocument()
-    expect(screen.getByText('main')).toBeInTheDocument()
-    expect(screen.queryByText('Project d')).toBeNull() // only three listed
-    fireEvent.click(screen.getByText('Project a'))
+    expect(tile().getByText('main')).toBeInTheDocument()
+    expect(tile().queryByText('Project d')).toBeNull() // only three listed
+    fireEvent.click(tile().getByText('Project a'))
     expect(useProjects.getState().selectedId).toBe('a')
     expect(onNavigate).toHaveBeenLastCalledWith('projects')
     fireEvent.click(screen.getByLabelText(`Open ${t.projects}`))
@@ -156,7 +119,7 @@ describe('Dashboard', () => {
     const onNavigate = vi.fn()
     render(<Dashboard onNavigate={onNavigate} />)
     await act(settle)
-    expect(screen.getByText(t.allClean)).toBeInTheDocument()
+    expect(tile().getByText(t.allClean)).toBeInTheDocument()
     expect(screen.getByText(t.allGood)).toBeInTheDocument()
     expect(screen.getByText(`${t.battery} ⚡`)).toBeInTheDocument()
     fireEvent.click(screen.getByText(new RegExp(t.noVault)))
@@ -178,7 +141,7 @@ describe('Dashboard', () => {
     const calls = (channel: string) => bridge.invoke.mock.calls.filter(([c]) => c === channel).length
     const view = render(<Dashboard onNavigate={vi.fn()} active />)
     await act(settle)
-    expect(screen.getByText('Project a')).toBeInTheDocument()
+    expect(tile().getByText('Project a')).toBeInTheDocument()
     expect([calls('projects:list'), calls('memory:status'), calls('system:subscribe')]).toEqual([1, 1, 1])
 
     // off screen: the system stream ends, nothing is fetched
@@ -191,7 +154,7 @@ describe('Dashboard', () => {
     held = true
     view.rerender(<Dashboard onNavigate={vi.fn()} active />)
     await act(settle)
-    expect(screen.getByText('Project a')).toBeInTheDocument()
+    expect(tile().getByText('Project a')).toBeInTheDocument()
     expect(screen.queryByText(t.loading)).toBeNull()
     expect([calls('projects:list'), calls('memory:status'), calls('system:snapshot'), calls('system:subscribe')]).toEqual([2, 2, 2, 2])
     // …and comes up to date in place

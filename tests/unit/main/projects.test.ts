@@ -89,7 +89,7 @@ describe('detectGit', () => {
       const key = args.join(' ')
       if (key.startsWith('rev-parse --is-inside')) return 'true'
       if (key.startsWith('rev-parse --abbrev-ref')) return 'main'
-      if (key.startsWith('status')) return ' M file.ts'
+      if (key.startsWith('status')) return ' M file.ts\n?? new/'
       if (key.startsWith('rev-list')) return '2\t5'
       return 'abc123\x1ffix: thing\x1fRobin\x1f2026-10-01T10:00:00+02:00'
     })
@@ -97,6 +97,7 @@ describe('detectGit', () => {
       isRepo: true,
       branch: 'main',
       dirty: true,
+      changes: 2,
       behind: 2,
       ahead: 5,
       lastCommit: { hash: 'abc123', subject: 'fix: thing', author: 'Robin', date: '2026-10-01T10:00:00+02:00' }
@@ -116,7 +117,7 @@ describe('detectGit', () => {
       if (key.startsWith('log')) return ''
       return 'HEAD'
     })
-    expect(await detectGit('/x', true)).toEqual({ isRepo: true, branch: 'HEAD', dirty: false })
+    expect(await detectGit('/x', true)).toEqual({ isRepo: true, branch: 'HEAD', dirty: false, changes: 0 })
   })
 
   it('links the repo page from origin, without credentials', async () => {

@@ -133,6 +133,15 @@ test('adds a project and a vault through the folder browser; the editor reads it
   await expect(paired.getByLabel('Show vault in Finder')).toHaveCount(0)
 })
 
+/** From Core: a new chat with Mindeck's own assistant. */
+async function askAssistant(page: Page, text: string) {
+  await page.getByRole('group', { name: 'Start new' }).getByRole('button', { name: 'Agent' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New chat' })
+  await dialog.getByRole('button', { name: /^Mindeck Assistant/ }).click()
+  await dialog.getByLabel('First message').fill(text)
+  await dialog.getByRole('button', { name: 'Start' }).click()
+}
+
 test('remote shells stay off unless the core allows them', async ({ paired, core }) => {
   await paired.getByTitle('Terminal', { exact: true }).click()
   await expect(paired.getByText('Remote shells are off')).toBeVisible()
@@ -149,10 +158,9 @@ test.describe('with remote shells', () => {
     await paired.getByText('Create Mindeck vault').click()
     await expect(paired.getByText('Welcome', { exact: true }).first()).toBeVisible()
 
-    // ask from the Core dashboard — it opens the Agents module
+    // start from Core: its Agent button opens the Agents module with "New chat"
     await paired.getByTitle('Core', { exact: true }).click()
-    await paired.getByLabel('Ask Mindeck').fill('Hallo Mindeck')
-    await paired.getByLabel('Ask Mindeck').press('Enter')
+    await askAssistant(paired, 'Hallo Mindeck')
     await expect(paired.getByRole('heading', { name: 'Hello from the assistant' })).toBeVisible()
     await expect(paired.getByText('I can see your Mindeck context.')).toBeVisible()
     await expect(paired.getByLabel('Send')).toBeVisible() // the run is over
@@ -208,8 +216,7 @@ test.describe('with remote shells', () => {
     await paired.getByText('Create Mindeck vault').click()
     await expect(paired.getByText('Welcome', { exact: true }).first()).toBeVisible()
     await paired.getByTitle('Core', { exact: true }).click()
-    await paired.getByLabel('Ask Mindeck').fill('Hallo Mindeck')
-    await paired.getByLabel('Ask Mindeck').press('Enter')
+    await askAssistant(paired, 'Hallo Mindeck')
     await expect(paired.getByRole('heading', { name: 'Hello from the assistant' })).toBeVisible()
     await expect(paired.getByLabel('Send')).toBeVisible()
 

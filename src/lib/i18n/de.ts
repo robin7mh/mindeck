@@ -514,10 +514,26 @@ export const de: Dict = {
     battery: 'Akku',
     disk: 'Disk',
     loading: 'lädt …',
-    ask: 'Frag Mindeck …',
-    askLabel: 'Mindeck fragen',
-    askSubmit: 'Fragen',
-    open: (title) => `${title} öffnen`
+    open: (title) => `${title} öffnen`,
+    resume: {
+      title: 'Weitermachen',
+      more: (n) => `${n} weitere`,
+      empty: 'Noch nichts offen. Starte etwas Neues oder füg ein Projekt hinzu.',
+      approval: 'wartet auf deine Freigabe',
+      waiting: 'hat eine Frage an dich',
+      error: 'mit Fehler beendet',
+      working: 'arbeitet',
+      done: 'fertig',
+      running: 'läuft',
+      terminal: 'Terminal',
+      changes: (n) => (n === 1 ? '1 Änderung' : `${n} Änderungen`),
+      changed: 'Änderungen',
+      ahead: (n) => (n === 1 ? '1 Commit nicht gepusht' : `${n} Commits nicht gepusht`),
+      clean: 'alles committet',
+      look: 'Ansehen',
+      go: 'Weiter',
+      quick: { title: 'Neu starten', terminal: 'Terminal', agent: 'Agent', note: 'Notiz', project: 'Projekt' }
+    }
   },
 
 agents: {

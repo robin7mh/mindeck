@@ -1,0 +1,205 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, Bot, FolderPlus, GitBranch, History, NotebookPen, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { ipc, isDesktop } from '@shared/ipc/client'
+import type { Project } from '@shared/types/project'
+import type { TerminalInfo } from '@shared/types/terminal'
+import { RESUME_ROWS, resumeList, type ResumeItem } from '@shared/types/resume'
+import type { ModuleId } from '@/types'
+import { StatusDot } from '@/components/ui/StatusDot'
+import { AGENT_NAMES, relativeTime } from '@/features/agents/format'
+import { useAgents } from '@/features/agents/sessions'
+import { useAssistant } from '@/features/agents/store'
+import { useEditor } from '@/features/editor/store'
+import { useMemory } from '@/features/memory/store'
+import { useProjects } from '@/features/projects/store'
+import { useTerminals } from '@/features/terminal/store'
+import { useT, type Dict } from '@/lib/i18n'
+import { cn } from '@/lib/cn'
+
+/** The shells are asked again this often while Core is on screen: a program that ends or starts in one is no event. */
+const SHELLS_MS = 10_000
+
+type Tone = Parameters<typeof StatusDot>[0]['tone']
+type Go = (id: ModuleId) => void
+
+/** The core's shells and what runs in them; none where it keeps them to itself (a browser without remote shells). */
+function useShells(active: boolean): TerminalInfo[] {
+  const [shells, setShells] = useState<TerminalInfo[]>([])
+  useEffect(() => {
+    if (!active) return
+    let alive = true
+    const load = () =>
+      ipc('terminal:list').then(
+        (list) => alive && setShells(list ?? []),
+        () => alive && setShells([])
+      )
+    void load()
+    const timer = setInterval(() => void load(), SHELLS_MS)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [active])
+  return shells
+}
+
+const TONES: Record<Exclude<ResumeItem, { type: 'project' }>['state'], Tone> = { approval: 'warn', waiting: 'warn', error: 'error', working: 'cyan', done: 'ok' }
+const TEXT: Partial<Record<NonNullable<Tone>, string>> = { warn: 'text-amber', error: 'text-danger' }
+
+interface Row {
+  title: string
+  detail: string
+  branch?: string
+  state: string
+  tone: Tone
+  /** The user's turn: the row says "View", the others "Continue". */
+  turn?: boolean
+}
+
+/** What a row says. */
+function describe(item: ResumeItem, t: Dict): Row {
+  const r = t.dashboard.resume
+  if (item.type === 'project') {
+    const { name, git } = item.project
+    const state = !git?.isRepo ? '' : git.dirty ? (git.changes ? r.changes(git.changes) : r.changed) : git.ahead ? r.ahead(git.ahead) : r.clean
+    return { title: name, detail: '', branch: git?.branch, state, tone: !git?.isRepo ? 'muted' : git.dirty ? 'warn' : 'ok' }
+  }
+  const tone = TONES[item.state]
+  if (item.type === 'terminal') return { title: item.program, detail: `${r.terminal} · ${item.terminal.title}`, state: r.running, tone }
+  const turn = item.state === 'approval' || item.state === 'waiting' || item.state === 'error'
+  if (item.type === 'chat') return { title: item.approval.summary, detail: item.approval.agentName, state: r.approval, tone, turn }
+  const { title, kind, projectName } = item.session
+  return { title, detail: [AGENT_NAMES[kind], projectName].filter(Boolean).join(' · '), state: r[item.state], tone, turn }
+}
+
+/** Takes the user back: the agent's chat, the shell, or the project in the editor with the files it had open. */
+async function openItem(item: ResumeItem, go: Go): Promise<void> {
+  if (item.type === 'project') {
+    useProjects.getState().select(item.project.id)
+    go('editor')
+    return useEditor.getState().selectProject(item.project.id)
+  }
+  if (item.type === 'terminal') {
+    go('terminal')
+    await useTerminals.getState().init()
+    return useTerminals.getState().setActive(item.terminal.id)
+  }
+  go('agents')
+  if (item.type === 'session') return useAgents.getState().open(item.session.id)
+  useAgents.getState().showAssistant()
+  return useAssistant.getState().open(item.approval.conversationId)
+}
+
+/** Something new, one click away. */
+const QUICK: { id: 'terminal' | 'agent' | 'note' | 'project'; icon: LucideIcon; run: (go: Go) => unknown }[] = [
+  {
+    id: 'terminal',
+    icon: SquareTerminal,
+    run: async (go) => {
+      go('terminal')
+      await useTerminals.getState().init()
+      await useTerminals.getState().open()
+    }
+  },
+  {
+    id: 'agent',
+    icon: Bot,
+    run: (go) => {
+      go('agents')
+      useAgents.getState().openDialog()
+    }
+  },
+  {
+    id: 'note',
+    icon: NotebookPen,
+    run: (go) => {
+      go('memory')
+      useMemory.getState().startCreate('note')
+    }
+  },
+  {
+    id: 'project',
+    icon: FolderPlus,
+    run: (go) => {
+      go('projects')
+      // A browser has no folder dialog of its own: there the Projects module asks for the folder.
+      if (isDesktop()) return useProjects.getState().addViaPicker()
+    }
+  }
+]
+
+/**
+ * "Continue": what waits for the user, what is running and the projects last worked on
+ * (`resumeList`, the phone shows the same), each a click away — and beside its title, something new.
+ */
+export function Continue({ projects, onNavigate, active }: { projects?: Project[]; onNavigate: Go; active: boolean }) {
+  const t = useT()
+  const r = t.dashboard.resume
+  const sessions = useAgents((s) => s.sessions)
+  const approvals = useAssistant((s) => s.pending)
+  const terminals = useShells(active)
+  const { items, more } = useMemo(() => resumeList({ sessions, approvals, terminals, projects: projects ?? [] }), [sessions, approvals, terminals, projects])
+
+  return (
+    <section aria-label={r.title} className="rounded-lg border border-hud/45 bg-surface px-5 pb-2.5 pt-4">
+      <header className="mb-2.5 flex flex-wrap items-center gap-2.5">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-elevated text-text-secondary">
+          <History size={15} strokeWidth={1.75} />
+        </span>
+        <h2 className="font-sans text-[14px] font-semibold text-text-primary">{r.title}</h2>
+        {more > 0 && (
+          <button type="button" onClick={() => onNavigate('agents')} className="font-sans text-[12.5px] text-text-muted transition-colors hover:text-text-primary">
+            {r.more(more)}
+          </button>
+        )}
+        <div role="group" aria-label={r.quick.title} className="ml-auto flex flex-wrap gap-1.5">
+          {QUICK.map(({ id, icon: Icon, run }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => void run(onNavigate)}
+              className="flex h-[30px] items-center gap-1.5 rounded-md border border-hud/45 px-2.5 font-sans text-[12.5px] text-text-secondary transition-colors hover:border-hud-strong/70 hover:bg-elevated/60 hover:text-text-primary"
+            >
+              <Icon size={14} strokeWidth={1.75} className="text-cyan" />
+              {r.quick[id]}
+            </button>
+          ))}
+        </div>
+      </header>
+      {/* As tall as its rows from the start: the clock above doesn't move when they come. */}
+      <ul style={{ minHeight: RESUME_ROWS * 39 }}>
+        {items.map((item) => (
+          <li key={item.key} className="border-t border-hud/35">
+            <ResumeRow row={describe(item, t)} at={item.type === 'terminal' ? undefined : item.at} action={(turn) => (turn ? r.look : r.go)} onOpen={() => void openItem(item, onNavigate)} />
+          </li>
+        ))}
+        {projects && !items.length && <li className="border-t border-hud/35 py-3 font-sans text-[13px] text-text-secondary">{r.empty}</li>}
+      </ul>
+    </section>
+  )
+}
+
+function ResumeRow({ row, at, action, onOpen }: { row: Row; at?: string; action: (turn?: boolean) => string; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} className="group/row -mx-2 flex h-[38px] w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 text-left font-sans transition-colors hover:bg-elevated/60">
+      <StatusDot tone={row.tone} pulse={row.tone === 'cyan'} className="shrink-0" />
+      {/* the title keeps its full width, what stands beside it gives way */}
+      <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+        <span className="max-w-full shrink-0 truncate text-[13.5px] font-medium text-text-primary">{row.title}</span>
+        {row.detail && <span className="hidden min-w-0 truncate text-[12.5px] text-text-muted pane-sm:block">{row.detail}</span>}
+        {row.branch && (
+          <span className="hidden min-w-0 items-center gap-1 font-mono text-[11.5px] text-text-muted pane-sm:flex">
+            <GitBranch size={12} strokeWidth={1.75} className="shrink-0" />
+            <span className="truncate">{row.branch}</span>
+          </span>
+        )}
+      </span>
+      <span className={cn('shrink-0 text-[12.5px]', (row.turn && TEXT[row.tone!]) || 'text-text-secondary')}>{row.state}</span>
+      {at && <span className="hidden w-[86px] shrink-0 text-right text-[12px] text-text-muted tabular-nums pane-md:block">{relativeTime(at)}</span>}
+      <span className={cn('flex w-[74px] shrink-0 items-center justify-end gap-1 text-[12.5px] font-medium', row.turn ? 'text-amber' : 'text-text-muted group-hover/row:text-cyan')}>
+        {action(row.turn)}
+        <ArrowRight size={13} strokeWidth={2} />
+      </span>
+    </button>
+  )
+}

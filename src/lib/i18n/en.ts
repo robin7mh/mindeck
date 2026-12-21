@@ -523,10 +523,26 @@ export const en = {
     battery: 'Battery',
     disk: 'Disk',
     loading: 'loading…',
-    ask: 'Ask Mindeck…',
-    askLabel: 'Ask Mindeck',
-    askSubmit: 'Ask',
-    open: (title: string) => `Open ${title}`
+    open: (title: string) => `Open ${title}`,
+    resume: {
+      title: 'Continue',
+      more: (n: number) => `${n} more`,
+      empty: 'Nothing open yet. Start something new or add a project.',
+      approval: 'needs your approval',
+      waiting: 'has a question for you',
+      error: 'stopped with an error',
+      working: 'working',
+      done: 'done',
+      running: 'running',
+      terminal: 'Terminal',
+      changes: (n: number) => (n === 1 ? '1 change' : `${n} changes`),
+      changed: 'changes',
+      ahead: (n: number) => (n === 1 ? '1 commit not pushed' : `${n} commits not pushed`),
+      clean: 'all committed',
+      look: 'View',
+      go: 'Continue',
+      quick: { title: 'Start new', terminal: 'Terminal', agent: 'Agent', note: 'Note', project: 'Project' }
+    }
   },
 
 agents: {

@@ -7,6 +7,8 @@ export interface GitInfo {
   ahead?: number
   behind?: number
   dirty?: boolean
+  /** How many files `git status` names (a new folder counts once). */
+  changes?: number
   lastCommit?: { hash: string; subject: string; author: string; date: string }
   /** The repo's page (GitHub, GitLab, …) from `origin`. */
   webUrl?: string
