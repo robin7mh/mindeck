@@ -311,6 +311,20 @@ describe('Settings navigation', () => {
     expect(screen.getByText('Changes are saved right away.')).toBeInTheDocument() // no version known: none named
   })
 
+  it('across the top it scrolls sideways without a bar — with the wheel too — and keeps the open section in sight', async () => {
+    installBridge(settingsCore())
+    const scroll = vi.mocked(Element.prototype.scrollIntoView)
+    await renderSettings('general')
+    const strip = screen.getByRole('navigation', { name: S.navLabel })
+    expect(strip).toHaveClass('no-scrollbar')
+    fireEvent.wheel(strip, { deltaY: 120 })
+    expect(strip.scrollLeft).toBe(120)
+    act(() => useSettings.getState().setSection('about')) // opened from elsewhere, e.g. the command palette
+    await act(settle)
+    expect(scroll.mock.contexts.at(-1)).toBe(navButton('about'))
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' })
+  })
+
   it('every section opens from its button, under its own title', async () => {
     installBridge(settingsCore({ 'tools:status': () => [], 'migrate:scan': () => [], 'browser:settings': () => DEFAULT_BROWSER_SETTINGS }))
     await renderSettings()

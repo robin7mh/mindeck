@@ -49,7 +49,14 @@ describe('lib', () => {
 
     const saved = { mode: 'dark', accent: 'pink', surface: 'graphite' }
     localStorage.setItem('mindeck.appearance', JSON.stringify(saved))
-    expect(loadAppearance()).toEqual(saved)
+    expect(loadAppearance()).toEqual({ ...DEFAULT_APPEARANCE, ...saved }) // from before the transparency: its default
+    localStorage.setItem('mindeck.appearance', JSON.stringify({ ...saved, transparency: 80 }))
+    expect(loadAppearance()).toEqual({ ...saved, transparency: 80 })
+    // Out of its bounds: the nearest; no number: the default.
+    for (const [stored, read] of [[-20, 0], [400, 100], ['80', 50], [null, 50]]) {
+      localStorage.setItem('mindeck.appearance', JSON.stringify({ ...saved, transparency: stored }))
+      expect(loadAppearance().transparency).toBe(read)
+    }
     // Unknown values (and fields of older versions) fall back field by field.
     localStorage.setItem('mindeck.appearance', JSON.stringify({ mode: 'neon', accent: 'violet', surface: 'midnight', effects: 'off' }))
     expect(loadAppearance()).toEqual({ ...DEFAULT_APPEARANCE, accent: 'violet' })
@@ -71,31 +78,31 @@ describe('lib', () => {
     expect(resolveTheme('system')).toBe('dark')
     expect(resolveTheme('light')).toBe('light')
 
-    expect(applyAppearance({ mode: 'dark', accent: 'green', surface: 'black' })).toBe('dark')
+    expect(applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'black' })).toBe('dark')
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'green', surface: 'black' })
     expect([css('--accent-cyan'), css('--accent-2'), css('--accent-3')]).toEqual(ACCENTS.green.dark)
     expect(css('--bg-void')).toBe('0 0 0')
 
     // Cyber: surfaces, lines and text in the accent's hue.
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'cyber' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'cyber' })
     expect([css('--bg-void'), css('--border-hud')]).toEqual(['4 11 8', '42 84 64'])
     expect(css('--fill-panel')).toBe('')
 
     // Glass: its fills, the text tokens and the gradient in the accent's colors — and gone again with another background.
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'glass' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'glass' })
     expect(root.dataset.surface).toBe('glass')
     expect([css('--fill-panel'), css('--fill-panel-a'), css('--text-muted')]).toEqual([GLASS.dark['--fill-panel'], GLASS.dark['--fill-panel-a'], GLASS.dark['--text-muted']])
     expect(css('--bg-void')).toBe(backdropColors('dark', { colors: ACCENTS.green.dark, hue: ACCENTS.green.hue }).base)
     expect(css('--glass-backdrop')).toContain(`rgb(${ACCENTS.green.dark[0]} / `)
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'black' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'black' })
     expect([css('--fill-panel'), css('--glass-backdrop'), css('--bg-void')]).toEqual(['', '', '0 0 0'])
 
     ;(globalThis as { matchMediaMatches: Record<string, boolean> }).matchMediaMatches['(prefers-color-scheme: light)'] = true
-    expect(applyAppearance({ mode: 'system', accent: 'green', surface: 'graphite' })).toBe('light')
+    expect(applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'system', accent: 'green', surface: 'graphite' })).toBe('light')
     expect(css('--accent-cyan')).toBe(ACCENTS.green.light[0])
     expect(css('--bg-void')).toBe('') // light keeps its own surfaces…
     // …but Glass has a light one of its own.
-    applyAppearance({ mode: 'system', accent: 'green', surface: 'glass' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'system', accent: 'green', surface: 'glass' })
     expect([css('--fill-panel-a'), css('--text-primary')]).toEqual([GLASS.light['--fill-panel-a'], GLASS.light['--text-primary']])
     expect(glassFor('light', 'green')['--glass-backdrop']).toBe(css('--glass-backdrop'))
   })
@@ -156,7 +163,7 @@ describe('lib', () => {
     const s = () => useAppearance.getState()
 
     const off = syncAppearance()
-    await vi.waitFor(() => expect(s().appearance).toEqual({ mode: 'system', accent: 'green', surface: 'black' }))
+    await vi.waitFor(() => expect(s().appearance).toEqual({ ...DEFAULT_APPEARANCE, accent: 'green', surface: 'black' }))
     expect(JSON.parse(localStorage.getItem('mindeck.appearance')!)).toMatchObject({ accent: 'green', surface: 'black' })
     // Another device's change arrives: taken over, not sent back.
     bridge.emit('appearance:changed', { accent: 'pink', surface: 'glass' })
@@ -168,8 +175,9 @@ describe('lib', () => {
     const before = s().appearance
     bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
     expect(s().appearance).toBe(before)
-    // Light or dark stays this device's; a new accent goes to every device.
+    // Light or dark and the transparency stay this device's; a new accent goes to every device.
     s().update({ mode: 'light' })
+    s().update({ transparency: 80 })
     expect(sent).toEqual([])
     s().update({ accent: 'amber' })
     await vi.waitFor(() => expect(sent).toEqual([{ accent: 'amber', surface: 'cyber' }]))
@@ -211,8 +219,9 @@ describe('lib', () => {
     expect(document.documentElement.style.getPropertyValue('--glass-backdrop')).toContain('radial-gradient')
     expect(sent).toHaveLength(1)
     // Another background from elsewhere replaces it.
+    s().update({ transparency: 20 })
     bridge.emit('appearance:changed', { accent: 'green', surface: 'black' })
-    expect(s().appearance.surface).toBe('black')
+    expect([s().appearance.surface, s().appearance.transparency]).toEqual(['black', 20])
     off()
   })
 

@@ -515,6 +515,50 @@
     opacity: 0.45;
   }
 
+  /* A range input as the settings draw it: the track filled up to the thumb (`--at`, 0–1, set by the component). */
+  .slider {
+    --thumb: 18px;
+    /* The line's own opacity counts: in Glass and Transparent it is white (or black) and faint. */
+    --track: rgb(var(--border-hud-strong) / calc(var(--border-hud-strong-a, 1) * 0.8));
+    appearance: none;
+    height: var(--thumb);
+    background: transparent;
+    cursor: pointer;
+  }
+  .slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    /* The thumb's middle runs from half a thumb to half a thumb before the end, not from edge to edge. */
+    background: linear-gradient(to right, rgb(var(--accent-cyan)) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at)), var(--track) 0);
+  }
+  .slider::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--track);
+  }
+  .slider::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: rgb(var(--accent-cyan));
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: calc((4px - var(--thumb)) / 2);
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+  .slider::-moz-range-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 0;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+
   .ui-fade-in {
     animation: ui-fade-in var(--motion-base) var(--motion-ease) both;
   }
@@ -730,9 +774,9 @@
 }
 /* Terminal, editor and long text: still a steady ground, but the desktop glimmers through them too. */
 :root[data-surface='clear'] [data-solid] {
-  --fill-surface-a: 0.86;
-  --fill-panel-a: 0.86;
-  background-color: rgb(var(--bg-panel) / 0.86);
+  --fill-surface-a: var(--clear-solid-a);
+  --fill-panel-a: var(--clear-solid-a);
+  background-color: rgb(var(--bg-panel) / var(--clear-solid-a));
 }
 :root[data-surface='clear'] *,
 :root[data-surface='clear'] *::before,

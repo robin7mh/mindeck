@@ -1,3 +1,4 @@
+import { cn } from '@/lib/cn'
 import type { useT } from '@/lib/i18n'
 import { CLEAR } from '@shared/types/glass'
 import { glassFor, surfaceTokens, type Accent, type Surface, type Theme } from '@/lib/theme'
@@ -31,6 +32,12 @@ export function swatchLook(id: Surface, accent: Accent, theme: Theme): SwatchLoo
   const t = surfaceTokens(id, accent)
   return { ground: `rgb(${t['--bg-void']})`, side: `rgb(${t['--bg-surface']})`, panel: `rgb(${t['--bg-panel']})`, line: `rgb(${t['--border-hud']} / 0.6)` }
 }
+
+/**
+ * The picker's columns (inside an `@container`): all backgrounds side by side, equally wide, where the
+ * longest name fits its button; in a narrower pane three (or two) in a row — never one left over by chance.
+ */
+export const surfaceColumns = (count: number): string => cn('grid gap-2', count > 4 ? 'grid-cols-3 @min-[470px]:grid-cols-5' : 'grid-cols-2 @min-[374px]:grid-cols-4')
 
 /** The hint under the background picker: Glass and Transparent apply in both modes, the others in dark mode. */
 export function surfaceHint(s: ReturnType<typeof useT>['settings'], surface: Surface, darkOnlyFirst: boolean): string {

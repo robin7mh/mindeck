@@ -71,6 +71,34 @@ describe('Transparent', () => {
     expect(bridge.setSeeThrough).toHaveBeenLastCalledWith(false)
   })
 
+  it('its transparency: a slider under the backgrounds, there with Transparent alone — at once, and back with the defaults', () => {
+    const { rerender } = render(<GeneralSection />)
+    expect(screen.queryByRole('slider')).toBeNull()
+    act(() => useAppearance.getState().update({ mode: 'dark', surface: 'clear' }))
+    rerender(<GeneralSection />)
+    const slider = screen.getByRole('slider', { name: 'Transparency' })
+    expect(slider).toHaveValue('50')
+    expect(slider).toHaveAttribute('aria-valuetext', '50%')
+    expect(root.style.getPropertyValue('--fill-panel-a')).toBe('0.4')
+
+    fireEvent.change(slider, { target: { value: '100' } })
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(0 0 0 / 0)')
+    expect(root.style.getPropertyValue('--fill-panel-a')).toBe('0.16')
+    fireEvent.change(slider, { target: { value: '0' } })
+    expect(root.style.getPropertyValue('--clear-veil')).toBe('rgb(0 0 0 / 1)')
+    expect(root.style.getPropertyValue('--clear-solid-a')).toBe('1')
+    expect(JSON.parse(localStorage.getItem('mindeck.appearance')!)).toMatchObject({ surface: 'clear', transparency: 0 })
+
+    // Another background takes its properties away, and the value waits for the next time.
+    fireEvent.click(screen.getByRole('radio', { name: 'Black' }))
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(root.style.getPropertyValue('--clear-solid-a')).toBe('')
+    expect(useAppearance.getState().appearance.transparency).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+    expect(useAppearance.getState().appearance.transparency).toBe(50)
+  })
+
   it('a window that stays solid keeps the page’s ground — in the onboarding card too', async () => {
     const bridge = installBridge({ active: false })
     stop = startSeeThrough()

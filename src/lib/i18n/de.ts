@@ -1911,6 +1911,9 @@ agents: {
       clear: 'Blasse, neutrale Flächen, durch die dein Desktop-Hintergrund scheint – auf dem Handy dahinter derselbe. Nur in der Desktop-App auf macOS und Windows 11.'
     },
     surfaceDarkOnly: 'Gilt im dunklen Modus.',
+    transparency: 'Transparenz',
+    transparencyHint: '0 % ist deckend. Bei 100 % liegt dein Desktop-Hintergrund fast frei, Text ist dann schwerer zu lesen.',
+    percent: (n) => `${n} %`,
     resetAppearance: 'Auf Standard zurücksetzen',
     agentsCard: 'Coding-Agents',
     agentsIntro: 'Deine eigenen Agents mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',

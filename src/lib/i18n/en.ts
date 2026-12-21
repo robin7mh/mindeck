@@ -1939,6 +1939,9 @@ agents: {
       clear: 'Pale, neutral panels with your desktop wallpaper showing through — and the same one behind them on your phone. Only in the desktop app on macOS and Windows 11.'
     },
     surfaceDarkOnly: 'Applies to dark mode.',
+    transparency: 'Transparency',
+    transparencyHint: '0% is solid. At 100% your desktop wallpaper is almost bare, and text is harder to read.',
+    percent: (n: number) => `${n}%`,
     resetAppearance: 'Reset to default',
     agentsCard: 'Coding agents',
     agentsIntro: 'Your own agents, signed in with your own accounts — Mindeck starts them, shows their work and asks you before anything risky.',

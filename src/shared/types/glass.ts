@@ -151,6 +151,7 @@ export const CLEAR: Record<Theme, Record<string, string>> = {
     '--text-primary': '250 250 252',
     '--text-secondary': '226 228 234',
     '--text-muted': '196 200 208',
+    '--clear-solid-a': '0.86',
     '--clear-veil': 'rgb(0 0 0 / 0.22)'
   },
   light: {
@@ -171,12 +172,31 @@ export const CLEAR: Record<Theme, Record<string, string>> = {
     '--text-primary': '10 12 16',
     '--text-secondary': '34 38 46',
     '--text-muted': '58 62 72',
+    '--clear-solid-a': '0.86',
     '--clear-veil': 'rgb(255 255 255 / 0.55)'
   }
 }
 
 /** The custom properties Transparent sets on <html> (theme.ts removes them again for the other backgrounds). */
 export const CLEAR_PROPERTIES = Object.keys(CLEAR.dark)
+
+/** How see-through Transparent is, in %: 0 is solid, 50 its look as designed (CLEAR), 100 nearly bare. */
+export const TRANSPARENCY = { min: 0, max: 100, step: 5, default: 50 } as const
+
+/** What 100 % leaves of each opacity: nothing of the veil, and enough of the panels to tell them apart and to read on. */
+const LEFT: Record<string, number> = { '--fill-surface-a': 0.4, '--fill-panel-a': 0.4, '--clear-solid-a': 0.6, '--clear-veil': 0 }
+
+/** Transparent's properties at a transparency: from 50 % down every opacity grows to solid, up it thins out. */
+export function clearTokens(theme: Theme, transparency: number): Record<string, string> {
+  const at = (opacity: number, left: number) => {
+    const a = transparency <= 50 ? 1 - (1 - opacity) * (transparency / 50) : opacity * (1 - (1 - left) * ((transparency - 50) / 50))
+    return String(Number(a.toFixed(3)))
+  }
+  const tokens = { ...CLEAR[theme] }
+  // The opacity is the whole value, or (the veil) the last number of a color.
+  for (const [name, left] of Object.entries(LEFT)) tokens[name] = tokens[name].replace(/[\d.]+(?=\)?$)/, (a) => at(Number(a), left))
+  return tokens
+}
 
 // ——— Color math: what the gradient and the panels over it paint, and how readable text is there. ———
 
