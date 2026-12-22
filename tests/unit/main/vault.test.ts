@@ -93,7 +93,7 @@ afterEach(() => vi.restoreAllMocks())
 describe('VaultService — vault lifecycle', () => {
   it('reports a missing vault, then creates the default one with starter notes — in English without a language', async () => {
     const { v, onChange } = await setup({ create: false })
-    expect(await v.status()).toMatchObject({ exists: false, isDefault: true, name: 'Mindeck', noteCount: 0, graphStyle: { mode: 'colorful' } })
+    expect(await v.status()).toMatchObject({ exists: false, isDefault: true, name: 'Mindeck', noteCount: 0, graphStyle: { mode: 'single' } })
     expect(await v.list()).toEqual([])
     expect(await v.folders()).toEqual([])
     const st = await v.createVault()

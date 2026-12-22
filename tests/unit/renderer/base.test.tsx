@@ -379,7 +379,7 @@ describe('data & shared constants', () => {
     expect(shared('finder:').every((c) => CHANNEL_ACCESS[c] === 'terminal')).toBe(true)
     for (const channel of ['finder:open', 'finder:reveal', 'finder:clipboardRead', 'finder:clipboardWrite', 'finder:privacySettings', 'browser:freeze', 'browser:extensions'] as const) expect(CHANNEL_ACCESS[channel]).toBe('desktop')
     expect(GRAPH_COLORS).toHaveLength(8)
-    expect(DEFAULT_GRAPH_STYLE).toEqual({ mode: 'colorful', color: 'cyan' })
+    expect(DEFAULT_GRAPH_STYLE).toEqual({ mode: 'single', color: 'cyan' })
     expect(EVENT_CATALOG['app.started']).toBe('activity')
     // type-only modules: loading them proves they compile to side-effect-free modules
     for (const mod of await Promise.all([

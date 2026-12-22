@@ -12,13 +12,15 @@ export type GraphColor = (typeof GRAPH_COLORS)[number]
 export interface GraphStyle {
   mode: GraphColorMode
   /**
-   * The phone app's color in `single` mode. The desktop draws `single` in the
-   * accent chosen under Settings → Appearance and keeps this as it is.
+   * Kept for older phone apps, which drew `single` in a color of their own.
+   * The desktop and the phone draw `single` in the accent chosen under
+   * Settings → Appearance and keep this as it is.
    */
   color: GraphColor
 }
 
-export const DEFAULT_GRAPH_STYLE: GraphStyle = { mode: 'colorful', color: 'cyan' }
+/** In the accent at first, as the rest of the app; one hue per folder is the extra you switch on. */
+export const DEFAULT_GRAPH_STYLE: GraphStyle = { mode: 'single', color: 'cyan' }
 
 export interface VaultStatus {
   /** Absolute vault root (configured, or the default location). */
