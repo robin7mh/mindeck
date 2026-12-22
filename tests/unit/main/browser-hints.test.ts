@@ -136,6 +136,9 @@ describe('navigator.userAgentData in the page', () => {
     try {
       vi.stubGlobal('location', { href: 'https://example.com/' })
       vi.stubGlobal('document', { title: 'the page' })
+      const page = { top: undefined as unknown }
+      page.top = page
+      vi.stubGlobal('window', page)
       await import('../../../electron/browserPage')
       // The page's login forms go to Mindeck; a saved login comes back to be typed in.
       expect(h.watchLogins).toHaveBeenCalledWith(document, expect.any(Function))
@@ -152,6 +155,14 @@ describe('navigator.userAgentData in the page', () => {
       vi.stubGlobal('location', { href: 'https://accounts.google.com/v3/signin' })
       await import('../../../electron/browserPage')
       expect(h.executeInMainWorld).not.toHaveBeenCalled()
+      // A frame keeps its own answers (the headers follow the page) — its login forms still count.
+      h.watchLogins.mockClear()
+      vi.resetModules()
+      vi.stubGlobal('location', { href: 'https://example.com/frame' })
+      vi.stubGlobal('window', { top: page })
+      await import('../../../electron/browserPage')
+      expect(h.executeInMainWorld).not.toHaveBeenCalled()
+      expect(h.watchLogins).toHaveBeenCalled()
     } finally {
       delete (process.versions as Record<string, string | undefined>).chrome
     }

@@ -80,8 +80,8 @@ export class ElectronBrowserHost implements BrowserHost {
   private readonly partitions = new Map<string, string>()
   private readonly idle = new Map<string, NodeJS.Timeout>()
   private readonly saveAs = new Set<string>()
-  /** The frame of each tab's last login form — where a saved login goes. */
-  private readonly loginFrames = new Map<string, WebFrameMain>()
+  /** The frame of each tab's last login form — where a saved login goes — and its page (the tab's, or its sign-in popup's). */
+  private readonly loginFrames = new Map<string, { frame: WebFrameMain; page: WebContents }>()
   private readonly extensionPopup: ExtensionPopup
   private shown?: string
   /** The other page of a split on screen. */
@@ -131,6 +131,9 @@ export class ElectronBrowserHost implements BrowserHost {
         webSecurity: true,
         spellcheck: true,
         safeDialogs: true,
+        // The page preload in frames too (a login form in a frame of the page's own site) — it stays
+        // sandboxed there, without Node, as in the page itself.
+        nodeIntegrationInSubFrames: true,
         // An agent's tab keeps running while nobody looks at it.
         backgroundThrottling: !opts.agent
       }
@@ -302,10 +305,13 @@ export class ElectronBrowserHost implements BrowserHost {
   }
 
   fillLogin(tabId: string, login: FillLogin): boolean {
-    const frame = this.loginFrames.get(tabId)
+    const target = this.loginFrames.get(tabId)
+    const frame = target?.frame
     // Only into the page the login is for — the frame may have gone to another site since.
     if (!frame || frame.isDestroyed() || siteOf(frame.url) !== login.site) return false
     frame.send(FILL_CHANNEL, { username: login.username, password: login.password })
+    // A sign-in popup went behind the window when its bar was clicked: back in front, filled in.
+    if (target.page !== this.contents(tabId)) BrowserWindow.fromWebContents(target.page)?.focus()
     return true
   }
 
@@ -395,16 +401,9 @@ export class ElectronBrowserHost implements BrowserHost {
   private wire(tabId: string, c: WebContents): void {
     const ev = this.events
     c.setWindowOpenHandler((details) => this.windowOpen(tabId, details))
-    c.on('did-create-window', (child) => this.popupWindow(child))
+    c.on('did-create-window', (child) => this.popupWindow(tabId, child))
     followSignIn(c)
-    // The page's login forms (its preload, loginForms.ts) — the address is the frame's, not what a page says.
-    c.on('ipc-message', (event, channel, msg) => {
-      const frame = event.senderFrame
-      if (channel !== LOGIN_CHANNEL || !frame || !isLoginMessage(msg)) return
-      if (msg.kind === 'form') this.loginFrames.set(tabId, frame)
-      if (msg.kind === 'gone') this.loginFrames.delete(tabId)
-      ev.loginPage(tabId, { kind: msg.kind, url: frame.url, ...(msg.username !== undefined ? { username: msg.username } : {}), ...(msg.password !== undefined ? { password: msg.password } : {}) })
-    })
+    this.watchLogins(tabId, c)
     c.on('did-start-loading', () => ev.loading(tabId, true))
     c.on('did-stop-loading', () => ev.loading(tabId, false))
     c.on('did-navigate', (_e, url) => {
@@ -509,7 +508,7 @@ export class ElectronBrowserHost implements BrowserHost {
           ...popupSize(features),
           autoHideMenuBar: true,
           // The same profile as its opener — a private tab's sign-in popup is private too.
-          webPreferences: { partition: this.partitions.get(tabId)!, sandbox: true, contextIsolation: true, nodeIntegration: false }
+          webPreferences: { partition: this.partitions.get(tabId)!, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true }
         }
       }
     }
@@ -517,9 +516,39 @@ export class ElectronBrowserHost implements BrowserHost {
     return { action: 'deny' }
   }
 
-  private popupWindow(child: BrowserWindow): void {
-    followSignIn(child.webContents)
-    child.webContents.setWindowOpenHandler(({ url }) => {
+  /**
+   * The login forms (the page preload, loginForms.ts) of a tab's page — its frames of the same site
+   * included — or of its sign-in popup, which counts as the tab's. The address is the frame's own,
+   * not what a page says.
+   */
+  private watchLogins(tabId: string, page: WebContents): void {
+    page.on('ipc-message', (event, channel, msg) => {
+      const frame = event.senderFrame
+      if (channel !== LOGIN_CHANNEL || !frame || !isLoginMessage(msg)) return
+      // A frame inside the page only of the page's own site: another site's login form in it stays out of the bars.
+      if (frame.parent && siteOf(frame.url) !== siteOf(page.getURL())) return
+      const current = this.loginFrames.get(tabId)
+      if (msg.kind === 'gone') {
+        // Another frame's form going says nothing of the one the bar is for.
+        if (current && !current.frame.isDestroyed() && current.frame.frameToken !== frame.frameToken) return
+        this.loginFrames.delete(tabId)
+      }
+      if (msg.kind === 'form') this.loginFrames.set(tabId, { frame, page })
+      this.events.loginPage(tabId, { kind: msg.kind, url: frame.url, ...(msg.username !== undefined ? { username: msg.username } : {}), ...(msg.password !== undefined ? { password: msg.password } : {}) })
+    })
+  }
+
+  private popupWindow(tabId: string, child: BrowserWindow): void {
+    const page = child.webContents
+    followSignIn(page)
+    this.watchLogins(tabId, page)
+    // The popup closed with the login form the tab's bar is for: the bar goes with it.
+    page.once('destroyed', () => {
+      if (this.loginFrames.get(tabId)?.page !== page) return
+      this.loginFrames.delete(tabId)
+      this.events.loginPage(tabId, { kind: 'gone', url: '' })
+    })
+    page.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) this.events.openTab(url, { background: false })
       return { action: 'deny' }
     })

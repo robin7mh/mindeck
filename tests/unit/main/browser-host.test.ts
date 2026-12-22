@@ -81,6 +81,9 @@ class FakeContents {
     this.handlers.set(event, fn)
     return this
   }
+  once(event: string, fn: Fn) {
+    return this.on(event, fn)
+  }
   removeListener = vi.fn((event: string) => this.handlers.delete(event))
   emit(event: string, ...args: unknown[]) {
     return (this.handlers.get(event) as (...a: unknown[]) => unknown)(...args)
@@ -110,7 +113,8 @@ const h = vi.hoisted(() => ({
   partitions: [] as string[],
   uaSets: 0,
   permissionHandler: undefined as undefined | ((...a: unknown[]) => void),
-  exec: vi.fn()
+  exec: vi.fn(),
+  popupFocus: vi.fn()
 }))
 vi.mock('node:child_process', async (importOriginal) => ({ ...(await importOriginal<typeof import('node:child_process')>()), execFile: (...a: unknown[]) => h.exec(...a) }))
 
@@ -136,7 +140,9 @@ function fakeSession() {
 
 vi.mock('electron', () => ({
   app: { getApplicationNameForProtocol: () => h.appName, getPath: () => '/Downloads' },
-  BrowserWindow: class {},
+  BrowserWindow: class {
+    static fromWebContents = () => ({ focus: h.popupFocus })
+  },
   clipboard: { writeText: (t: string) => h.clipboard(t) },
   Menu: {
     buildFromTemplate: (template: unknown[]) => {
@@ -242,7 +248,7 @@ describe('the browser host · views', () => {
   it('passes on a page’s login forms — with the frame’s own address — and types saved logins only into that site', () => {
     const { ev, host, open } = setup()
     const c = open('t1').webContents
-    const frame = { url: 'https://github.com/login', destroyed: false, isDestroyed: () => frame.destroyed, send: vi.fn() }
+    const frame = { url: 'https://github.com/login', frameToken: 'main', parent: null, destroyed: false, isDestroyed: () => frame.destroyed, send: vi.fn() }
     const say = (msg: unknown, channel = 'mindeck-page:login', senderFrame: unknown = frame) => c.emit('ipc-message', { senderFrame }, channel, msg)
     expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // no form seen yet
     say({ kind: 'form' })
@@ -271,6 +277,56 @@ describe('the browser host · views', () => {
     say({ kind: 'form' })
     host.destroy('t1')
     expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // the tab closed
+    expect(h.popupFocus).not.toHaveBeenCalled()
+  })
+
+  it('takes login forms from frames of the page’s own site — not another site’s — and one frame’s form going leaves another’s', () => {
+    const { ev, host, open } = setup()
+    const c = open('t1').webContents
+    c.url = 'https://app.example.com/'
+    const main = { url: 'https://app.example.com/', frameToken: 'main', parent: null, isDestroyed: () => false, send: vi.fn() }
+    const inner = { url: 'https://login.example.com/frame', frameToken: 'inner', parent: main, destroyed: false, isDestroyed: () => inner.destroyed, send: vi.fn() }
+    const foreign = { url: 'https://bank.dev/login', frameToken: 'foreign', parent: main, isDestroyed: () => false, send: vi.fn() }
+    const say = (frame: unknown, msg: unknown) => c.emit('ipc-message', { senderFrame: frame }, 'mindeck-page:login', msg)
+    say(foreign, { kind: 'form' })
+    expect(ev.loginPage).not.toHaveBeenCalled()
+    say(inner, { kind: 'form' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'form', url: 'https://login.example.com/frame' })
+    say(main, { kind: 'gone' }) // the page's own form went — the frame's is still there
+    expect(ev.loginPage).toHaveBeenCalledTimes(1)
+    expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(true)
+    expect(inner.send).toHaveBeenCalledWith('mindeck-page:fill', { username: 'u', password: 'p' })
+    inner.destroyed = true // the frame went away: the next form's going counts
+    say(main, { kind: 'gone' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: 'https://app.example.com/' })
+    say(main, { kind: 'gone' }) // nothing stored: still passed on (the bar goes)
+    expect(ev.loginPage).toHaveBeenCalledTimes(3)
+  })
+
+  it('a sign-in popup’s login form counts as its tab’s: filled there, brought to the front, and its bar goes with it', () => {
+    const { ev, host, open } = setup()
+    const c = open('t1').webContents
+    const child = { webContents: new FakeContents() }
+    c.emit('did-create-window', child)
+    const popup = child.webContents
+    popup.url = 'https://accounts.example.com/signin'
+    const frame = { url: 'https://accounts.example.com/signin', frameToken: 'popup', parent: null, isDestroyed: () => false, send: vi.fn() }
+    popup.emit('ipc-message', { senderFrame: frame }, 'mindeck-page:login', { kind: 'form' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'form', url: 'https://accounts.example.com/signin' })
+    expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(true)
+    expect(frame.send).toHaveBeenCalledWith('mindeck-page:fill', { username: 'u', password: 'p' })
+    expect(h.popupFocus).toHaveBeenCalled()
+    popup.emit('destroyed')
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: '' })
+    expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(false)
+    // A popup that closes without the form the bar is for leaves the tab's bar alone.
+    const other = { webContents: new FakeContents() }
+    c.emit('did-create-window', other)
+    const tabFrame = { url: 'https://example.com/login', frameToken: 'tab', parent: null, isDestroyed: () => false, send: vi.fn() }
+    c.emit('ipc-message', { senderFrame: tabFrame }, 'mindeck-page:login', { kind: 'form' })
+    const calls = ev.loginPage.mock.calls.length
+    other.webContents.emit('destroyed')
+    expect(ev.loginPage).toHaveBeenCalledTimes(calls)
   })
 
   it('creates a sandboxed view per tab in the browser profile, hidden until shown', () => {
@@ -284,6 +340,7 @@ describe('the browser host · views', () => {
       webSecurity: true,
       spellcheck: true,
       safeDialogs: true,
+      nodeIntegrationInSubFrames: true,
       backgroundThrottling: true
     })
     expect(win.contentView.addChildView).toHaveBeenCalledWith(view)
@@ -561,7 +618,7 @@ describe('the browser host · what pages report', () => {
         width: 500,
         height: 600,
         autoHideMenuBar: true,
-        webPreferences: { partition: 'persist:mindeck-browser', sandbox: true, contextIsolation: true, nodeIntegration: false }
+        webPreferences: { partition: 'persist:mindeck-browser', sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true }
       }
     })
     expect(c.openHandler!({ url: 'about:blank', disposition: 'new-window', features: 'popup' })).toMatchObject({ action: 'allow' })
