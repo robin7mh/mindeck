@@ -10,14 +10,17 @@ import {
   type HandlerDetails,
   type MenuItemConstructorOptions,
   type WebContents,
+  type WebFrameMain,
   type WindowOpenHandlerResponse
 } from 'electron'
 import type { BrowserGo, BrowserPane, BrowserProfile, ViewBounds } from '@shared/types/browser'
+import { siteOf } from '@shared/types/passwords'
 import { labels } from '../../services/browser/labels'
-import type { AutomationTarget, BrowserHost, BrowserHostEvents, MenuEntry, TabNavigation } from '../../services/browser/types'
+import type { AutomationTarget, BrowserHost, BrowserHostEvents, FillLogin, MenuEntry, TabNavigation } from '../../services/browser/types'
 import { ExtensionPopup, loadExtension, unloadExtension } from './extensions'
 import { contextMenu, type ContextActions } from './menus'
 import { clearPrivate, partitionOf, profileSession } from './partitions'
+import { FILL_CHANNEL, isLoginMessage, LOGIN_CHANNEL } from './loginForms'
 import { followSignIn, type SessionTarget } from './session'
 import { isFullScreenKey, matchShortcut, workspaceKey } from './shortcuts'
 
@@ -77,6 +80,8 @@ export class ElectronBrowserHost implements BrowserHost {
   private readonly partitions = new Map<string, string>()
   private readonly idle = new Map<string, NodeJS.Timeout>()
   private readonly saveAs = new Set<string>()
+  /** The frame of each tab's last login form — where a saved login goes. */
+  private readonly loginFrames = new Map<string, WebFrameMain>()
   private readonly extensionPopup: ExtensionPopup
   private shown?: string
   /** The other page of a split on screen. */
@@ -161,6 +166,7 @@ export class ElectronBrowserHost implements BrowserHost {
     this.views.delete(tabId)
     this.zooms.delete(tabId)
     this.partitions.delete(tabId)
+    this.loginFrames.delete(tabId)
     if (this.fullscreen === tabId) this.fullscreen = undefined
     clearTimeout(this.idle.get(tabId))
     this.idle.delete(tabId)
@@ -295,6 +301,14 @@ export class ElectronBrowserHost implements BrowserHost {
     }
   }
 
+  fillLogin(tabId: string, login: FillLogin): boolean {
+    const frame = this.loginFrames.get(tabId)
+    // Only into the page the login is for — the frame may have gone to another site since.
+    if (!frame || frame.isDestroyed() || siteOf(frame.url) !== login.site) return false
+    frame.send(FILL_CHANNEL, { username: login.username, password: login.password })
+    return true
+  }
+
   dispose(): void {
     this.extensionPopup.close()
     if (!this.win.isDestroyed()) {
@@ -383,6 +397,14 @@ export class ElectronBrowserHost implements BrowserHost {
     c.setWindowOpenHandler((details) => this.windowOpen(tabId, details))
     c.on('did-create-window', (child) => this.popupWindow(child))
     followSignIn(c)
+    // The page's login forms (its preload, loginForms.ts) — the address is the frame's, not what a page says.
+    c.on('ipc-message', (event, channel, msg) => {
+      const frame = event.senderFrame
+      if (channel !== LOGIN_CHANNEL || !frame || !isLoginMessage(msg)) return
+      if (msg.kind === 'form') this.loginFrames.set(tabId, frame)
+      if (msg.kind === 'gone') this.loginFrames.delete(tabId)
+      ev.loginPage(tabId, { kind: msg.kind, url: frame.url, ...(msg.username !== undefined ? { username: msg.username } : {}), ...(msg.password !== undefined ? { password: msg.password } : {}) })
+    })
     c.on('did-start-loading', () => ev.loading(tabId, true))
     c.on('did-stop-loading', () => ev.loading(tabId, false))
     c.on('did-navigate', (_e, url) => {

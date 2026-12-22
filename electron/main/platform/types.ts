@@ -1,4 +1,5 @@
 import type { NodeLauncher } from '../lib/nodeProcess'
+import type { Authenticator } from '../services/passwords/PasswordService'
 import type { RestorableTrash } from './trash'
 import type { WallpaperSource } from './wallpaper'
 
@@ -39,6 +40,8 @@ export interface Platform {
   node?: NodeLauncher
   /** The desktop's wallpaper — the phones show it behind Transparent. Absent on a server (no desktop of its own). */
   wallpaper?: WallpaperSource
+  /** Who may open the passwords: Touch ID, the login password. Absent on a server — passwords stay on the desktop. */
+  authenticate?: Authenticator
 }
 
 function coded(code: string, message: string): Error {

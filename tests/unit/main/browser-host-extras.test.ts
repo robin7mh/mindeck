@@ -181,7 +181,8 @@ function events(): { [K in keyof BrowserHostEvents]: Mock<BrowserHostEvents[K]> 
     request: vi.fn(() => ({})),
     cosmetics: vi.fn(() => ''),
     media: vi.fn(),
-    login: vi.fn()
+    login: vi.fn(),
+    loginPage: vi.fn()
   }
 }
 

@@ -590,6 +590,31 @@ export const REQUEST_SCHEMAS: Schemas = {
   'browser:splitUpdate': z.object({ id, ratio: z.number().min(0).max(1).optional(), vertical: z.boolean().optional(), swap: z.boolean().optional() }),
   'browser:unsplit': z.object({ id }),
 
+  'passwords:status': none,
+  'passwords:unlock': z.object({ password: text(1024).optional() }),
+  'passwords:lock': none,
+  'passwords:list': none,
+  'passwords:get': z.object({ id }),
+  'passwords:save': z.object({
+    id: id.optional(),
+    title,
+    urls: z.array(text(8192)).max(50),
+    username: text(1024),
+    password: text(4096),
+    notes: text(50_000),
+    otp: text(4096).optional()
+  }),
+  'passwords:remove': z.object({ id }),
+  'passwords:restore': z.object({ id }),
+  'passwords:purge': z.object({ id }),
+  'passwords:codes': none,
+  'passwords:import': z.object({ csv: text(20_000_000) }),
+  'passwords:export': none,
+  'passwords:prompts': none,
+  'passwords:fill': z.object({ tabId: id, id }),
+  'passwords:answer': z.object({ id, answer: z.enum(['save', 'never', 'dismiss']) }),
+  'passwords:dismiss': z.object({ tabId: id }),
+
   'finder:places': none,
   'finder:list': z
     .object({ path: path.optional(), hidden: z.boolean().optional(), offset: z.number().int().min(0).optional() })

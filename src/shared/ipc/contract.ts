@@ -8,6 +8,16 @@ import type { Project } from '@shared/types/project'
 import type { SystemSnapshot } from '@shared/types/system'
 import type { ProjectContext, ContextProgress } from '@shared/types/context'
 import type {
+  PasswordCode,
+  PasswordEntry,
+  PasswordImport,
+  PasswordInput,
+  PasswordOfferAnswer,
+  PasswordPrompts,
+  PasswordStatus,
+  PasswordSummary
+} from '@shared/types/passwords'
+import type {
   DailyNotesSettings,
   GraphStyle,
   MemoryChanged,
@@ -586,6 +596,25 @@ export interface IpcChannels {
   'browser:splitUpdate': { request: { id: string; ratio?: number; vertical?: boolean; swap?: boolean }; response: void }
   'browser:unsplit': { request: { id: string }; response: void }
 
+  // Passwords (Apple's Passwords, in Mindeck): the desktop app's own, opened with Touch ID or the Mac's password.
+  'passwords:status': { request: void; response: PasswordStatus }
+  'passwords:unlock': { request: { password?: string }; response: PasswordStatus }
+  'passwords:lock': { request: void; response: PasswordStatus }
+  'passwords:list': { request: void; response: PasswordSummary[] }
+  'passwords:get': { request: { id: string }; response: PasswordEntry }
+  'passwords:save': { request: PasswordInput; response: PasswordEntry }
+  'passwords:remove': { request: { id: string }; response: void }
+  'passwords:restore': { request: { id: string }; response: void }
+  'passwords:purge': { request: { id: string }; response: void }
+  'passwords:codes': { request: void; response: PasswordCode[] }
+  'passwords:import': { request: { csv: string }; response: PasswordImport }
+  'passwords:export': { request: void; response: string }
+  /** What the browser's bars ask: saved logins for a tab's form, logins to save. */
+  'passwords:prompts': { request: void; response: PasswordPrompts }
+  'passwords:fill': { request: { tabId: string; id: string }; response: void }
+  'passwords:answer': { request: { id: string; answer: PasswordOfferAnswer }; response: void }
+  'passwords:dismiss': { request: { tabId: string }; response: void }
+
   /** Files: the machine's files, like Finder (absolute paths; writes only under Home and /Volumes). */
   'finder:places': { request: void; response: FinderPlaces }
   /** A page of a folder's entries from `offset`; no `path` = Home. */
@@ -987,6 +1016,23 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'browser:split': 'desktop',
   'browser:splitUpdate': 'desktop',
   'browser:unsplit': 'desktop',
+  // Passwords never leave the desktop: no device reaches them.
+  'passwords:status': 'desktop',
+  'passwords:unlock': 'desktop',
+  'passwords:lock': 'desktop',
+  'passwords:list': 'desktop',
+  'passwords:get': 'desktop',
+  'passwords:save': 'desktop',
+  'passwords:remove': 'desktop',
+  'passwords:restore': 'desktop',
+  'passwords:purge': 'desktop',
+  'passwords:codes': 'desktop',
+  'passwords:import': 'desktop',
+  'passwords:export': 'desktop',
+  'passwords:prompts': 'desktop',
+  'passwords:fill': 'desktop',
+  'passwords:answer': 'desktop',
+  'passwords:dismiss': 'desktop',
   // The whole disk, beyond projects and the vault: the desktop, or a device with remote shells (which
   // could read it with a shell anyway) — inside Home and on drives, never hidden folders, keys or
   // Mindeck's own data (RemoteAccess). The host's own apps, Finder and clipboard: the desktop only.
@@ -1074,6 +1120,10 @@ export interface IpcEvents {
   'appearance:changed': SharedAppearance
   /** The desktop's wallpaper changed (null: it has none to show now) — phones on Transparent fetch it (`wallpaper:get`). */
   'wallpaper:changed': { id: string | null }
+  /** The passwords were opened, locked or changed. */
+  'passwords:changed': PasswordStatus
+  /** The browser's password bars changed. */
+  'passwords:prompts': PasswordPrompts
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1118,11 +1168,13 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'browser:import',
   'finder:progress',
   'appearance:changed',
-  'wallpaper:changed'
+  'wallpaper:changed',
+  'passwords:changed',
+  'passwords:prompts'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */
 export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:exit', 'terminal:info', 'terminal:reveal', 'terminal:opened', 'debug:session', 'debug:output', 'notebook:event', 'finder:progress', 'devServers:changed']
 
 /** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own). */
-export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed']
+export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts']

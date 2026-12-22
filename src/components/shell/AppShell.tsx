@@ -21,6 +21,7 @@ import { SettingsView } from '@/features/settings/components/SettingsView'
 import { useSettings } from '@/features/settings/store'
 import { SystemView } from '@/features/system/components/SystemView'
 import { LogsView } from '@/features/logs/components/LogsView'
+import { PasswordsView } from '@/features/passwords/components/PasswordsView'
 import { AccountView } from '@/features/account/components/AccountView'
 import { BrowserView } from '@/features/browser/components/BrowserView'
 import { useBrowser } from '@/features/browser/store'
@@ -171,6 +172,7 @@ export function AppShell() {
       )
     if (id === 'system') return <SystemView />
     if (id === 'logs') return <LogsView />
+    if (id === 'passwords') return <PasswordsView />
     if (id === 'settings') return <SettingsView onOpenAccount={() => show('account')} />
     if (id === 'account') return <AccountView />
     if (id === 'files') return <FilesView onNavigate={show} />

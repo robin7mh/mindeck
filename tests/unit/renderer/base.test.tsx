@@ -323,7 +323,7 @@ describe('hooks', () => {
 
 describe('data & shared constants', () => {
   it('navigation', () => {
-    expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
+    expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'passwords', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
   })
 
   it('contract allowlists, graph palette and event catalog', async () => {
@@ -368,11 +368,15 @@ describe('data & shared constants', () => {
       'browser:import',
       'finder:progress',
       'appearance:changed',
-      'wallpaper:changed'
+      'wallpaper:changed',
+      'passwords:changed',
+      'passwords:prompts'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
-    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed'])
+    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts'])
+    // Passwords never leave the desktop: no channel of theirs reaches a paired device.
+    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('passwords:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('desktop')
     expect(TERMINAL_EVENTS).toContain('finder:progress')
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('browser:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('desktop')
     const shared = (prefix: string) => IPC_CHANNELS.filter((c) => c.startsWith(prefix) && CHANNEL_ACCESS[c] !== 'desktop')

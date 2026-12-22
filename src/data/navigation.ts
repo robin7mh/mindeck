@@ -3,6 +3,7 @@ import {
   Code2,
   TerminalSquare,
   Globe,
+  KeyRound,
   FolderOpen,
   FolderGit2,
   BrainCircuit,
@@ -18,6 +19,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'editor', icon: Code2 },
   { id: 'terminal', icon: TerminalSquare },
   { id: 'browser', icon: Globe },
+  { id: 'passwords', icon: KeyRound },
   { id: 'files', icon: FolderOpen },
   { id: 'projects', icon: FolderGit2 },
   { id: 'memory', icon: BrainCircuit },
@@ -29,7 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 /** The side navigation's groups (settings sits at the bottom, on its own). */
 export const NAV_GROUPS: { id: 'workspace' | 'knowledge' | 'system'; items: NavItem['id'][] }[] = [
-  { id: 'workspace', items: ['core', 'editor', 'terminal', 'browser', 'files'] },
+  { id: 'workspace', items: ['core', 'editor', 'terminal', 'browser', 'passwords', 'files'] },
   { id: 'knowledge', items: ['projects', 'memory', 'agents'] },
   { id: 'system', items: ['system', 'logs'] }
 ]

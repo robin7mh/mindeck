@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { utilityNode } from '../lib/nodeProcess'
+import { electronAuthenticator } from './authenticator'
 import type { Cipher } from '../services/ai/SecretStore'
 import { fileClipboard } from './fileClipboard'
 import { guardSession } from './sessionGuard'
@@ -69,6 +70,7 @@ export const electronPlatform: Platform = {
   wallpaper: desktopWallpaper(process.platform, process.env, homedir(), nodeWallpaperHost(electronJpeg)),
   // Next to the main bundle: out/main/nodeHost.js (electron.vite.config.ts).
   node: utilityNode((modulePath, args, options) => utilityProcess.fork(modulePath, args, options), join(__dirname, 'nodeHost.js')),
+  authenticate: electronAuthenticator(),
   openRemoteWindow({ title, url, token, deviceId }) {
     // Another machine's page asks for nothing: no microphone, camera, location, screen — nor this machine's clipboard.
     remoteWindows += 1

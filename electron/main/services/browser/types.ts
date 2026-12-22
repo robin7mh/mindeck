@@ -84,6 +84,32 @@ export interface AutomationTarget {
   capture(): Promise<{ png: string; width: number; height: number }>
 }
 
+/** What a page's login form told the browser (the tabs' own preload): a form shown or gone, a user name or a login sent. */
+export interface LoginPage {
+  kind: 'form' | 'gone' | 'identifier' | 'submit'
+  /** The address of the frame the form is in. */
+  url: string
+  username?: string
+  password?: string
+}
+
+/** A saved login for the host to type into a tab's form — only into a frame of `site`. */
+export interface FillLogin {
+  site: string
+  username: string
+  password: string
+}
+
+/** The password manager, as the browser uses it (PasswordService). */
+export interface BrowserPasswords {
+  pageForm(tabId: string, url: string): Promise<void>
+  pageIdentifier(tabId: string, url: string, username: string): void
+  pageSubmit(tabId: string, url: string, username: string, password: string): Promise<void>
+  /** The tab's login form is gone (another page, or a script took it off): so is its bar. */
+  dismissLogin(tabId: string): void
+  forgetTab(tabId: string): void
+}
+
 /** A server's question for a login (HTTP authentication). */
 export interface LoginAsk {
   url: string
@@ -139,6 +165,8 @@ export interface BrowserHost extends ExtensionHost {
   /** Pages follow the UI's light/dark mode. */
   setTheme(theme: 'dark' | 'light' | 'system'): void
   automation(tabId: string): AutomationTarget
+  /** Types a saved login into the tab's last login form, if it is a frame of `login.site`; false when there is none. */
+  fillLogin(tabId: string, login: FillLogin): boolean
   dispose(): void
 }
 
@@ -183,4 +211,6 @@ export interface BrowserHostEvents {
   locale(): 'de' | 'en'
   /** The search engine, for "Search for …" in the context menu. */
   searchLabel(): string
+  /** A page's login form: shown, gone, a user name sent, a login sent. */
+  loginPage(tabId: string, page: LoginPage): void
 }

@@ -213,7 +213,8 @@ function events(): { [K in keyof BrowserHostEvents]: Mock<BrowserHostEvents[K]> 
     request: vi.fn(() => ({})),
     cosmetics: vi.fn(() => ''),
     media: vi.fn(),
-    login: vi.fn()
+    login: vi.fn(),
+    loginPage: vi.fn()
   }
 }
 
@@ -238,6 +239,40 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('the browser host · views', () => {
+  it('passes on a page’s login forms — with the frame’s own address — and types saved logins only into that site', () => {
+    const { ev, host, open } = setup()
+    const c = open('t1').webContents
+    const frame = { url: 'https://github.com/login', destroyed: false, isDestroyed: () => frame.destroyed, send: vi.fn() }
+    const say = (msg: unknown, channel = 'mindeck-page:login', senderFrame: unknown = frame) => c.emit('ipc-message', { senderFrame }, channel, msg)
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // no form seen yet
+    say({ kind: 'form' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'form', url: 'https://github.com/login' })
+    say({ kind: 'submit', username: 'robin', password: 'pw' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'submit', url: 'https://github.com/login', username: 'robin', password: 'pw' })
+    // others' messages, odd ones, or ones without a frame: nothing
+    say({ kind: 'form' }, 'something-else')
+    say({ kind: 'steal' })
+    say({ kind: 'form' }, 'mindeck-page:login', null)
+    expect(ev.loginPage).toHaveBeenCalledTimes(2)
+
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(true)
+    expect(frame.send).toHaveBeenCalledWith('mindeck-page:fill', { username: 'u', password: 'p' })
+    expect(host.fillLogin('t1', { site: 'gitlab.com', username: 'u', password: 'p' })).toBe(false) // another site's login
+    frame.url = 'https://evil.dev/'
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // the frame went elsewhere
+    frame.destroyed = true
+    expect(host.fillLogin('t1', { site: 'evil.dev', username: 'u', password: 'p' })).toBe(false)
+    expect(frame.send).toHaveBeenCalledTimes(1)
+    frame.destroyed = false
+    frame.url = 'https://github.com/login'
+    say({ kind: 'gone' }) // the form went: nothing to type into
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: 'https://github.com/login' })
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false)
+    say({ kind: 'form' })
+    host.destroy('t1')
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // the tab closed
+  })
+
   it('creates a sandboxed view per tab in the browser profile, hidden until shown', () => {
     const { win, open } = setup()
     const view = open('t1', 'https://a.dev/', { zoom: 1.25, muted: true })

@@ -1,8 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandHeader, chromeBrands, configureClientHints, patchUserAgentData, signsInAsItself, uaPlatform, withClientHints } from '../../../electron/main/platform/browser/clientHints'
 
-const h = vi.hoisted(() => ({ executeInMainWorld: vi.fn() }))
-vi.mock('electron', () => ({ contextBridge: { executeInMainWorld: h.executeInMainWorld } }))
+const h = vi.hoisted(() => ({
+  executeInMainWorld: vi.fn(),
+  ipcRenderer: { send: vi.fn(), on: vi.fn() },
+  watchLogins: vi.fn((_doc: unknown, _send: (msg: unknown) => void) => () => {}),
+  fillLogin: vi.fn(() => true)
+}))
+vi.mock('electron', () => ({ contextBridge: { executeInMainWorld: h.executeInMainWorld }, ipcRenderer: h.ipcRenderer }))
+vi.mock('../../../electron/main/platform/browser/loginForms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../electron/main/platform/browser/loginForms')>()),
+  watchLogins: h.watchLogins,
+  fillLogin: h.fillLogin
+}))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -125,7 +135,15 @@ describe('navigator.userAgentData in the page', () => {
     ;(process.versions as Record<string, string>).chrome = '140.0.1.2'
     try {
       vi.stubGlobal('location', { href: 'https://example.com/' })
+      vi.stubGlobal('document', { title: 'the page' })
       await import('../../../electron/browserPage')
+      // The page's login forms go to Mindeck; a saved login comes back to be typed in.
+      expect(h.watchLogins).toHaveBeenCalledWith(document, expect.any(Function))
+      h.watchLogins.mock.calls[0][1]({ kind: 'form' })
+      expect(h.ipcRenderer.send).toHaveBeenCalledWith('mindeck-page:login', { kind: 'form' })
+      expect(h.ipcRenderer.on).toHaveBeenCalledWith('mindeck-page:fill', expect.any(Function))
+      h.ipcRenderer.on.mock.calls[0][1]({}, { username: 'u', password: 'p' })
+      expect(h.fillLogin).toHaveBeenCalledWith(document, { username: 'u', password: 'p' })
       expect(h.executeInMainWorld).toHaveBeenCalledWith({ func: expect.any(Function), args: [chromeBrands('140.0.1.2', false), chromeBrands('140.0.1.2', true), '140.0.1.2'] })
       expect(h.executeInMainWorld.mock.calls[0][0].func.name).toBe('patchUserAgentData')
       // Google's sign-in sees Chromium's own answers: the page is left as it is.

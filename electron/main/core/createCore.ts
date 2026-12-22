@@ -40,8 +40,10 @@ import { LiveServerService } from '../services/live/LiveServerService'
 import { SassService } from '../services/live/SassService'
 import { registerAgentsIpc } from '../../ipc/agents.ipc'
 import { registerBrowserIpc } from '../../ipc/browser.ipc'
+import { registerPasswordsIpc } from '../../ipc/passwords.ipc'
 import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
+import { PasswordService } from '../services/passwords/PasswordService'
 import { tunnelTarget } from '../services/browser/devServers'
 import { FinderService, spotlightFor } from '../services/finder/FinderService'
 import { BROWSER_TOOLS, browserTools } from '../services/ai/tools/browser'
@@ -193,8 +195,19 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     locale: () => browser.hostEvents().locale()
   })
 
+  // Passwords (like Apple's): in the keychain-encrypted store, opened with Touch ID; the browser fills and offers them.
+  const passwords: PasswordService = new PasswordService({
+    file: join(paths.dataDir, 'passwords.json'),
+    cipher: opts.cipher,
+    auth: platform.authenticate,
+    publish: (event, payload) => hub.publish(event, payload),
+    fill: (tabId, login): boolean => browser.fillLogin(tabId, login),
+    reason: () => (browser.hostEvents().locale() === 'de' ? 'deine Passwörter anzeigen' : 'show your passwords')
+  })
+
   // The browser (§12.9): tabs, history and sessions here; the desktop app attaches the web views.
   const browser = new BrowserService({
+    passwords,
     dir: join(paths.dataDir, 'browser'),
     settings,
     publish: (channel, payload) => hub.publish(channel, payload),
@@ -457,6 +470,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerLiveIpc(router, liveServer, new SassService((id) => projects.getProjectPath(id), () => editorSettings()?.sass))
   registerAgentsIpc(router, agents, push)
   registerBrowserIpc(router, browser)
+  registerPasswordsIpc(router, passwords)
   registerFinderIpc(
     router,
     new FinderService({

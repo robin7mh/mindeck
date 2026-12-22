@@ -299,6 +299,36 @@ describe('createCore', () => {
     else process.env.HOME = savedHomeEnv
   })
 
+  it('keeps the desktop’s passwords: opened with Touch ID (asked in the UI’s language), filled into a browser tab', async () => {
+    const prompt = vi.fn(async (_reason: string) => true)
+    const cipher = { encrypt: async (t: string) => Buffer.from(t).toString('base64'), decrypt: async (t: string) => Buffer.from(t, 'base64').toString() }
+    const authenticate = { touchId: () => true, prompt, password: async () => false }
+    const c = await core({ mode: 'desktop', cipher, platform: { ...headlessPlatform, kind: 'desktop', authenticate } })
+    const ipc = { transport: 'ipc' as const }
+    const pushed: string[] = []
+    c.hub.subscribe((channel) => pushed.push(channel))
+    expect(await c.router.dispatch('passwords:status', undefined, ipc)).toEqual({ ok: true, data: { available: true, locked: true, touchId: true, count: 0 } })
+    await c.router.dispatch('passwords:unlock', {}, ipc)
+    expect(prompt).toHaveBeenLastCalledWith('show your passwords')
+    const saved = (await c.router.dispatch('passwords:save', { title: '', urls: ['https://github.com/login'], username: 'robin', password: 'pw', notes: '' }, ipc)) as { data: { id: string } }
+    expect(pushed).toContain('passwords:changed')
+    await c.router.dispatch('passwords:lock', undefined, ipc)
+    await c.router.dispatch('browser:ui', { theme: 'dark', locale: 'de' }, ipc)
+    await c.router.dispatch('passwords:unlock', {}, ipc)
+    expect(prompt).toHaveBeenLastCalledWith('deine Passwörter anzeigen')
+
+    const host = new Proxy({ fillLogin: vi.fn(() => true) } as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) })
+    c.browser.attach(host as never)
+    const tab = c.browser.state().tabs[0].id
+    c.browser.hostEvents().loginPage(tab, { kind: 'form', url: 'https://github.com/login' })
+    await vi.waitFor(() => expect(pushed).toContain('passwords:prompts'))
+    expect(await c.router.dispatch('passwords:prompts', undefined, ipc)).toMatchObject({ ok: true, data: { logins: [{ tabId: tab, site: 'github.com', accounts: [{ username: 'robin' }] }] } })
+    expect(await c.router.dispatch('passwords:fill', { tabId: tab, id: saved.data.id }, ipc)).toEqual({ ok: true, data: undefined })
+    expect(host.fillLogin).toHaveBeenCalledWith(tab, { site: 'github.com', username: 'robin', password: 'pw' })
+    // the phone never reaches them
+    expect(await c.router.dispatch('passwords:list', undefined, { transport: 'remote', deviceId: 'phone', role: 'admin' })).toMatchObject({ ok: false })
+  })
+
   it('wires the editor\'s files and Source Control to the project registry; deleted files land in the core\'s trash', async () => {
     const c = await core()
     const dir = await tempDir()
