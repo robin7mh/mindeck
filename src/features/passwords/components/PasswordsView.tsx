@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Copy, Download, Eye, EyeOff, Fingerprint, KeyRound, Lock, Plus, Search, ShieldAlert, Timer, Trash2, Upload, Wand2, type LucideIcon } from 'lucide-react'
+import { Check, Copy, Download, Eye, EyeOff, Fingerprint, KeyRound, Lock, Plus, Search, ShieldAlert, Smartphone, Timer, Trash2, Upload, Wand2, X, type LucideIcon } from 'lucide-react'
 import { errorMessage, ipc, isDesktop } from '@shared/ipc/client'
-import { strongPassword, type PasswordCode, type PasswordEntry, type PasswordInput, type PasswordSummary } from '@shared/types/passwords'
+import { strongPassword, type PasswordCode, type PasswordDevice, type PasswordEntry, type PasswordInput, type PasswordSummary } from '@shared/types/passwords'
 import { Panel } from '@/components/ui/Panel'
 import { cn } from '@/lib/cn'
 import { intlLocale, useT } from '@/lib/i18n'
@@ -172,6 +172,7 @@ function Manager() {
   const p = t.passwords
   const status = usePasswords((s) => s.status)
   const [list, setList] = useState<PasswordSummary[]>([])
+  const [devices, setDevices] = useState<PasswordDevice[]>([])
   const [section, setSection] = useState<Section>('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string>()
@@ -183,9 +184,10 @@ function Manager() {
     status
   )
 
-  // Every change (here, the browser's "save", an import) comes as a new status: the list follows.
+  // Every change (here, the browser's "save", an import, a phone set up) comes as a new status: the lists follow.
   useEffect(() => {
     ipc('passwords:list').then(setList, () => {})
+    ipc('passwords:devices').then(setDevices, () => {})
   }, [status])
 
   const fail = (err: unknown) => setNote({ text: passwordError(err, p.errors, errorMessage), error: true })
@@ -211,6 +213,16 @@ function Manager() {
     deleted: [p.noDeleted, p.deletedHint]
   }
   const [emptyTitle, emptyHint] = query.trim() ? [p.noMatch, ''] : empty[section]
+
+  /** A phone's key taken back: it opens the passwords no more until it is set up again. */
+  const forget = async (device: PasswordDevice) => {
+    try {
+      await ipc('passwords:forgetDevice', { id: device.id })
+      setDevices((all) => all.filter((d) => d.id !== device.id))
+    } catch (err) {
+      fail(err)
+    }
+  }
 
   const importFile = async (f: File | undefined) => {
     if (!f) return
@@ -269,6 +281,26 @@ function Manager() {
           </button>
         ))}
         <div className="mt-auto flex flex-col gap-1.5 pt-3">
+          {devices.length > 0 && (
+            <div className="mb-1 flex flex-col gap-0.5">
+              <span className="px-1 font-sans text-[10.5px] font-semibold uppercase tracking-wide text-text-muted">{p.devices}</span>
+              {devices.map((d) => (
+                <div key={d.id} className="flex items-center gap-1.5 rounded-md px-1 py-0.5 font-sans text-[12px] text-text-secondary">
+                  <Smartphone size={12} className="shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                  <button
+                    type="button"
+                    aria-label={p.deviceRemove(d.name)}
+                    title={p.deviceRemove(d.name)}
+                    onClick={() => void forget(d)}
+                    className="flex h-5 w-5 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-elevated hover:text-danger"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {note && <p className={cn('px-1 font-sans text-[11.5px] leading-snug', note.error ? 'text-danger' : 'text-text-muted')}>{note.text}</p>}
           <button type="button" onClick={() => file.current!.click()} className={small}>
             <Upload size={12} /> {p.importFile}

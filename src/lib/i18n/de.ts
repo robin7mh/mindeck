@@ -52,6 +52,8 @@ export const de: Dict = {
     importFile: 'Importieren …',
     exportFile: 'Exportieren …',
     imported: (added: number, updated: number, skipped: number) => `Importiert: ${added} neu, ${updated} aktualisiert${skipped ? `, ${skipped} übersprungen` : ''}.`,
+    devices: 'Auf Handys',
+    deviceRemove: (name: string) => `Zugriff von ${name} entfernen`,
     exportWarning: 'Der Export enthält alle Passwörter als Klartext — bewahre ihn sicher auf und lösche ihn, wenn du fertig bist.',
     exported: 'Exportiert.',
     empty: 'Noch keine Passwörter',
@@ -99,7 +101,7 @@ export const de: Dict = {
     macPassword: 'Mac-Passwort',
     unlock: 'Entsperren',
     unavailable: 'Passwörter bleiben auf diesem Mac',
-    unavailableHint: 'Die Mindeck-Desktop-App bewahrt sie verschlüsselt im Schlüsselbund auf — sie gehen nie auf ein Handy oder einen anderen Computer.',
+    unavailableHint: 'Die Mindeck-Desktop-App bewahrt sie verschlüsselt im Schlüsselbund auf. Auf deinem eigenen Handy öffnet die Mindeck-App sie mit Face ID — in kein anderes Fenster und auf keinen anderen Computer.',
     errors: {
       'passwords-denied': 'Nicht bestätigt — versuch es noch einmal.',
       'passwords-wait': 'Zu viele falsche Passwörter — versuch es in einer Minute wieder.',

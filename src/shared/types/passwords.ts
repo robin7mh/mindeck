@@ -56,6 +56,25 @@ export interface PasswordStatus {
   touchId: boolean
   /** Saved logins, those in "Recently deleted" not counted. */
   count: number
+  /** A paired device's own (absent on the desktop): it was set up for the passwords, so its key opens them. */
+  enrolled?: boolean
+}
+
+/** A paired device set up for the passwords (the desktop lists them, and can take a device's key back). */
+export interface PasswordDevice {
+  id: string
+  name: string
+  /** When it was set up. */
+  added: number
+}
+
+/**
+ * A device set up for the passwords: its key, given once — the device keeps it
+ * behind its own Face ID or fingerprint and opens the passwords with it.
+ */
+export interface PasswordEnrollment {
+  key: string
+  status: PasswordStatus
 }
 
 /** A verification code, as it is now. */

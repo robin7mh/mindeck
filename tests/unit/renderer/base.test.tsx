@@ -375,8 +375,10 @@ describe('data & shared constants', () => {
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
     expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts'])
-    // Passwords never leave the desktop: no channel of theirs reaches a paired device.
-    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('passwords:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('desktop')
+    // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
+    // the device list and the desktop browser's bars never leave the desktop — nor do their events.
+    const desktopPasswords = ['passwords:devices', 'passwords:import', 'passwords:export', 'passwords:prompts', 'passwords:fill', 'passwords:answer', 'passwords:dismiss']
+    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('passwords:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopPasswords.includes(channel) ? 'desktop' : 'admin')
     expect(TERMINAL_EVENTS).toContain('finder:progress')
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('browser:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('desktop')
     const shared = (prefix: string) => IPC_CHANNELS.filter((c) => c.startsWith(prefix) && CHANNEL_ACCESS[c] !== 'desktop')

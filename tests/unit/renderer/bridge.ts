@@ -31,7 +31,8 @@ const DEFAULT_ROUTES: Record<string, Route> = {
   'terminal:restore': () => null,
   // The password manager: locked, nothing for the browser's bars.
   'passwords:status': () => ({ available: true, locked: true, touchId: true, count: 0 }),
-  'passwords:prompts': () => ({ logins: [], offers: [] })
+  'passwords:prompts': () => ({ logins: [], offers: [] }),
+  'passwords:devices': () => []
 }
 
 /**

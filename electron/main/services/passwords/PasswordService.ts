@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
   DELETED_DAYS,
   exportCsv,
@@ -8,6 +8,8 @@ import {
   titleFor,
   type LoginPrompt,
   type PasswordCode,
+  type PasswordDevice,
+  type PasswordEnrollment,
   type PasswordEntry,
   type PasswordImport,
   type PasswordInput,
@@ -46,6 +48,8 @@ export interface PasswordServiceDeps {
   fill?: (tabId: string, login: FillLogin) => boolean
   /** The Touch ID question's words, in the user's language ("show your passwords"). */
   reason: () => string
+  /** The paired devices, for their names — a device no longer paired loses its key. */
+  devices?: () => Promise<{ id: string; name: string }[]>
   now?: () => number
 }
 
@@ -53,6 +57,8 @@ interface Data {
   entries: PasswordEntry[]
   /** Sites the user said never to save a password for. */
   never: string[]
+  /** Paired devices set up for the passwords: each one's key as a hash (the key itself stays on the device). */
+  devices: { id: string; hash: string; added: number }[]
 }
 
 /** An offer to save, with what it would save (never leaves the core). */
@@ -74,21 +80,34 @@ function coded(code: string, message: string): Error {
   return Object.assign(new Error(message), { code })
 }
 
+const hashOf = (key: string) => createHash('sha256').update(key).digest()
+
+/**
+ * Who asks, for the methods that take it: `undefined` is the desktop app (the
+ * person at this Mac), else a paired device's id. Each has its own few minutes
+ * open — a phone opening the passwords opens them for itself only.
+ */
+type Device = string | undefined
+
 /**
  * Mindeck's password manager (modelled on Apple's Passwords): logins in one
  * file, encrypted by the system's keychain, opened with Touch ID or the Mac's
  * password for a few minutes at a time. The browser asks it what to fill and
  * offers what to save; passwords leave it only to be shown in the open
- * manager or typed into a page of their own site — never for agents.
+ * manager, typed into a page of their own site, or to the owner's own phone
+ * (set up once with the Mac's password, then opened with its key behind Face
+ * ID) — never for agents.
  */
 export class PasswordService {
   private data?: Data
   private loading?: Promise<Data>
   private writing: Promise<void> = Promise.resolve()
-  private unlockedUntil = 0
-  /** Tells the UI when the passwords lock again on their own. */
+  /** Until when the passwords are open, per caller ('' the desktop, else a device's id). */
+  private readonly openUntil = new Map<string, number>()
+  /** Tells the UI when the desktop's passwords lock again on their own. */
   private lockTimer?: NodeJS.Timeout
-  private tries = { count: 0, at: 0 }
+  /** Wrong passwords and keys in a row, per caller. */
+  private readonly tries = new Map<string, { count: number; at: number }>()
   private readonly logins = new Map<string, LoginPrompt>()
   private offers: Offer[] = []
   private readonly identifiers = new Map<string, { site: string; username: string; at: number }>()
@@ -103,51 +122,108 @@ export class PasswordService {
     return !!this.deps.cipher && !!this.deps.auth
   }
 
-  private get locked(): boolean {
-    return this.now() >= this.unlockedUntil
+  private locked(device?: Device): boolean {
+    return this.now() >= (this.openUntil.get(device ?? '') ?? 0)
   }
 
-  /** Open for another few minutes — after which the UI hears that they locked. */
-  private keepOpen(): void {
-    this.unlockedUntil = this.now() + UNLOCKED_MS
+  /** Open for another few minutes — after which the desktop's UI hears that they locked. */
+  private keepOpen(device?: Device): void {
+    this.openUntil.set(device ?? '', this.now() + UNLOCKED_MS)
+    if (device !== undefined) return
     clearTimeout(this.lockTimer)
     this.lockTimer = setTimeout(() => void this.changed(), UNLOCKED_MS)
     this.lockTimer.unref()
   }
 
-  async status(): Promise<PasswordStatus> {
+  /** As the caller sees it: a device has no Touch ID of the Mac's, and is set up or not. */
+  async status(device?: Device): Promise<PasswordStatus> {
     if (!this.available) return { available: false, locked: true, touchId: false, count: 0 }
     const data = await this.load().catch(() => undefined)
-    return { available: true, locked: this.locked, touchId: this.deps.auth!.touchId(), count: data?.entries.filter((e) => !e.deleted).length ?? 0 }
+    const count = data?.entries.filter((e) => !e.deleted).length ?? 0
+    if (device === undefined) return { available: true, locked: this.locked(), touchId: this.deps.auth!.touchId(), count }
+    return { available: true, locked: this.locked(device), touchId: false, count, enrolled: !!data?.devices.some((d) => d.id === device) }
   }
 
-  /** Opens the passwords: with Touch ID, or (no `password` given otherwise) the Mac's login password. */
-  async unlock(password?: string): Promise<PasswordStatus> {
+  /**
+   * Opens the passwords: with Touch ID, or (no `password` given otherwise) the Mac's login password.
+   * Touch ID is the Mac's own — a device opens them with its key (unlockWithKey) or the Mac's password.
+   */
+  async unlock(password?: string, device?: Device): Promise<PasswordStatus> {
     const auth = this.need()
-    if (password !== undefined) {
-      if (this.tries.count >= MAX_TRIES && this.now() - this.tries.at < TRY_AGAIN_MS) throw coded('passwords-wait', 'Too many wrong passwords — try again in a minute')
-      if (!(await auth.password(password))) {
-        this.tries = { count: this.tries.count + 1, at: this.now() }
-        throw coded('passwords-denied', 'That is not the password of this Mac')
-      }
-    } else {
-      if (!auth.touchId()) throw coded('passwords-touch-id', 'Touch ID is not available — use the Mac’s password')
+    if (password !== undefined) await this.checkPassword(password, device)
+    else {
+      if (device !== undefined || !auth.touchId()) throw coded('passwords-touch-id', 'Touch ID is not available — use the Mac’s password')
       if (!(await auth.prompt(this.deps.reason()))) throw coded('passwords-denied', 'Touch ID did not confirm it')
     }
-    this.tries = { count: 0, at: 0 }
-    this.keepOpen()
-    return this.changed()
+    this.keepOpen(device)
+    return device === undefined ? this.changed() : this.status(device)
   }
 
-  async lock(): Promise<PasswordStatus> {
-    this.unlockedUntil = 0
+  /** A device opens its passwords with the key it was given when it was set up. */
+  async unlockWithKey(key: string, device: string): Promise<PasswordStatus> {
+    this.need()
+    this.notTooMany(device)
+    const mine = (await this.load()).devices.find((d) => d.id === device)
+    if (!mine) throw coded('passwords-not-set-up', 'This device is not set up for the passwords')
+    if (!timingSafeEqual(Buffer.from(mine.hash, 'hex'), hashOf(key))) this.wrong(device, 'That is not this device’s key')
+    this.tries.delete(device)
+    this.keepOpen(device)
+    return this.status(device)
+  }
+
+  /**
+   * Sets a paired device up, with the Mac's password once: its key, which it
+   * keeps behind its own Face ID or fingerprint. Again: a new key, the old one void.
+   */
+  async enroll(password: string, device: string): Promise<PasswordEnrollment> {
+    await this.checkPassword(password, device)
+    const data = await this.load()
+    const key = randomBytes(32).toString('base64url')
+    data.devices = [...data.devices.filter((d) => d.id !== device), { id: device, hash: hashOf(key).toString('hex'), added: this.now() }]
+    await this.write()
+    this.keepOpen(device)
+    return { key, status: await this.status(device) }
+  }
+
+  /** The devices set up for the passwords, by name. One that is no longer paired loses its key here. */
+  async devices(): Promise<PasswordDevice[]> {
+    const data = await this.open()
+    const paired = await this.deps.devices?.().catch(() => undefined)
+    if (!paired) return data.devices.map((d) => ({ id: d.id, name: d.id, added: d.added }))
+    const names = new Map(paired.map((d) => [d.id, d.name]))
+    const kept = data.devices.filter((d) => names.has(d.id))
+    if (kept.length !== data.devices.length) {
+      data.devices = kept
+      await this.write(false)
+    }
+    return kept.map((d) => ({ id: d.id, name: names.get(d.id)!, added: d.added }))
+  }
+
+  /** A device's key taken back: the desktop's choice for any device (while open), a device's for itself. */
+  async forgetDevice(id: string, device?: Device): Promise<void> {
+    if (device !== undefined && device !== id) throw coded('passwords-not-yours', 'A device can only turn its own passwords off')
+    const data = device === undefined ? await this.open() : await this.load()
+    this.openUntil.delete(id)
+    const before = data.devices.length
+    data.devices = data.devices.filter((d) => d.id !== id)
+    // Written only when a key went.
+    await (data.devices.length < before ? this.write() : undefined)
+  }
+
+  /** Locks the passwords — on the desktop for every device as well (the person at the Mac locks them all). */
+  async lock(device?: Device): Promise<PasswordStatus> {
+    if (device !== undefined) {
+      this.openUntil.delete(device)
+      return this.status(device)
+    }
+    this.openUntil.clear()
     clearTimeout(this.lockTimer)
     return this.changed()
   }
 
   /** Every login, "Recently deleted" included, by name — with the security check's findings. */
-  async list(): Promise<PasswordSummary[]> {
-    const { entries } = await this.open()
+  async list(device?: Device): Promise<PasswordSummary[]> {
+    const { entries } = await this.open(device)
     const live = entries.filter((e) => !e.deleted)
     const uses = new Map<string, number>()
     for (const e of live) if (e.password) uses.set(e.password, (uses.get(e.password) ?? 0) + 1)
@@ -166,13 +242,13 @@ export class PasswordService {
       .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.username.localeCompare(b.username))
   }
 
-  async get(id: string): Promise<PasswordEntry> {
-    const entry = this.find(await this.open(), id)
+  async get(id: string, device?: Device): Promise<PasswordEntry> {
+    const entry = this.find(await this.open(device), id)
     return { ...entry, urls: [...entry.urls] }
   }
 
-  async save(input: PasswordInput): Promise<PasswordEntry> {
-    const data = await this.open()
+  async save(input: PasswordInput, device?: Device): Promise<PasswordEntry> {
+    const data = await this.open(device)
     const otp = input.otp?.trim()
     if (otp && !parseOtp(otp)) throw coded('passwords-otp', 'That is no verification-code setup key')
     const urls = input.urls.map((u) => u.trim()).filter(Boolean)
@@ -199,17 +275,17 @@ export class PasswordService {
   }
 
   /** Into "Recently deleted" (DELETED_DAYS there, then gone). */
-  remove(id: string): Promise<void> {
-    return this.change(id, (e) => ({ ...e, deleted: this.now() }))
+  remove(id: string, device?: Device): Promise<void> {
+    return this.change(id, (e) => ({ ...e, deleted: this.now() }), device)
   }
 
-  restore(id: string): Promise<void> {
-    return this.change(id, ({ deleted: _, ...e }) => e)
+  restore(id: string, device?: Device): Promise<void> {
+    return this.change(id, ({ deleted: _, ...e }) => e, device)
   }
 
   /** Gone for good — only what is in "Recently deleted". */
-  async purge(id: string): Promise<void> {
-    const data = await this.open()
+  async purge(id: string, device?: Device): Promise<void> {
+    const data = await this.open(device)
     const entry = this.find(data, id)
     if (!entry.deleted) throw coded('passwords-not-deleted', 'Only a deleted login can be removed for good')
     data.entries = data.entries.filter((e) => e !== entry)
@@ -217,8 +293,8 @@ export class PasswordService {
   }
 
   /** The verification codes as they are now. */
-  async codes(): Promise<PasswordCode[]> {
-    const { entries } = await this.open()
+  async codes(device?: Device): Promise<PasswordCode[]> {
+    const { entries } = await this.open(device)
     const now = this.now()
     const out: PasswordCode[] = []
     for (const e of entries) {
@@ -326,7 +402,7 @@ export class PasswordService {
 
   /** Types a saved login into the tab's form — after Touch ID when the passwords are locked. */
   async fill(tabId: string, id: string): Promise<void> {
-    if (this.locked) {
+    if (this.locked()) {
       const auth = this.need()
       if (!auth.touchId()) throw coded('passwords-locked', 'The passwords are locked')
       if (!(await auth.prompt(this.deps.reason()))) throw coded('passwords-denied', 'Touch ID did not confirm it')
@@ -356,11 +432,29 @@ export class PasswordService {
   }
 
   /** The data, for a look while open — which keeps it open a while longer. */
-  private async open(): Promise<Data> {
+  private async open(device?: Device): Promise<Data> {
     this.need()
-    if (this.locked) throw coded('passwords-locked', 'The passwords are locked')
-    this.keepOpen()
+    if (this.locked(device)) throw coded('passwords-locked', 'The passwords are locked')
+    this.keepOpen(device)
     return this.load()
+  }
+
+  /** Whether this is the Mac's password — a few wrong ones in a row, and the next try waits a minute. */
+  private async checkPassword(password: string, device?: Device): Promise<void> {
+    this.notTooMany(device)
+    if (!(await this.need().password(password))) this.wrong(device, 'That is not the password of this Mac')
+    this.tries.delete(device ?? '')
+  }
+
+  private notTooMany(device?: Device): void {
+    const tries = this.tries.get(device ?? '')
+    if (tries && tries.count >= MAX_TRIES && this.now() - tries.at < TRY_AGAIN_MS) throw coded('passwords-wait', 'Too many wrong passwords — try again in a minute')
+  }
+
+  private wrong(device: Device, message: string): never {
+    const who = device ?? ''
+    this.tries.set(who, { count: (this.tries.get(who)?.count ?? 0) + 1, at: this.now() })
+    throw coded('passwords-denied', message)
   }
 
   private find(data: Data, id: string): PasswordEntry {
@@ -369,8 +463,8 @@ export class PasswordService {
     return entry
   }
 
-  private async change(id: string, fn: (e: PasswordEntry) => PasswordEntry): Promise<void> {
-    const data = await this.open()
+  private async change(id: string, fn: (e: PasswordEntry) => PasswordEntry, device?: Device): Promise<void> {
+    const data = await this.open(device)
     const entry = this.find(data, id)
     data.entries = data.entries.map((e) => (e === entry ? fn(e) : e))
     await this.write()
@@ -381,7 +475,7 @@ export class PasswordService {
     this.loading ??= (async () => {
       try {
         const stored = await readJsonOrThrow<{ data?: unknown }>(this.deps.file)
-        let data: Data = { entries: [], never: [] }
+        let data: Data = { entries: [], never: [], devices: [] }
         if (typeof stored?.data === 'string') {
           let parsed: Partial<Data>
           try {
@@ -390,7 +484,11 @@ export class PasswordService {
             // Another keychain (a new Mac, a reset one): never written over — the file stays as it is.
             throw coded('passwords-unreadable', 'The saved passwords can’t be opened with this Mac’s keychain')
           }
-          data = { entries: Array.isArray(parsed.entries) ? parsed.entries : [], never: Array.isArray(parsed.never) ? parsed.never : [] }
+          data = {
+            entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+            never: Array.isArray(parsed.never) ? parsed.never : [],
+            devices: Array.isArray(parsed.devices) ? parsed.devices : []
+          }
         }
         // "Recently deleted" keeps a login DELETED_DAYS.
         const cutoff = this.now() - DELETED_DAYS * DAY_MS

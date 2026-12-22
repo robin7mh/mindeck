@@ -58,6 +58,8 @@ export const en = {
     importFile: 'Import…',
     exportFile: 'Export…',
     imported: (added: number, updated: number, skipped: number) => `Imported: ${added} new, ${updated} updated${skipped ? `, ${skipped} skipped` : ''}.`,
+    devices: 'On phones',
+    deviceRemove: (name: string) => `Take ${name}’s access back`,
     exportWarning: 'The export holds every password in plain text — keep it safe and delete it when you are done.',
     exported: 'Exported.',
     empty: 'No passwords yet',
@@ -105,7 +107,7 @@ export const en = {
     macPassword: 'Mac password',
     unlock: 'Unlock',
     unavailable: 'Passwords stay on this Mac',
-    unavailableHint: 'The Mindeck desktop app keeps them, encrypted in the keychain — they never go to a phone or another computer.',
+    unavailableHint: 'The Mindeck desktop app keeps them, encrypted in the keychain. On your own phone the Mindeck app opens them with Face ID — never in another window or on another computer.',
     errors: {
       'passwords-denied': 'Not confirmed — try again.',
       'passwords-wait': 'Too many wrong passwords — try again in a minute.',

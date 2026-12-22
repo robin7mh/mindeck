@@ -591,7 +591,10 @@ export const REQUEST_SCHEMAS: Schemas = {
   'browser:unsplit': z.object({ id }),
 
   'passwords:status': none,
-  'passwords:unlock': z.object({ password: text(1024).optional() }),
+  'passwords:unlock': z.object({ password: text(1024).optional(), key: text(128).optional() }),
+  'passwords:enroll': z.object({ password: text(1024) }),
+  'passwords:devices': none,
+  'passwords:forgetDevice': z.object({ id: id.optional() }),
   'passwords:lock': none,
   'passwords:list': none,
   'passwords:get': z.object({ id }),

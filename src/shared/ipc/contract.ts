@@ -9,6 +9,8 @@ import type { SystemSnapshot } from '@shared/types/system'
 import type { ProjectContext, ContextProgress } from '@shared/types/context'
 import type {
   PasswordCode,
+  PasswordDevice,
+  PasswordEnrollment,
   PasswordEntry,
   PasswordImport,
   PasswordInput,
@@ -596,9 +598,13 @@ export interface IpcChannels {
   'browser:splitUpdate': { request: { id: string; ratio?: number; vertical?: boolean; swap?: boolean }; response: void }
   'browser:unsplit': { request: { id: string }; response: void }
 
-  // Passwords (Apple's Passwords, in Mindeck): the desktop app's own, opened with Touch ID or the Mac's password.
+  // Passwords (Apple's Passwords, in Mindeck): the desktop app's own, opened with Touch ID or the Mac's password —
+  // on the owner's phones with the key they were given when set up (`enroll`, Face ID there).
   'passwords:status': { request: void; response: PasswordStatus }
-  'passwords:unlock': { request: { password?: string }; response: PasswordStatus }
+  'passwords:unlock': { request: { password?: string; key?: string }; response: PasswordStatus }
+  'passwords:enroll': { request: { password: string }; response: PasswordEnrollment }
+  'passwords:devices': { request: void; response: PasswordDevice[] }
+  'passwords:forgetDevice': { request: { id?: string }; response: void }
   'passwords:lock': { request: void; response: PasswordStatus }
   'passwords:list': { request: void; response: PasswordSummary[] }
   'passwords:get': { request: { id: string }; response: PasswordEntry }
@@ -1016,17 +1022,23 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'browser:split': 'desktop',
   'browser:splitUpdate': 'desktop',
   'browser:unsplit': 'desktop',
-  // Passwords never leave the desktop: no device reaches them.
-  'passwords:status': 'desktop',
-  'passwords:unlock': 'desktop',
-  'passwords:lock': 'desktop',
-  'passwords:list': 'desktop',
-  'passwords:get': 'desktop',
-  'passwords:save': 'desktop',
-  'passwords:remove': 'desktop',
-  'passwords:restore': 'desktop',
-  'passwords:purge': 'desktop',
-  'passwords:codes': 'desktop',
+  // The passwords: on the desktop, and on the owner's own phones — an admin device that was set up
+  // with the Mac's password once and opens them with its own key (Face ID on the phone), each device
+  // for itself (PasswordService). Import, export, the device list and the desktop browser's bars
+  // stay on the desktop.
+  'passwords:status': 'admin',
+  'passwords:unlock': 'admin',
+  'passwords:enroll': 'admin',
+  'passwords:forgetDevice': 'admin',
+  'passwords:lock': 'admin',
+  'passwords:list': 'admin',
+  'passwords:get': 'admin',
+  'passwords:save': 'admin',
+  'passwords:remove': 'admin',
+  'passwords:restore': 'admin',
+  'passwords:purge': 'admin',
+  'passwords:codes': 'admin',
+  'passwords:devices': 'desktop',
   'passwords:import': 'desktop',
   'passwords:export': 'desktop',
   'passwords:prompts': 'desktop',
@@ -1120,7 +1132,7 @@ export interface IpcEvents {
   'appearance:changed': SharedAppearance
   /** The desktop's wallpaper changed (null: it has none to show now) — phones on Transparent fetch it (`wallpaper:get`). */
   'wallpaper:changed': { id: string | null }
-  /** The passwords were opened, locked or changed. */
+  /** The desktop's passwords were opened, locked or changed (a phone asks for its own status). */
   'passwords:changed': PasswordStatus
   /** The browser's password bars changed. */
   'passwords:prompts': PasswordPrompts

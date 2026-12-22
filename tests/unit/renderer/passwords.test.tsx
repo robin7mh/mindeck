@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, installBridge, installRemote, settle } from './bridge'
 import { setTransport } from '@shared/ipc/client'
@@ -318,6 +318,32 @@ describe('PasswordsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lock' }))
     await act(settle)
     expect(screen.getByText('Passwords are locked')).toBeInTheDocument()
+  })
+
+  it('lists the phones set up for the passwords, and takes a phone’s access back', async () => {
+    const forget = vi.fn()
+    manager({ 'passwords:devices': () => [{ id: 'p1', name: 'iPhone', added: now }], 'passwords:forgetDevice': forget })
+    render(<PasswordsView />)
+    await act(settle)
+    expect(screen.getByText('On phones')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Take iPhone’s access back' }))
+    await act(settle)
+    expect(forget).toHaveBeenCalledWith({ id: 'p1' })
+    expect(screen.queryByText('iPhone')).not.toBeInTheDocument()
+    expect(screen.queryByText('On phones')).not.toBeInTheDocument()
+    cleanup()
+    manager({ 'passwords:devices': () => [{ id: 'p1', name: 'iPhone', added: now }], 'passwords:forgetDevice': () => fail('The passwords are locked', 'passwords-locked') })
+    render(<PasswordsView />)
+    await act(settle)
+    fireEvent.click(screen.getByRole('button', { name: 'Take iPhone’s access back' }))
+    await act(settle)
+    expect(screen.getByText('iPhone')).toBeInTheDocument()
+    // A list that can't be had (locked meanwhile): no phones shown.
+    cleanup()
+    manager({ 'passwords:devices': () => fail('The passwords are locked', 'passwords-locked') })
+    render(<PasswordsView />)
+    await act(settle)
+    expect(screen.queryByText('On phones')).not.toBeInTheDocument()
   })
 
   it('fetches the codes again as they run out, the seconds ticking; none while no login has a key', async () => {

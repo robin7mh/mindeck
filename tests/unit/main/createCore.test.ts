@@ -325,8 +325,12 @@ describe('createCore', () => {
     expect(await c.router.dispatch('passwords:prompts', undefined, ipc)).toMatchObject({ ok: true, data: { logins: [{ tabId: tab, site: 'github.com', accounts: [{ username: 'robin' }] }] } })
     expect(await c.router.dispatch('passwords:fill', { tabId: tab, id: saved.data.id }, ipc)).toEqual({ ok: true, data: undefined })
     expect(host.fillLogin).toHaveBeenCalledWith(tab, { site: 'github.com', username: 'robin', password: 'pw' })
-    // the phone never reaches them
-    expect(await c.router.dispatch('passwords:list', undefined, { transport: 'remote', deviceId: 'phone', role: 'admin' })).toMatchObject({ ok: false })
+    // The owner's phone: locked for itself until it is set up (the Mac's password says no here) — the desktop
+    // opened them for the desktop only; the desktop lists the phones set up by the paired devices' names.
+    const phone = { transport: 'remote' as const, deviceId: 'phone', role: 'admin' as const }
+    expect(await c.router.dispatch('passwords:list', undefined, phone)).toMatchObject({ ok: false, error: { code: 'passwords-locked' } })
+    expect(await c.router.dispatch('passwords:enroll', { password: 'nope' }, phone)).toMatchObject({ ok: false, error: { code: 'passwords-denied' } })
+    expect(await c.router.dispatch('passwords:devices', undefined, ipc)).toEqual({ ok: true, data: [] })
   })
 
   it('wires the editor\'s files and Source Control to the project registry; deleted files land in the core\'s trash', async () => {

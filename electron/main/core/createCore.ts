@@ -202,7 +202,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     auth: platform.authenticate,
     publish: (event, payload) => hub.publish(event, payload),
     fill: (tabId, login): boolean => browser.fillLogin(tabId, login),
-    reason: () => (browser.hostEvents().locale() === 'de' ? 'deine Passwörter anzeigen' : 'show your passwords')
+    reason: () => (browser.hostEvents().locale() === 'de' ? 'deine Passwörter anzeigen' : 'show your passwords'),
+    devices: () => auth.devices()
   })
 
   // The browser (§12.9): tabs, history and sessions here; the desktop app attaches the web views.

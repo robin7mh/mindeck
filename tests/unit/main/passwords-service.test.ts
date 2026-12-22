@@ -225,6 +225,106 @@ describe('PasswordService: the store and its lock', () => {
   })
 })
 
+describe('PasswordService: the owner’s phones', () => {
+  it('a phone is set up once with the Mac’s password, then opens its passwords with its own key — for itself only', async () => {
+    const { svc, auth, tick, events } = await setup()
+    expect(await svc.status('phone')).toEqual({ available: true, locked: true, touchId: false, count: 0, enrolled: false })
+    // Touch ID is the Mac's: a phone can't ask for it, and has no key before it is set up.
+    await expect(svc.unlock(undefined, 'phone')).rejects.toMatchObject({ code: 'passwords-touch-id' })
+    expect(auth.prompt).not.toHaveBeenCalled()
+    await expect(svc.unlockWithKey('guess', 'phone')).rejects.toMatchObject({ code: 'passwords-not-set-up' })
+    await expect(svc.enroll('wrong', 'phone')).rejects.toMatchObject({ code: 'passwords-denied' })
+    const { key, status } = await svc.enroll('mac-pw', 'phone')
+    expect(key).toMatch(/^[\w-]{43}$/)
+    expect(status).toEqual({ available: true, locked: false, touchId: false, count: 0, enrolled: true })
+    // Open on the phone, not on the desktop — and the desktop hears of nothing but the store's change.
+    expect(await svc.status()).toMatchObject({ locked: true })
+    await expect(svc.list()).rejects.toMatchObject({ code: 'passwords-locked' })
+    const saved = await svc.save(login(), 'phone')
+    expect((await svc.list('phone')).map((e) => e.id)).toEqual([saved.id])
+    expect((await svc.get(saved.id, 'phone')).password).toBe('kozdyj-3Hupxy-ribvih')
+    expect(events('passwords:changed').every((s) => s.locked)).toBe(true)
+    // A few minutes after its last look, the phone's are locked again; its key opens them.
+    tick(UNLOCKED_MS)
+    await expect(svc.list('phone')).rejects.toMatchObject({ code: 'passwords-locked' })
+    expect(await svc.unlockWithKey(key, 'phone')).toMatchObject({ locked: false, enrolled: true })
+    await svc.remove(saved.id, 'phone')
+    await svc.restore(saved.id, 'phone')
+    await svc.save(login({ id: saved.id, otp: KEY }), 'phone')
+    expect((await svc.codes('phone')).map((c) => c.id)).toEqual([saved.id])
+    await svc.remove(saved.id, 'phone')
+    await svc.purge(saved.id, 'phone')
+    // Another device has its own: not open, not set up.
+    expect(await svc.status('tablet')).toMatchObject({ locked: true, enrolled: false })
+    // The Mac's password opens a phone as well (its key lost, the phone reset).
+    await svc.lock('phone')
+    expect(await svc.unlock('mac-pw', 'phone')).toMatchObject({ locked: false })
+  })
+
+  it('wrong keys and passwords make that device wait — not the desktop; a new setup voids the old key', async () => {
+    const { svc, tick } = await setup()
+    const first = await svc.enroll('mac-pw', 'phone')
+    for (let i = 0; i < 5; i++) await expect(svc.unlockWithKey('wrong', 'phone')).rejects.toMatchObject({ code: 'passwords-denied' })
+    await expect(svc.unlockWithKey(first.key, 'phone')).rejects.toMatchObject({ code: 'passwords-wait' })
+    await expect(svc.unlock('mac-pw', 'phone')).rejects.toMatchObject({ code: 'passwords-wait' })
+    expect(await svc.unlock('mac-pw')).toMatchObject({ locked: false })
+    tick(60_000)
+    expect(await svc.unlockWithKey(first.key, 'phone')).toMatchObject({ locked: false })
+    const second = await svc.enroll('mac-pw', 'phone')
+    expect(second.key).not.toBe(first.key)
+    await expect(svc.unlockWithKey(first.key, 'phone')).rejects.toMatchObject({ code: 'passwords-denied' })
+    expect(await svc.unlockWithKey(second.key, 'phone')).toMatchObject({ locked: false })
+  })
+
+  it('the desktop’s lock locks every phone; a phone’s lock only itself', async () => {
+    const { svc } = await setup()
+    await svc.unlock()
+    await svc.enroll('mac-pw', 'phone')
+    expect(await svc.lock('phone')).toMatchObject({ locked: true })
+    expect(await svc.status()).toMatchObject({ locked: false })
+    await svc.unlock('mac-pw', 'phone')
+    await svc.lock()
+    expect(await svc.status('phone')).toMatchObject({ locked: true })
+  })
+
+  it('lists the phones set up, by name — one no longer paired loses its key; the desktop or the phone itself takes a key back', async () => {
+    const paired = [{ id: 'phone', name: 'iPhone' }, { id: 'tablet', name: 'iPad' }]
+    const { svc, deps, file } = await setup({ devices: async () => paired })
+    const phone = await svc.enroll('mac-pw', 'phone')
+    await svc.enroll('mac-pw', 'tablet')
+    await svc.enroll('mac-pw', 'old')
+    await expect(svc.devices()).rejects.toMatchObject({ code: 'passwords-locked' })
+    await svc.unlock()
+    expect((await svc.devices()).map((d) => [d.id, d.name])).toEqual([['phone', 'iPhone'], ['tablet', 'iPad']])
+    // Read back by the next start: the unpaired one is gone from the file too.
+    await vi.waitFor(async () => expect(await readFile(file, 'utf8')).toBeDefined())
+    const later = new PasswordService({ ...deps })
+    expect(await later.unlockWithKey(phone.key, 'phone')).toMatchObject({ enrolled: true })
+    await expect(later.unlockWithKey('x', 'old')).rejects.toMatchObject({ code: 'passwords-not-set-up' })
+    // A device only takes its own back — no unlock needed for that.
+    await expect(svc.forgetDevice('tablet', 'phone')).rejects.toMatchObject({ code: 'passwords-not-yours' })
+    await svc.forgetDevice('phone', 'phone')
+    expect(await svc.status('phone')).toMatchObject({ locked: true, enrolled: false })
+    await expect(svc.unlockWithKey(phone.key, 'phone')).rejects.toMatchObject({ code: 'passwords-not-set-up' })
+    await svc.forgetDevice('tablet')
+    await svc.forgetDevice('nobody')
+    expect(await svc.devices()).toEqual([])
+    await svc.lock()
+    await expect(svc.forgetDevice('tablet')).rejects.toMatchObject({ code: 'passwords-locked' })
+  })
+
+  it('without the list of paired devices (or when it fails) the phones keep their keys, named by id', async () => {
+    const { svc } = await setup()
+    await svc.enroll('mac-pw', 'phone')
+    await svc.unlock()
+    expect((await svc.devices()).map((d) => d.name)).toEqual(['phone'])
+    const failing = await setup({ devices: () => Promise.reject(new Error('offline')) })
+    await failing.svc.enroll('mac-pw', 'phone')
+    await failing.svc.unlock()
+    expect((await failing.svc.devices()).map((d) => d.name)).toEqual(['phone'])
+  })
+})
+
 describe('PasswordService: the browser', () => {
   async function withLogins() {
     const s = await setup()
