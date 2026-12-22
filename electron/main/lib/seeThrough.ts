@@ -12,6 +12,7 @@
 export interface BackdropWindow {
   setBackgroundColor(color: string): void
   setBackgroundMaterial?(material: 'acrylic' | 'none'): void
+  setHasShadow?(shadow: boolean): void
   invalidateShadow?(): void
   isDestroyed?(): boolean
 }
@@ -35,6 +36,7 @@ export function seeThroughSupported(platform: NodeJS.Platform, release: string):
 /**
  * The options a new window takes. macOS: transparent, with the system's shadow kept (Electron
  * drops it for transparent windows) — the page paints the ground. Elsewhere: the solid ground.
+ * Transparent then goes without that shadow (applySeeThrough).
  */
 export function seeThroughWindowOptions(platform: NodeJS.Platform, solid: string): { transparent?: true; hasShadow?: true; backgroundColor: string } {
   return platform === 'darwin' ? { transparent: true, hasShadow: true, backgroundColor: CLEAR } : { backgroundColor: solid }
@@ -47,10 +49,15 @@ export function seeThroughWindowOptions(platform: NodeJS.Platform, solid: string
 export function applySeeThrough(win: BackdropWindow, on: boolean, ctx: { platform: NodeJS.Platform; release: string; solid: string }): boolean {
   const active = on && seeThroughSupported(ctx.platform, ctx.release)
   if (ctx.platform === 'darwin') {
-    // macOS draws the shadow from what the page paints: drawn again once the new ground is painted.
-    setTimeout(() => {
-      if (!win.isDestroyed?.()) win.invalidateShadow?.()
-    }, SHADOW_AFTER_MS)
+    // macOS draws a transparent window's shadow from what the page paints. Over a see-through
+    // ground that is the letters and lines alone: the shadow fell around each of them as a dark
+    // outline (plainest on a 1x display) — so none while see-through; the panels draw their own.
+    win.setHasShadow?.(!active)
+    // A solid ground again: the shadow drawn from it once the page has painted it.
+    if (!active)
+      setTimeout(() => {
+        if (!win.isDestroyed?.()) win.invalidateShadow?.()
+      }, SHADOW_AFTER_MS)
   } else if (ctx.platform === 'win32') {
     win.setBackgroundMaterial?.(active ? 'acrylic' : 'none')
     win.setBackgroundColor(active ? CLEAR : ctx.solid)

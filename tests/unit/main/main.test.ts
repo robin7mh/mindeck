@@ -40,6 +40,7 @@ class FakeWindow {
   setIcon = vi.fn()
   setBackgroundColor = vi.fn()
   setBackgroundMaterial = vi.fn()
+  setHasShadow = vi.fn()
   invalidateShadow = vi.fn()
   isVisible = () => this.visible
   isMinimized = () => this.minimized
@@ -743,14 +744,18 @@ describe('window wiring', () => {
     expect(win.opts).toMatchObject({ transparent: true, hasShadow: true, backgroundColor: '#00000000' })
     vi.useFakeTimers()
     try {
+      // See-through, the window goes without the system shadow; its ground is never switched.
       expect(set(true)).toBe(true)
-      expect(set('yes')).toBe(false) // only a real `true` turns it on
+      expect(win.setHasShadow).toHaveBeenLastCalledWith(false)
+      expect(set('yes')).toBe(false) // only a real `true` turns it on — this is a solid ground again
+      expect(win.setHasShadow).toHaveBeenLastCalledWith(true)
       expect(set(true, 'https://evil.example/')).toBe(false)
       expect(set(true, null)).toBe(false)
-      // The window itself is never switched; only its shadow is drawn again from the new ground.
+      expect(win.setHasShadow).toHaveBeenCalledTimes(2)
       expect(win.setBackgroundColor).not.toHaveBeenCalled()
+      // The shadow back is drawn from the new ground once the page has painted it.
       vi.runAllTimers()
-      expect(win.invalidateShadow).toHaveBeenCalledTimes(2)
+      expect(win.invalidateShadow).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
     }
