@@ -735,17 +735,45 @@ describe('the browser profile (session)', () => {
       persistent: true,
       isPersistent: () => p.persistent,
       setCertificateVerifyProc: (fn: (request: { hostname: string }, cb: (n: number) => void) => void) => (p.verify = fn),
-      headers: undefined as undefined | ((details: { url: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void),
+      headers: undefined as undefined | ((details: { url: string; referrer: string; resourceType: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void),
       headerFilter: undefined as unknown,
       webRequest: {
         onBeforeRequest: vi.fn(),
-        onBeforeSendHeaders: (filter: unknown, fn: (details: { url: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void) => ((p.headerFilter = filter), (p.headers = fn))
+        onBeforeSendHeaders: (filter: unknown, fn: (details: { url: string; referrer: string; resourceType: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void) =>
+          ((p.headerFilter = filter), (p.headers = fn))
       },
       preloads: [] as unknown[],
       registerPreloadScript: (script: unknown) => p.preloads.push(script)
     }
     return p
   }
+
+  it('a tab or popup on Google’s sign-in is Electron itself there, and Chrome again once it leaves', () => {
+    const p = profile()
+    s.configureBrowserSession(p as never, () => null)
+    const own = 'Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Mindeck/1.0.0 Chrome/141.0.1.2 Electron/44.0.0 Safari/537.36'
+    const chrome = p.ua
+    const handlers = new Map<string, (d: { url: string; isMainFrame: boolean; isSameDocument: boolean }) => void>()
+    const c = { session: p, ua: chrome, sets: 0, getUserAgent: () => c.ua, setUserAgent: (ua: string) => ((c.ua = ua), c.sets++), on: (event: string, fn: never) => handlers.set(event, fn) }
+    s.followSignIn(c as never)
+    const go = (event: string, url: string, frame: { isMainFrame?: boolean; isSameDocument?: boolean } = {}) =>
+      handlers.get(event)!({ url, isMainFrame: frame.isMainFrame ?? true, isSameDocument: frame.isSameDocument ?? false })
+    go('did-start-navigation', 'https://search.google.com/search-console')
+    expect(c.sets).toBe(0) // already Chrome: nothing to switch
+    go('did-redirect-navigation', 'https://accounts.google.com/ServiceLogin')
+    expect(c.ua).toBe(own)
+    go('did-start-navigation', 'https://example.com/', { isMainFrame: false }) // a frame of the page: the page decides
+    go('did-start-navigation', 'https://accounts.google.com/v3/signin#step2', { isSameDocument: true })
+    go('did-redirect-navigation', 'https://example.com/', { isMainFrame: false })
+    expect(c.ua).toBe(own)
+    go('did-start-navigation', 'https://search.google.com/search-console')
+    expect(c.ua).toBe(chrome)
+    expect(c.sets).toBe(2)
+    // Contents of a profile Mindeck did not set up are left alone.
+    const other = { session: profile(), on: vi.fn() }
+    s.followSignIn(other as never)
+    expect(other.on).not.toHaveBeenCalled()
+  })
 
   it('passes as Chrome: no Electron, no app token, a reduced version', () => {
     expect(s.chromeUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) mindeck/0.1.0 Chrome/140.0.7339.41 Electron/44.7.2 Safari/537.36')).toBe(
@@ -826,11 +854,14 @@ describe('the browser profile (session)', () => {
     // Chrome's client hints on every https request, and the page preload that makes navigator.userAgentData agree
     expect(p.headerFilter).toEqual({ urls: ['https://*/*'] })
     const sent = vi.fn()
-    p.headers!({ url: 'https://accounts.google.com/signin', requestHeaders: { Accept: '*/*', 'sec-ch-ua': '"Chromium";v="1"' } }, sent)
+    p.headers!({ url: 'https://login.microsoftonline.com/', referrer: '', resourceType: 'mainFrame', requestHeaders: { Accept: '*/*', 'sec-ch-ua': '"Chromium";v="1"' } }, sent)
     const headers = (sent.mock.calls[0][0] as { requestHeaders: Record<string, string> }).requestHeaders
     expect(headers).toMatchObject({ Accept: '*/*', 'sec-ch-ua-platform': '"macOS"', 'sec-ch-ua-mobile': '?0' })
     expect(headers['sec-ch-ua']).toContain('"Google Chrome"')
     expect(headers['sec-ch-ua-full-version-list']).toContain('"Google Chrome";v="141.0.7390.54"')
+    // Google's sign-in gets Electron's own user agent — the one the profile had before Mindeck changed it.
+    p.headers!({ url: 'https://accounts.google.com/signin', referrer: '', resourceType: 'mainFrame', requestHeaders: { 'User-Agent': p.ua } }, sent)
+    expect(sent).toHaveBeenLastCalledWith({ requestHeaders: { 'User-Agent': 'Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Mindeck/1.0.0 Chrome/141.0.1.2 Electron/44.0.0 Safari/537.36' } })
     expect(p.preloads).toEqual([{ id: 'mindeck-browser-page', type: 'frame', filePath: expect.stringMatching(/preload[\\/]browserPage\.js$/) }])
 
     const cb = vi.fn()

@@ -18,7 +18,7 @@ import type { AutomationTarget, BrowserHost, BrowserHostEvents, MenuEntry, TabNa
 import { ExtensionPopup, loadExtension, unloadExtension } from './extensions'
 import { contextMenu, type ContextActions } from './menus'
 import { clearPrivate, partitionOf, profileSession } from './partitions'
-import type { SessionTarget } from './session'
+import { followSignIn, type SessionTarget } from './session'
 import { isFullScreenKey, matchShortcut, workspaceKey } from './shortcuts'
 
 /** Where views go before the browser was first on screen (agent tabs still need a size). */
@@ -382,6 +382,7 @@ export class ElectronBrowserHost implements BrowserHost {
     const ev = this.events
     c.setWindowOpenHandler((details) => this.windowOpen(tabId, details))
     c.on('did-create-window', (child) => this.popupWindow(child))
+    followSignIn(c)
     c.on('did-start-loading', () => ev.loading(tabId, true))
     c.on('did-stop-loading', () => ev.loading(tabId, false))
     c.on('did-navigate', (_e, url) => {
@@ -495,6 +496,7 @@ export class ElectronBrowserHost implements BrowserHost {
   }
 
   private popupWindow(child: BrowserWindow): void {
+    followSignIn(child.webContents)
     child.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) this.events.openTab(url, { background: false })
       return { action: 'deny' }
