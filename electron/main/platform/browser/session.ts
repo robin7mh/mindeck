@@ -114,18 +114,31 @@ const ownAgents = new WeakMap<Session, string>()
  * A tab or popup takes Electron's own user agent on Google's sign-in and Chrome's again once
  * it leaves — so navigator.userAgent there says what the requests' headers say. Contents of
  * a profile Mindeck did not set up are left alone.
+ *
+ * The agent changes only where Chromium allows it: as a navigation starts. Changed during a
+ * redirect, the whole app crashes (Electron 45: SIGTRAP — Google's sign-in redirects into
+ * and out of accounts.google.com); changed later in the same navigation, Chromium drops it.
+ * So a page that a redirect carried across the sign-in's border takes its agent once it has
+ * arrived, outside Chromium's navigation callbacks — Chromium then loads it once more with it.
  */
 export function followSignIn(contents: WebContents): void {
   const own = ownAgents.get(contents.session)
   if (!own) return
   const chrome = chromeUserAgent(own)
-  const follow = (details: { url: string; isMainFrame: boolean; isSameDocument: boolean }) => {
+  const wanted = (url: string) => (signsInAsItself(url) ? own : chrome)
+  contents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return
-    const ua = signsInAsItself(details.url) ? own : chrome
+    const ua = wanted(details.url)
     if (contents.getUserAgent() !== ua) contents.setUserAgent(ua)
-  }
-  contents.on('did-start-navigation', follow)
-  contents.on('did-redirect-navigation', follow)
+  })
+  contents.on('did-navigate', (_event, url) => {
+    if (contents.getUserAgent() === wanted(url)) return
+    setImmediate(() => {
+      if (contents.isDestroyed() || contents.getURL() !== url) return
+      const ua = wanted(url)
+      if (contents.getUserAgent() !== ua) contents.setUserAgent(ua)
+    })
+  })
 }
 
 const configured = new WeakSet<Session>()

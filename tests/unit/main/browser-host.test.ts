@@ -840,27 +840,65 @@ describe('the browser profile (session)', () => {
     return p
   }
 
-  it('a tab or popup on Google’s sign-in is Electron itself there, and Chrome again once it leaves', () => {
+  it('a tab or popup on Google’s sign-in is Electron itself there, and Chrome again once it leaves', async () => {
     const p = profile()
     s.configureBrowserSession(p as never, () => null)
     const own = 'Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Mindeck/1.0.0 Chrome/141.0.1.2 Electron/44.0.0 Safari/537.36'
     const chrome = p.ua
-    const handlers = new Map<string, (d: { url: string; isMainFrame: boolean; isSameDocument: boolean }) => void>()
-    const c = { session: p, ua: chrome, sets: 0, getUserAgent: () => c.ua, setUserAgent: (ua: string) => ((c.ua = ua), c.sets++), on: (event: string, fn: never) => handlers.set(event, fn) }
+    const handlers = new Map<string, (...args: never[]) => void>()
+    const c = {
+      session: p,
+      ua: chrome,
+      url: '',
+      gone: false,
+      sets: 0,
+      getUserAgent: () => c.ua,
+      setUserAgent: (ua: string) => ((c.ua = ua), c.sets++),
+      getURL: () => c.url,
+      isDestroyed: () => c.gone,
+      on: (event: string, fn: never) => handlers.set(event, fn)
+    }
     s.followSignIn(c as never)
-    const go = (event: string, url: string, frame: { isMainFrame?: boolean; isSameDocument?: boolean } = {}) =>
-      handlers.get(event)!({ url, isMainFrame: frame.isMainFrame ?? true, isSameDocument: frame.isSameDocument ?? false })
-    go('did-start-navigation', 'https://search.google.com/search-console')
+    // Never while a redirect is followed: Electron 45 crashes the whole app there.
+    expect([...handlers.keys()].sort()).toEqual(['did-navigate', 'did-start-navigation'])
+    const start = (url: string, frame: { isMainFrame?: boolean; isSameDocument?: boolean } = {}) =>
+      (handlers.get('did-start-navigation') as (d: object) => void)({ url, isMainFrame: frame.isMainFrame ?? true, isSameDocument: frame.isSameDocument ?? false })
+    const arrive = (url: string) => ((c.url = url), (handlers.get('did-navigate') as (e: object, url: string) => void)({}, url))
+    const later = () => new Promise((r) => setImmediate(r))
+
+    start('https://search.google.com/search-console')
     expect(c.sets).toBe(0) // already Chrome: nothing to switch
-    go('did-redirect-navigation', 'https://accounts.google.com/ServiceLogin')
+    start('https://accounts.google.com/v3/signin/identifier')
+    expect(c.ua).toBe(own) // as the navigation starts
+    arrive('https://accounts.google.com/v3/signin/identifier')
+    start('https://example.com/', { isMainFrame: false }) // a frame of the page: the page decides
+    start('https://accounts.google.com/v3/signin#step2', { isSameDocument: true })
+    expect([c.ua, c.sets]).toEqual([own, 1])
+
+    // Redirected out of the sign-in (to Analytics): Chrome once the page has arrived — not during the redirect.
+    arrive('https://analytics.google.com/analytics/web/')
     expect(c.ua).toBe(own)
-    go('did-start-navigation', 'https://example.com/', { isMainFrame: false }) // a frame of the page: the page decides
-    go('did-start-navigation', 'https://accounts.google.com/v3/signin#step2', { isSameDocument: true })
-    go('did-redirect-navigation', 'https://example.com/', { isMainFrame: false })
-    expect(c.ua).toBe(own)
-    go('did-start-navigation', 'https://search.google.com/search-console')
-    expect(c.ua).toBe(chrome)
+    await later()
+    expect([c.ua, c.sets]).toEqual([chrome, 2])
+    arrive('https://analytics.google.com/analytics/web/') // Chromium's load with the new agent: nothing more to do
+    await later()
     expect(c.sets).toBe(2)
+
+    // Redirected into it, then gone on before the change: the next page decides.
+    arrive('https://accounts.google.com/ServiceLogin')
+    c.url = 'https://www.google.com/'
+    await later()
+    expect(c.ua).toBe(chrome)
+    arrive('https://accounts.google.com/ServiceLogin')
+    c.gone = true
+    await later()
+    expect(c.ua).toBe(chrome)
+    c.gone = false
+    arrive('https://accounts.google.com/ServiceLogin')
+    c.ua = own // switched meanwhile (a navigation started there)
+    await later()
+    expect(c.sets).toBe(2)
+
     // Contents of a profile Mindeck did not set up are left alone.
     const other = { session: profile(), on: vi.fn() }
     s.followSignIn(other as never)
