@@ -68,7 +68,7 @@ function fakeSession(name: string) {
     // like Electron's: partitions without `persist:` live in memory
     isPersistent: () => name.startsWith('persist:'),
     beforeRequest: undefined as undefined | ((details: unknown, cb: (r: unknown) => void) => void),
-    webRequest: { onBeforeRequest: (fn: (details: unknown, cb: (r: unknown) => void) => void) => (s.beforeRequest = fn), onBeforeSendHeaders: vi.fn() },
+    webRequest: { onBeforeRequest: (fn: (details: unknown, cb: (r: unknown) => void) => void) => (s.beforeRequest = fn), onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
     registerPreloadScript: vi.fn(),
     fetch: vi.fn(async (_url: string) => ({ ok: false, headers: new Map(), arrayBuffer: async () => new ArrayBuffer(0) })),
     clearStorageData: vi.fn(async () => {}),

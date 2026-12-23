@@ -8,6 +8,7 @@ import type { BrowserDownload, BrowserPermissionKind } from '@shared/types/brows
 import type { BrowserHostEvents } from '../../services/browser/types'
 import { isLoopbackHost, originOf } from '../../services/browser/url'
 import { configureClientHints, signsInAsItself, uaPlatform } from './clientHints'
+import { refusePasskeys } from './passkeys'
 
 /** Web pages' own profile: cookies, cache and logins, apart from the Mindeck UI's. */
 export const BROWSER_PARTITION = 'persist:mindeck-browser'
@@ -159,6 +160,8 @@ export function configureBrowserSession(ses: Session, current: () => SessionTarg
   // Microsoft, Apple and GitHub sign-ins check that the client hints and navigator.userAgentData agree with it;
   // Google's sees Electron as it is.
   configureClientHints(ses, process.versions.chrome, uaPlatform(process.platform), own)
+  // Passkey requests fail at once instead of hanging (Electron answers none): the sites offer the password instead.
+  refusePasskeys(ses)
   ses.registerPreloadScript({ id: 'mindeck-browser-page', type: 'frame', filePath: join(__dirname, '../preload/browserPage.js') })
 
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {

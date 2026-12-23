@@ -131,7 +131,7 @@ function fakeSession() {
     setDisplayMediaRequestHandler: vi.fn(),
     setCertificateVerifyProc: vi.fn(),
     on: vi.fn(),
-    webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+    webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
     registerPreloadScript: vi.fn(),
     fetch: (...a: unknown[]) => h.fetch(...a)
   }
@@ -831,6 +831,7 @@ describe('the browser profile (session)', () => {
       headerFilter: undefined as unknown,
       webRequest: {
         onBeforeRequest: vi.fn(),
+        onHeadersReceived: vi.fn(),
         onBeforeSendHeaders: (filter: unknown, fn: (details: { url: string; referrer: string; resourceType: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void) =>
           ((p.headerFilter = filter), (p.headers = fn))
       },
