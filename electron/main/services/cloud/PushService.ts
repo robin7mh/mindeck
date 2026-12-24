@@ -22,7 +22,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 /**
  * Pushes to the user's phone through Mindeck Cloud when an agent waits for an
- * approval, finished or failed — only while Mindeck is in the background and
+ * approval, finished or failed, or new mail came — only while Mindeck is in the background and
  * the user is signed in. Fire and forget: a failure is logged, never thrown,
  * so it can't get in a session's way.
  */
@@ -61,6 +61,7 @@ export class PushService {
     if (!token) return
     const body: PushNotice = { kind: notice.kind, title: clip(notice.title, MAX_TITLE), body: clip(notice.body, MAX_BODY) }
     if (notice.sessionId) body.sessionId = notice.sessionId
+    if (notice.mailId) body.mailId = notice.mailId
     const res = await this.fetch(`${this.deps.baseUrl}/v1/push/notify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },

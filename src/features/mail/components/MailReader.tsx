@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Archive, Download, ExternalLink, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
-import { ipc } from '@shared/ipc/client'
+import { ipc, isDesktop } from '@shared/ipc/client'
 import type { MailAddress, MailEnvelope, MailMessage } from '@shared/types/mail'
 import { cn } from '@/lib/cn'
 import { intlLocale, useT } from '@/lib/i18n'
 import { useBrowser } from '@/features/browser/store'
+import { downloadAttachment } from '../download'
 import { mailError, useMail } from '../store'
 
 const tool =
@@ -101,8 +102,11 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
     }
   }, [open, env.id, images])
 
+  // In the web UI (a paired device) an attachment comes down to this browser; the desktop saves or opens it on the Mac.
+  const desktop = isDesktop()
   const attachment = async (part: string, action: 'open' | 'save') => {
     try {
+      if (!desktop) return setNote(m.downloaded(await downloadAttachment(env.id, part)))
       const path = await ipc('mail:attachment', { id: env.id, part, action })
       if (action === 'save') setNote(m.saved(path.replace(/^.*[\\/]/, '')))
     } catch (err) {
@@ -168,10 +172,18 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
                       {a.filename}
                     </span>
                     <span className="text-[11px] text-text-muted">{Math.max(1, Math.round(a.size / 1024))} KB</span>
-                    <button type="button" aria-label={`${m.open} ${a.filename}`} title={m.open} onClick={() => void attachment(a.part, 'open')} className={cn(tool, 'h-6 w-6')}>
-                      <ExternalLink size={12} />
-                    </button>
-                    <button type="button" aria-label={`${m.save} ${a.filename}`} title={m.save} onClick={() => void attachment(a.part, 'save')} className={cn(tool, 'h-6 w-6')}>
+                    {desktop && (
+                      <button type="button" aria-label={`${m.open} ${a.filename}`} title={m.open} onClick={() => void attachment(a.part, 'open')} className={cn(tool, 'h-6 w-6')}>
+                        <ExternalLink size={12} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`${desktop ? m.save : m.download} ${a.filename}`}
+                      title={desktop ? m.save : m.download}
+                      onClick={() => void attachment(a.part, 'save')}
+                      className={cn(tool, 'h-6 w-6')}
+                    >
                       <Download size={12} />
                     </button>
                   </div>

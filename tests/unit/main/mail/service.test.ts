@@ -2,6 +2,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAIL_CHUNK } from '@shared/types/mail'
 import type { MailAccount, MailServer } from '@shared/types/mail'
 
 const home = vi.hoisted(() => ({ dir: '' }))
@@ -166,6 +167,65 @@ describe('MailService', () => {
     server.session!.change('INBOX')
     await vi.waitFor(async () => expect((await inbox(mail, account))[0].subject).toBe('Still'))
     expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('pushes new mail to the phone: by default only that there is some — sender and subject when switched on; off, none; kept', async () => {
+    const push = vi.fn()
+    const signedIn = vi.fn(async () => true)
+    const { mail, account } = await ready({ push, signedIn })
+    const arrive = async (...envs: Parameters<FakeMailServer['deliver']>[1][]) => {
+      push.mockClear()
+      for (const env of envs) server.deliver('INBOX', env)
+      server.session!.change('INBOX')
+      await vi.waitFor(() => expect(push).toHaveBeenCalled())
+      return push.mock.calls[0][0] as { kind: string; title: string; body: string; mailId?: string }
+    }
+    expect(await mail.pushSettings()).toEqual({ enabled: true, content: false, signedIn: true })
+    const one = await arrive({ from: { name: 'Erika Beispiel', address: 'erika@example.com' }, subject: 'Vertraulich' })
+    expect(one).toEqual({ kind: 'mail', title: 'Neue E-Mail', body: 'Tippe, um sie in Mindeck zu lesen.', mailId: expect.any(String) })
+    expect(parseMailId(one.mailId!)).toMatchObject({ accountId: account.id, path: 'INBOX' })
+    expect(JSON.stringify(one)).not.toMatch(/Erika|Vertraulich/)
+    expect(await arrive({}, {})).toEqual({ kind: 'mail', title: '2 neue E-Mails', body: 'Tippe, um sie in Mindeck zu lesen.' })
+
+    expect(await mail.setPushSettings({ content: true })).toEqual({ enabled: true, content: true, signedIn: true })
+    expect(await arrive({ from: { name: 'Erika Beispiel', address: 'erika@example.com' }, subject: 'Angebot' })).toMatchObject({ title: 'Erika Beispiel', body: 'Angebot', mailId: expect.any(String) })
+    expect((await arrive({ from: { address: 'erika@example.com' }, subject: '' })).body).toBe('(kein Betreff)')
+    expect(
+      await arrive({ from: { name: 'Erika Beispiel', address: 'erika@example.com' } }, { from: { name: 'Erika Beispiel', address: 'erika@example.com' } }, { from: { address: 'lena@example.org' } })
+    ).toEqual({ kind: 'mail', title: '3 neue E-Mails', body: 'lena@example.org, Erika Beispiel' })
+
+    // (Newest first, each sender once.) Off: none (the desktop notification still comes); kept for the next start — with the senders whose images show.
+    await mail.allowImages('erika@example.com')
+    await mail.setPushSettings({ enabled: false })
+    push.mockClear()
+    notify.mockClear()
+    server.deliver('INBOX', {})
+    server.session!.change('INBOX')
+    await vi.waitFor(() => expect(notify).toHaveBeenCalled())
+    expect(push).not.toHaveBeenCalled()
+    expect(JSON.parse(await readFile(join(dir, 'mail', 'settings.json'), 'utf8'))).toEqual({ imagesFrom: ['erika@example.com'], push: false, pushContent: true })
+    const again = make({ push, signedIn: undefined })
+    await again.mail.init()
+    expect(await again.mail.pushSettings()).toEqual({ enabled: false, content: true, signedIn: false })
+  })
+
+  it('pushes in English elsewhere, and without notifications on the desktop too', async () => {
+    const push = vi.fn()
+    await ready({ locale: () => 'en', notify: undefined, push })
+    server.deliver('INBOX', {})
+    server.session!.change('INBOX')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith({ kind: 'mail', title: 'New e-mail', body: 'Tap to read it in Mindeck.', mailId: expect.any(String) }))
+    push.mockClear()
+    server.deliver('INBOX', {})
+    server.deliver('INBOX', {})
+    server.session!.change('INBOX')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith({ kind: 'mail', title: '2 new e-mails', body: 'Tap to read them in Mindeck.' }))
+    push.mockClear()
+    const { mail } = await ready({ dir: join(dir, 'en2'), locale: () => 'en', push })
+    await mail.setPushSettings({ content: true })
+    server.deliver('INBOX', { subject: '' })
+    server.session!.change('INBOX')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith(expect.objectContaining({ body: '(no subject)' })))
   })
 
   it('lists folders in a sensible order, each with its depth', async () => {
@@ -421,6 +481,26 @@ describe('MailService', () => {
     server.fail('open', new Error('busy'), 3)
     expect((await mail.search('rechnung')).map((e) => e.subject)).toEqual(['Rechnung März', 'Rechnung Februar'])
     await expect(mail.search('x', 'nope')).rejects.toMatchObject({ code: 'mail-unknown-account' })
+  })
+
+  it('hands an attachment to the phone piece by piece, parsing it once', async () => {
+    const big = 'x'.repeat(MAIL_CHUNK + 10)
+    server.deliver('INBOX', { subject: 'Groß', attachments: true }, rawMail({ subject: 'Groß', attachment: { filename: '../Plan.txt', contentType: 'text/plain', content: big } }))
+    const { mail, account } = await ready()
+    const [m] = await inbox(mail, account)
+    const first = await mail.attachmentRead(m.id, '0')
+    expect(first).toMatchObject({ filename: '_Plan.txt', contentType: 'text/plain', size: MAIL_CHUNK + 10, eof: false })
+    const fetches = server.log.filter((l) => l.startsWith('source')).length
+    const rest = await mail.attachmentRead(m.id, '0', MAIL_CHUNK)
+    expect(rest).toMatchObject({ size: MAIL_CHUNK + 10, eof: true, data: Buffer.from('x'.repeat(10)).toString('base64') })
+    expect(Buffer.from(first.data, 'base64').length).toBe(MAIL_CHUNK)
+    // Done with it: the next read starts over (the message read again — from the cache).
+    expect((await mail.attachmentRead(m.id, '0', MAIL_CHUNK)).eof).toBe(true)
+    expect(server.log.filter((l) => l.startsWith('source')).length).toBe(fetches)
+    await expect(mail.attachmentRead(m.id, '7')).rejects.toMatchObject({ code: 'mail-not-found' })
+    // An attachment half read stays until the next one (or the end).
+    await mail.attachmentRead(m.id, '0')
+    await mail.dispose()
   })
 
   it('saves an attachment under a free name in Downloads, or opens it from a folder of its own', async () => {

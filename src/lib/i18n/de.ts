@@ -83,6 +83,8 @@ export const de: Dict = {
     open: 'Öffnen',
     save: 'In „Downloads“ sichern',
     saved: (name: string) => `In „Downloads“ gesichert: ${name}`,
+    download: 'Herunterladen',
+    downloaded: (name: string) => `Heruntergeladen: ${name}`,
     conversation: (n: number) => `${n} E-Mails`,
     compose: {
       titles: { new: 'Neue E-Mail', reply: 'Antworten', replyAll: 'Allen antworten', forward: 'Weiterleiten' },

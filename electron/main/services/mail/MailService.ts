@@ -8,6 +8,7 @@ import type {
   MailAccountInput,
   MailAccountUpdate,
   MailAddress,
+  MailAttachmentChunk,
   MailDiscovery,
   MailDraft,
   MailDraftAttachment,
@@ -19,8 +20,11 @@ import type {
   MailMessage,
   MailMoveTarget,
   MailOutgoing,
+  MailPushSettings,
   MailServer
 } from '@shared/types/mail'
+import { MAIL_CHUNK } from '@shared/types/mail'
+import type { PushNotice } from '@shared/types/cloud'
 import { writeAtomic } from '../../lib/writeAtomic'
 import { AccountSync } from './AccountSync'
 import { MailAccounts, type SecretsLike, type StoredAccount } from './accounts'
@@ -60,6 +64,19 @@ export interface MailServiceDeps {
   now?: () => number
   /** How long Undo holds a sent mail back (default 10 s). */
   undoMs?: number
+  /** A push to the phone (Mindeck Cloud; PushService sends it only while Mindeck is in the background). */
+  push?: (notice: PushNotice) => void
+  /** Signed in to a Mindeck account: pushes can reach the phone. */
+  signedIn?: () => Promise<boolean>
+}
+
+/** What the mail module keeps besides the accounts (`data/mail/settings.json`). */
+interface MailPrefs {
+  imagesFrom: string[]
+  /** Pushes for new mail (default on). */
+  push?: boolean
+  /** With sender and subject (default off: they would pass through Mindeck Cloud and Apple/Google). */
+  pushContent?: boolean
 }
 
 /** Bigger messages are not fetched to show (headers and the webmail are the way). */
@@ -79,6 +96,9 @@ export class MailService {
   private caches = new Map<string, MailCache>()
   /** Senders whose remote images are shown. */
   private imagesFrom = new Set<string>()
+  private pushPrefs: Pick<MailPrefs, 'push' | 'pushContent'> = {}
+  /** The attachment being read piece by piece (`mail:attachmentRead`): parsed once, not for every piece. */
+  private reading?: { key: string; filename: string; contentType: string; content: Buffer }
   private readonly transport: MailTransport
   private readonly writer: MailWriter
 
@@ -115,8 +135,10 @@ export class MailService {
     // Unreadable right now: no account syncs until the next start — and none is lost (the store loads again before a change).
     await this.store.load().catch((err: unknown) => console.error('[mail] the accounts could not be read:', err))
     try {
-      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown }
+      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown; push?: unknown; pushContent?: unknown }
       if (Array.isArray(settings.imagesFrom)) this.imagesFrom = new Set(settings.imagesFrom.filter((a): a is string => typeof a === 'string'))
+      if (typeof settings.push === 'boolean') this.pushPrefs.push = settings.push
+      if (typeof settings.pushContent === 'boolean') this.pushPrefs.pushContent = settings.pushContent
     } catch {
       // none yet
     }
@@ -144,19 +166,49 @@ export class MailService {
     sync.start()
   }
 
-  /** New mail, as a notification: the sender and subject of one (a click opens it), else how many. */
+  /** New mail, as a notification and a push: the sender and subject of one (a click opens it), else how many. */
   private tell(account: StoredAccount, path: string, cache: MailCache, envelopes: CachedEnvelope[]): void {
+    const de = this.deps.locale?.() === 'de'
+    const many = de ? `${envelopes.length} neue E-Mails` : `${envelopes.length} new e-mails`
+    // New mail comes right after its folder's sync: the folder is in the cache.
+    const first = mailId({ accountId: account.id, path, uidValidity: cache.folder(path)!.meta.uidValidity, uid: envelopes[0].uid })
+    const one = envelopes.length === 1 ? envelopes[0] : undefined
+    const sender = (env: CachedEnvelope) => env.from?.name || env.from?.address || account.email
+    this.pushNew(one ? { title: sender(one), body: one.subject || (de ? '(kein Betreff)' : '(no subject)'), mailId: first } : { title: many, body: [...new Set(envelopes.map(sender))].join(', ') }, de, envelopes.length)
     const notify = this.deps.notify
     if (!notify) return
-    if (envelopes.length === 1) {
-      const [env] = envelopes
-      // New mail comes right after its folder's sync: the folder is in the cache.
-      const id = mailId({ accountId: account.id, path, uidValidity: cache.folder(path)!.meta.uidValidity, uid: env.uid })
-      notify(env.from?.name || env.from?.address || account.email, env.subject || '—', () => this.deps.publish('mail:open', { id }))
-      return
-    }
-    const de = this.deps.locale?.() === 'de'
-    notify(account.email, de ? `${envelopes.length} neue E-Mails` : `${envelopes.length} new e-mails`)
+    if (one) notify(sender(one), one.subject || '—', () => this.deps.publish('mail:open', { id: first }))
+    else notify(account.email, many)
+  }
+
+  /** New mail to the phone: by default only that there is some (no sender, no subject). */
+  private pushNew(content: { title: string; body: string; mailId?: string }, de: boolean, count: number): void {
+    const push = this.deps.push
+    if (!push || this.pushPrefs.push === false) return
+    const shown = this.pushPrefs.pushContent
+      ? content
+      : {
+          title: count === 1 ? (de ? 'Neue E-Mail' : 'New e-mail') : de ? `${count} neue E-Mails` : `${count} new e-mails`,
+          body: de ? 'Tippe, um sie in Mindeck zu lesen.' : count === 1 ? 'Tap to read it in Mindeck.' : 'Tap to read them in Mindeck.',
+          ...(content.mailId ? { mailId: content.mailId } : {})
+        }
+    push({ kind: 'mail', ...shown })
+  }
+
+  async pushSettings(): Promise<MailPushSettings> {
+    return { enabled: this.pushPrefs.push !== false, content: this.pushPrefs.pushContent === true, signedIn: (await this.deps.signedIn?.()) ?? false }
+  }
+
+  async setPushSettings(update: { enabled?: boolean; content?: boolean }): Promise<MailPushSettings> {
+    if (update.enabled !== undefined) this.pushPrefs.push = update.enabled
+    if (update.content !== undefined) this.pushPrefs.pushContent = update.content
+    await this.savePrefs()
+    return this.pushSettings()
+  }
+
+  private savePrefs(): Promise<void> {
+    const prefs: MailPrefs = { imagesFrom: [...this.imagesFrom], ...this.pushPrefs }
+    return writeAtomic(this.settingsFile, JSON.stringify(prefs), 0o600)
   }
 
   private sync(accountId: string): AccountSync {
@@ -464,7 +516,8 @@ export class MailService {
   }
 
   /** An attachment saved to Downloads (a free name) or opened with its app (from a folder of its own in the temp dir). */
-  async attachment(id: string, part: string, action: 'open' | 'save'): Promise<string> {
+  /** An attachment's name, type and bytes. */
+  private async attachmentOf(id: string, part: string): Promise<{ filename: string; contentType: string; content: Buffer }> {
     const ref = this.ref(id)
     const source = await this.sync(ref.accountId).source(ref.path, ref.uid)
     if (!source) throw mailError('mail-gone', 'This message is no longer there')
@@ -472,7 +525,22 @@ export class MailService {
     const index = Number(part)
     const info = parsed.attachments[index]
     if (!info) throw mailError('mail-not-found', 'There is no such attachment')
-    const name = safeFileName(info.filename)
+    return { filename: safeFileName(info.filename), contentType: info.contentType, content: parsed.files[index] }
+  }
+
+  /** An attachment for another device (the phone shows or shares it), a piece at a time. */
+  async attachmentRead(id: string, part: string, offset = 0): Promise<MailAttachmentChunk> {
+    const key = `${id}/${part}`
+    const file = this.reading?.key === key ? this.reading : { key, ...(await this.attachmentOf(id, part)) }
+    const data = file.content.subarray(offset, offset + MAIL_CHUNK)
+    const eof = offset + data.length >= file.content.length
+    // Kept for the next piece; let go with the last one.
+    this.reading = eof ? undefined : file
+    return { filename: file.filename, contentType: file.contentType, size: file.content.length, data: data.toString('base64'), eof }
+  }
+
+  async attachment(id: string, part: string, action: 'open' | 'save'): Promise<string> {
+    const { filename: name, content } = await this.attachmentOf(id, part)
     let file: string
     if (action === 'save') {
       const dir = this.deps.downloads ?? join(homedir(), 'Downloads')
@@ -482,7 +550,7 @@ export class MailService {
       for (let n = 0; ; n++) {
         file = join(dir, n ? `${stem} (${n})${ext}` : name)
         try {
-          await writeFile(file, parsed.files[index], { flag: 'wx' })
+          await writeFile(file, content, { flag: 'wx' })
           break
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 999) throw err
@@ -492,7 +560,7 @@ export class MailService {
       const dir = join(tmpdir(), 'mindeck-mail', randomUUID())
       await mkdir(dir, { recursive: true, mode: 0o700 })
       file = join(dir, name)
-      await writeFile(file, parsed.files[index], { mode: 0o600 })
+      await writeFile(file, content, { mode: 0o600 })
       await this.deps.openPath?.(file)
     }
     return file
@@ -500,7 +568,7 @@ export class MailService {
 
   async allowImages(address: string): Promise<void> {
     this.imagesFrom.add(address.trim().toLowerCase())
-    await writeAtomic(this.settingsFile, JSON.stringify({ imagesFrom: [...this.imagesFrom] }), 0o600)
+    await this.savePrefs()
   }
 
   /** A message to answer, forward or go on writing: where it is, and what it says. */
@@ -570,6 +638,7 @@ export class MailService {
   }
 
   async dispose(): Promise<void> {
+    this.reading = undefined
     this.writer.dispose()
     await Promise.all([...this.syncs.values()].map((s) => s.stop()))
   }

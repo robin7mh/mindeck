@@ -13,7 +13,7 @@ import { NAV_ITEMS } from '@/data/navigation'
 import { errorMessage, ipc, IpcError, onEvent, setTransport } from '@shared/ipc/client'
 import { useLocale } from '@/lib/i18n'
 import { blameHover } from '@/features/editor/blame'
-import { CHANNEL_ACCESS, DESKTOP_EVENTS, IPC_CHANNELS, IPC_EVENTS, TERMINAL_EVENTS } from '@shared/ipc/contract'
+import { ADMIN_EVENTS, CHANNEL_ACCESS, DESKTOP_EVENTS, IPC_CHANNELS, IPC_EVENTS, TERMINAL_EVENTS } from '@shared/ipc/contract'
 import { DEFAULT_GRAPH_STYLE, GRAPH_COLORS } from '@shared/types/memory'
 import { EVENT_CATALOG } from '@shared/types/events'
 import { renderMarkdown } from '@/features/memory/markdown'
@@ -378,8 +378,10 @@ describe('data & shared constants', () => {
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
-    // Mail stays on the desktop until the phone shows it (phase 3).
-    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open', 'mail:outbox'])
+    // A clicked mail notification is the desktop's; the owner's mail reaches admin devices only.
+    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open'])
+    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox'])
+    for (const channel of ADMIN_EVENTS) expect(DESKTOP_EVENTS).not.toContain(channel)
     // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
     // this machine's files by path: the desktop.
     const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
@@ -401,7 +403,6 @@ describe('data & shared constants', () => {
       import('@shared/types/context'),
       import('@shared/types/entity'),
       import('@shared/types/files'),
-      import('@shared/types/mail'),
       import('@shared/types/project'),
       import('@shared/types/settings'),
       import('@shared/types/system'),
@@ -409,6 +410,8 @@ describe('data & shared constants', () => {
     ])) {
       expect(Object.keys(mod)).toEqual([])
     }
+    // the mail types come with how much of an attachment one piece for the phone holds
+    expect(Object.keys(await import('@shared/types/mail'))).toEqual(['MAIL_CHUNK'])
     // the agents' types come with where a plan stands
     expect(Object.keys(await import('@shared/types/agents'))).toEqual(['planPhase'])
     // the Terminal's types come with its defaults and bounds

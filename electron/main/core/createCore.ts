@@ -436,7 +436,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     mcp: createMcpHandler(tools, opts.version, opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS, permissions),
     journal: vaultJournal(vault),
     notify: opts.notify && ((title: string, body: string) => opts.notify?.(title, body)),
-    push: (notice) => push.send(notice),
+    push: push.send.bind(push),
     vaultRoot: async () => (await vault.status()).root,
     // npx in a folder of Mindeck's: never the adapter (or registry) a cloned repository brings.
     spawnAcp: acpSpawner(join(paths.agentsDir, 'npm')),
@@ -597,7 +597,10 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     publish: hub.publish.bind(hub),
     notify: opts.notify,
     locale: browser.hostEvents().locale,
-    openPath: platform.openPath
+    openPath: platform.openPath,
+    // New mail on the phone: through the same pushes as the agents' (off with them, quiet while Mindeck is in front).
+    push: push.send.bind(push),
+    signedIn: async () => !!(await cloud.sessionToken())
   })
   await mail.init()
   registerMailIpc(router, mail)

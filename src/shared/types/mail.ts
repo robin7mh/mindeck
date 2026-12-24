@@ -159,6 +159,29 @@ export interface MailAttachment {
   inline: boolean
 }
 
+/** A piece of an attachment for another device (`mail:attachmentRead`): base64, at most MAIL_CHUNK bytes. */
+export interface MailAttachmentChunk {
+  filename: string
+  contentType: string
+  /** The whole attachment's size in bytes. */
+  size: number
+  /** Base64 of the bytes from `offset`. */
+  data: string
+  eof: boolean
+}
+
+/** The most a `mail:attachmentRead` moves at once (a remote answer stays well below 8 MB). */
+export const MAIL_CHUNK = 4 * 1024 * 1024
+
+/** Pushes for new mail to the phone: on or off, and whether they show the sender and subject. */
+export interface MailPushSettings {
+  enabled: boolean
+  /** Sender and subject in the push (they then pass through Mindeck Cloud and Apple/Google). Off by default. */
+  content: boolean
+  /** Signed in to a Mindeck account (pushes need one). */
+  signedIn: boolean
+}
+
 /** One message, ready to show: its HTML is safe already (no scripts, no forms, links marked). */
 export interface MailMessage extends MailEnvelope {
   replyTo: MailAddress[]

@@ -44,7 +44,11 @@ describe('mail channels', () => {
       ['mail:undoSend', { id: 'd' }, 'undoSend', ['d']],
       ['mail:outbox', undefined, 'outbox', []],
       ['mail:contacts', { query: 'le', limit: 5 }, 'contacts', ['le', 5]],
-      ['mail:updateAccount', { id: 'a', signature: '' }, 'updateAccount', [{ id: 'a', signature: '' }]]
+      ['mail:updateAccount', { id: 'a', signature: '' }, 'updateAccount', [{ id: 'a', signature: '' }]],
+      ['mail:attachmentRead', { id: 'm', part: '0' }, 'attachmentRead', ['m', '0', undefined]],
+      ['mail:attachmentRead', { id: 'm', part: '1', offset: 4194304 }, 'attachmentRead', ['m', '1', 4194304]],
+      ['mail:pushSettings', undefined, 'pushSettings', []],
+      ['mail:setPushSettings', { content: true }, 'setPushSettings', [{ content: true }]]
     ]
     for (const [channel, payload, method, args] of calls) {
       expect(await router.dispatch(channel, payload, ipc), channel).toEqual({ ok: true, data: { called: method, args } })
@@ -64,7 +68,9 @@ describe('mail channels', () => {
       ['mail:attach', { draftId: 'd', filename: 'a', data: 'nicht base64!' }],
       ['mail:attach', { draftId: 'd', filename: 'a', contentType: 'text/html; x', data: '' }],
       ['mail:compose', { reply: { id: 'm', kind: 'reply-to-all' } }],
-      ['mail:contacts', { query: 'x', limit: 100 }]
+      ['mail:contacts', { query: 'x', limit: 100 }],
+      ['mail:attachmentRead', { id: 'm', part: '0', offset: -1 }],
+      ['mail:setPushSettings', { content: 'yes' }]
     ]
     for (const [channel, payload] of bad) expect(await router.dispatch(channel, payload, ipc), channel).toMatchObject({ ok: false, error: { code: 'bad-request' } })
   })

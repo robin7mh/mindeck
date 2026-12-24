@@ -1,6 +1,6 @@
 # Plan: E-Mail in Mindeck – Konten hinterlegen, Mails in Mindeck lesen und schreiben
 
-**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 und 2 gebaut und getestet** (siehe „Stand Phase 1“ und „Stand Phase 2“), offen ist der Test mit echten Postfächern (Phase 0)
+**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 bis 3 gebaut und getestet** (siehe „Stand Phase 1“ bis „Stand Phase 3“; Phase 3 noch ohne Handtest am Handy), offen ist der Test mit echten Postfächern (Phase 0)
 **Gegenstück:** `mindeck-mobile` (Mails am Handy), `mindeck-cloud` (Push-Art `mail`).
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2 (Muster), §9 (Rechte), §11.1 und §11.5 (nur Dateien, keine Datenbank), dazu [`API.md`](API.md) (Pairing, Relay) und `docs/BROWSER_PLAN.md` (der Browser öffnet die Links aus Mails).
 **Regeln:**
@@ -267,6 +267,22 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - Desktop: Rechte für remote.
 - Cloud: Push-Art.
 - Handtest auf dem iPhone.
+
+**Stand Phase 3 (2026-12-24), Core und Cloud:**
+- Die Ereignisse `mail:changed`, `mail:status` und `mail:outbox` gehen nur an Geräte mit der Rolle `admin` (`ADMIN_EVENTS`). Das gilt auch für das, was für ein Gerät aufgehoben wird, solange es weg ist. Ein Rollenwechsel wirkt sofort. `mail:open` (Klick auf die Mitteilung am Mac) bleibt am Desktop.
+- Neue Kanäle (admin): `mail:attachmentRead` gibt einen Anhang in Stücken von 4 MB (`MAIL_CHUNK`) ans Handy, `mail:pushSettings` und `mail:setPushSettings`.
+- Push bei neuer Mail über den bestehenden `PushService`: nur wenn Mindeck im Hintergrund ist, höchstens einer in 30 s, aus mit „Benachrichtigungen aufs Handy“. Standard „Neue E-Mail – Tippe, um sie in Mindeck zu lesen.“; Absender und Betreff nur, wenn man es einschaltet. Bei einer Mail geht ihre ID mit (der Tipp öffnet sie), sonst nichts. Die Einstellungen liegen in `data/mail/settings.json`.
+- Cloud: Art `mail` und `mailId` (nur `[\w-]`, ≤ 400 Zeichen) in `/v1/push/notify`.
+- Web-Oberfläche auf einem gekoppelten Gerät: Anhänge kommen als Download in den Browser. Ein HTML-Anhang wird dabei nie im Tab geöffnet, sonst liefe sein Script im Ursprung der Web-Oberfläche.
+
+**Stand Phase 3 (2026-12-24), Handy (`mindeck-mobile`):**
+- Bildschirme `src/app/mail.tsx` (Posteingang mit Suche und Ziehen zum Aktualisieren; Sheet „Postfächer“ mit allen Ordnern und den Mitteilungen), `mail-thread.tsx` (Unterhaltung, eine Mail offen, die anderen aufklappbar; Bilder laden, Anhänge teilen, Archivieren, Löschen, Ungelesen, Markieren) und `mail-compose.tsx` (Empfänger-Chips mit Vorschlägen, automatisch gesichert, Rückgängig 10 s). Store `src/stores/mail.ts`, nur für die Rolle `admin`.
+- Einstieg: Mehr → E-Mail (mit Ungelesen-Zahl), auf Core eine ruhige Zeile bei „Weitermachen“, wenn etwas ungelesen ist. Ein Push-Tipp öffnet die Mail, ohne ID den Posteingang.
+- HTML in react-native-webview ohne Scripte, ohne Cache, eigene Sicherheitsregeln der Seite (nur Bilder, aus dem Netz erst auf Wunsch); jeder Link geht in Mindecks Browser oder eine neue Mail, nie in der Ansicht selbst. Eine `data:`-Seite nur beim ersten Laden.
+- Demo: zwei erfundene Konten, eine Unterhaltung, ein Newsletter, ein Angebot mit PDF, ein Entwurf; Antworten gehen nach 10 s Rückgängig raus.
+- Geprüft: tsc, Lint, 180 Tests, Screenshots der Demo im Web (hell und dunkel).
+- Noch nicht in diesem Schritt: am Handy Dateien anhängen, der Abmelde-Link.
+- Offen: der Handtest auf iPhone und Android (HTML-Ansicht, Teilen, Tastatur beim Schreiben, Push mit Mindeck am Mac im Hintergrund). Die Cloud muss mit der Art `mail` laufen, sonst lehnt sie den Push ab (der Core schreibt nur eine Warnung ins Log).
 
 ## Phase 4 – „Mit Microsoft anmelden“ / „Mit Google anmelden“
 

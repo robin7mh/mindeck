@@ -25,6 +25,7 @@ import type {
   MailAccountStatus,
   MailAccountUpdate,
   MailAddress,
+  MailAttachmentChunk,
   MailDiscovery,
   MailDraft,
   MailDraftAttachment,
@@ -35,7 +36,8 @@ import type {
   MailList,
   MailMessage,
   MailMoveTarget,
-  MailOutgoing
+  MailOutgoing,
+  MailPushSettings
 } from '@shared/types/mail'
 import type {
   DailyNotesSettings,
@@ -664,8 +666,13 @@ export interface IpcChannels {
   'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
   /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
   'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
+  /** An attachment for another device (the phone), piece by piece from `offset`. */
+  'mail:attachmentRead': { request: { id: string; part: string; offset?: number }; response: MailAttachmentChunk }
   /** Remote images from this sender are shown from now on. */
   'mail:allowImages': { request: { address: string }; response: void }
+  /** Pushes for new mail to the phone (while Mindeck is in the background). */
+  'mail:pushSettings': { request: void; response: MailPushSettings }
+  'mail:setPushSettings': { request: { enabled?: boolean; content?: boolean }; response: MailPushSettings }
   /**
    * A new draft: a new mail (from `accountId`, else the first account), a reply, reply to all or a
    * forward of `reply.id` (recipients, subject, quote, signature and — forwarded — attachments filled
@@ -1129,7 +1136,10 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:move': 'admin',
   'mail:search': 'admin',
   'mail:attachment': 'desktop',
+  'mail:attachmentRead': 'admin',
   'mail:allowImages': 'admin',
+  'mail:pushSettings': 'admin',
+  'mail:setPushSettings': 'admin',
   'mail:compose': 'admin',
   'mail:saveDraft': 'admin',
   'mail:attach': 'admin',
@@ -1295,5 +1305,8 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
 /** Push events remote clients only receive when remote shells are enabled. */
 export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:exit', 'terminal:info', 'terminal:reveal', 'terminal:opened', 'debug:session', 'debug:output', 'notebook:event', 'finder:progress', 'devServers:changed']
 
-/** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own; mail until the phone shows it, phase 3). */
-export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open', 'mail:outbox']
+/** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own; a clicked notification is the desktop's). */
+export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open']
+
+/** Push events only devices with the admin role receive: the owner's mail (like the `mail:*` channels). */
+export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox']

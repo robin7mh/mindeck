@@ -686,6 +686,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   }),
   'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
   'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
+  'mail:attachmentRead': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }),
   'mail:allowImages': z.object({ address: mailAddress }),
   'mail:compose': z.object({
     accountId: id.optional(),
@@ -706,6 +707,8 @@ export const REQUEST_SCHEMAS: Schemas = {
   'mail:undoSend': z.object({ id }),
   'mail:outbox': none,
   'mail:contacts': z.object({ query: text(200), limit: z.number().int().min(1).max(50).optional() }),
+  'mail:pushSettings': none,
+  'mail:setPushSettings': z.object({ enabled: z.boolean().optional(), content: z.boolean().optional() }),
 
   'finder:places': none,
   'finder:list': z

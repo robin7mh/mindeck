@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fail, installBridge, settle } from './bridge'
+import { fail, installBridge, installRemote, settle } from './bridge'
 import type { MailEnvelope, MailMessage } from '@shared/types/mail'
 import { LinkedText, MailFrame, MailReader, openLink } from '@/features/mail/components/MailReader'
 import { useMail } from '@/features/mail/store'
@@ -225,6 +225,50 @@ describe('MailReader', () => {
     view.unmount()
     await act(async () => alone())
     expect(screen.queryByText('late')).toBeNull()
+  })
+
+  it('in the web UI (a paired device): an attachment comes down to this browser, piece by piece — never opened in a tab', async () => {
+    const one = env({ id: 'm1', from: { address: 'shop@example.com' } })
+    const read = vi.fn(({ offset }: { offset: number }) =>
+      offset === 0 ? { filename: 'rechnung.pdf', contentType: 'application/pdf', size: 6, data: btoa('%PDF'), eof: false } : { filename: 'rechnung.pdf', contentType: 'application/pdf', size: 6, data: btoa('-1'), eof: true }
+    )
+    installRemote({
+      'mail:thread': () => [one],
+      'mail:message': () => message({ ...one, attachments: [{ part: '1', filename: 'rechnung.pdf', contentType: 'application/pdf', size: 6, inline: false }] }),
+      'mail:flag': vi.fn(),
+      'mail:attachmentRead': read
+    })
+    useMail.setState({ accounts: [account({ id: 'a' })], folders: { a: [inboxOf('a')] }, items: [one] })
+    const blobs: Blob[] = []
+    URL.createObjectURL = vi.fn((b: Blob) => (blobs.push(b), 'blob:x'))
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const later = vi.spyOn(window, 'setTimeout')
+    render(<MailReader id="m1" />)
+    await settle()
+    const m = card('shop@example.com')
+    expect(m.queryByRole('button', { name: 'Open rechnung.pdf' })).toBeNull()
+    fireEvent.click(m.getByRole('button', { name: 'Download rechnung.pdf' }))
+    await settle()
+    expect(read.mock.calls.map(([p]) => p)).toEqual([
+      { id: 'm1', part: '1', offset: 0 },
+      { id: 'm1', part: '1', offset: 4 }
+    ])
+    expect(blobs[0].type).toBe('application/octet-stream')
+    const reader = new FileReader()
+    const text = new Promise((resolve) => (reader.onload = () => resolve(reader.result)))
+    reader.readAsText(blobs[0])
+    expect(await text).toBe('%PDF-1')
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(m.getByText('Downloaded: rechnung.pdf')).toBeInTheDocument()
+    // The link lets go of the bytes a minute later.
+    const revoke = later.mock.calls.find(([, ms]) => ms === 60_000)![0] as () => void
+    revoke()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x')
+    read.mockImplementation(() => fail('gone', 'mail-gone') as never)
+    fireEvent.click(m.getByRole('button', { name: 'Download rechnung.pdf' }))
+    await settle()
+    expect(m.getByText('This message is no longer there.')).toBeInTheDocument()
   })
 
   it('a message’s images on request, its attachments, its unsubscribe — and what went wrong', async () => {

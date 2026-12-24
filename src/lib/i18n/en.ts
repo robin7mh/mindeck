@@ -89,6 +89,8 @@ export const en = {
     open: 'Open',
     save: 'Save to Downloads',
     saved: (name: string) => `Saved to Downloads: ${name}`,
+    download: 'Download',
+    downloaded: (name: string) => `Downloaded: ${name}`,
     conversation: (n: number) => `${n} messages`,
     compose: {
       titles: { new: 'New Message', reply: 'Reply', replyAll: 'Reply All', forward: 'Forward' },
