@@ -41,33 +41,36 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
 
   return (
     <Panel title={t.dashboard.panel} className="min-h-0 flex-1" bodyClassName="flex min-h-0 flex-col overflow-y-auto">
-      <div className="flex min-h-full flex-col items-center justify-between gap-6 px-6 py-6">
-        <header className="text-center">
-          <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary">
-            {greeting(now, t)}
-            {firstName && <span className="text-cyan">, {firstName}</span>}
-          </h1>
-          <p className="mt-2 font-sans text-[14px] text-text-secondary">
-            {longDate(now)}
-            <span className="mx-2 text-text-muted">·</span>
-            <span className="text-text-muted">
-              {t.dashboard.week} {isoWeek(now)}
-            </span>
-          </p>
-        </header>
+      {/* One block in the middle of the pane, at its own size: spare room goes around Core, not between its parts. */}
+      <div className="flex min-h-full flex-col items-center justify-center px-6 py-6">
+        <div className="flex w-full max-w-5xl flex-col items-center gap-6">
+          <header className="text-center">
+            <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary">
+              {greeting(now, t)}
+              {firstName && <span className="text-cyan">, {firstName}</span>}
+            </h1>
+            <p className="mt-2 font-sans text-[14px] text-text-secondary">
+              {longDate(now)}
+              <span className="mx-2 text-text-muted">·</span>
+              <span className="text-text-muted">
+                {t.dashboard.week} {isoWeek(now)}
+              </span>
+            </p>
+          </header>
 
-        <div>
-          <HudClock now={now} />
-        </div>
+          <div>
+            <HudClock now={now} />
+          </div>
 
-        <div className="w-full max-w-5xl">
-          <Continue projects={projects} onNavigate={onNavigate} active={active} />
-        </div>
+          <div className="w-full">
+            <Continue projects={projects} onNavigate={onNavigate} active={active} />
+          </div>
 
-        <div className="grid w-full max-w-5xl grid-cols-1 gap-4 pane-md:grid-cols-3">
-          <ProjectsTile projects={projects} onNavigate={onNavigate} />
-          <MemoryTile onNavigate={onNavigate} active={active} />
-          <SystemTile onNavigate={onNavigate} active={active} />
+          <div className="grid w-full grid-cols-1 gap-4 pane-md:grid-cols-3">
+            <ProjectsTile projects={projects} onNavigate={onNavigate} />
+            <MemoryTile onNavigate={onNavigate} active={active} />
+            <SystemTile onNavigate={onNavigate} active={active} />
+          </div>
         </div>
       </div>
     </Panel>
