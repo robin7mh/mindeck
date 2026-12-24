@@ -11,6 +11,7 @@ export interface StoredAccount {
   imap: MailServer
   smtp: MailServer
   provider?: string
+  signature?: string
   added: number
 }
 

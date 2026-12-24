@@ -10,7 +10,9 @@ vi.mock('node:os', async (original) => ({ ...(await original<typeof import('node
 vi.mock('../../../../electron/main/services/mail/discover', () => ({ discover: discovered }))
 
 import { MailService, safeFileName, type MailServiceDeps } from '../../../../electron/main/services/mail/MailService'
-import { parseMailId } from '../../../../electron/main/services/mail/ids'
+import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
+
+const mailIdOf = (accountId: string, path: string, uidValidity: string, uid: number) => mailId({ accountId, path, uidValidity, uid })
 import type { MailTransport } from '../../../../electron/main/services/mail/types'
 import { FakeMailServer } from './fakeServer'
 import { rawMail } from './fixtures'
@@ -23,7 +25,8 @@ const smtp = (host = 'smtp.example.com'): MailServer => ({ host, port: 465, secu
 function route(servers: Record<string, FakeMailServer>): MailTransport {
   return {
     connect: (server, creds) => servers[server.host].transport().connect(server, creds),
-    verifySmtp: (server, creds) => servers[server.host.replace('smtp.', 'imap.')].transport().verifySmtp(server, creds)
+    verifySmtp: (server, creds) => servers[server.host.replace('smtp.', 'imap.')].transport().verifySmtp(server, creds),
+    send: (server, creds, envelope, raw) => servers[server.host.replace('smtp.', 'imap.')].transport().send(server, creds, envelope, raw)
   }
 }
 
@@ -522,6 +525,72 @@ describe('MailService', () => {
     const real = new MailService({ dir: join(dir, 'real'), secrets: { get: async () => undefined, set: async () => {} }, publish: () => {} })
     await real.init()
     expect(real.accounts()).toEqual([])
+  })
+
+  it('writes: a reply sent through SMTP after Undo, its copy in Sent, the original answered — the signature as set, suggestions from the mail', async () => {
+    server.folders.set('Entwürfe', { path: 'Entwürfe', role: 'drafts', selectable: true, uidValidity: '3', next: 1, modseq: 1, messages: new Map() })
+    const uid = server.deliver('INBOX', { subject: 'Angebot', from: { name: 'Lena Berger', address: 'lena@example.org' } }, rawMail({ from: 'Lena Berger <lena@example.org>', to: 'max@example.com', subject: 'Angebot', messageId: '<o@example.org>' }))
+    const { mail, account, events } = await ready()
+    // A signature changes no sign-in.
+    const connects = server.log.filter((l) => l === 'connect').length
+    expect((await mail.updateAccount({ id: account.id, signature: '  Max Beispiel  ' })).signature).toBe('Max Beispiel')
+    expect((await mail.updateAccount({ id: account.id, name: 'Max' })).signature).toBe('Max Beispiel')
+    expect((await mail.updateAccount({ id: account.id, signature: '   ' })).signature).toBeUndefined()
+    await mail.updateAccount({ id: account.id, signature: 'Max Beispiel' })
+    expect(server.log.filter((l) => l === 'connect')).toHaveLength(connects)
+    const [original] = await inbox(mail, account)
+    expect(mail.contacts('lena')).toEqual([{ name: 'Lena Berger', address: 'lena@example.org' }])
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const reply = await mail.compose({ reply: { id: original.id, kind: 'reply' } })
+    expect(reply).toMatchObject({ to: [{ name: 'Lena Berger', address: 'lena@example.org' }], subject: 'Re: Angebot', text: '\n\n-- \nMax Beispiel' })
+    const file = join(dir, 'Preise.txt')
+    await writeFile(file, 'Preise')
+    await mail.attachFile(reply.id, file)
+    const extra = await mail.attach(reply.id, 'b.txt', 'text/plain', Buffer.from('B').toString('base64'))
+    await mail.saveDraft({ id: reply.id, attachments: (await mail.saveDraft({ id: reply.id })).attachments.map((a) => a.id).filter((id) => id !== extra.id), close: true })
+    await vi.waitFor(() => expect(server.folder('Entwürfe').messages.size).toBe(1))
+
+    const out = await mail.send({ id: reply.id, text: 'Passt!\n\n-- \nMax Beispiel' })
+    expect(out).toMatchObject({ state: 'waiting', undoMs: 10_000 })
+    expect(mail.outbox()).toEqual([expect.objectContaining({ id: reply.id, state: 'waiting' })])
+    expect(await mail.undoSend(reply.id)).toMatchObject({ id: reply.id })
+    await mail.send({ id: reply.id })
+    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.waitFor(() => expect(events.filter((e) => e.channel === 'mail:outbox').map((e) => (e.payload as { state: string }).state)).toEqual(['waiting', 'waiting', 'sending', 'sent']))
+    expect(server.sent).toHaveLength(1)
+    expect(server.sent[0].envelope).toEqual({ from: 'max@example.com', to: ['lena@example.org'] })
+    const sentCopy = [...server.folder('Sent').messages.values()].at(-1)!
+    expect(sentCopy.env.flags).toEqual(['\\Seen'])
+    expect(sentCopy.source!.toString()).toContain('In-Reply-To: <o@example.org>')
+    await vi.waitFor(() => expect(server.folder('INBOX').messages.get(uid)!.env.flags).toContain('\\Answered'))
+    await vi.waitFor(() => expect(server.folder('Entwürfe').messages.size).toBe(0))
+    expect(mail.outbox()).toEqual([])
+    // Written to: first among the suggestions (and in Sent: who mail went to).
+    await vi.waitFor(async () => expect((await mail.list({ accountId: account.id, folder: 'Sent' })).items.length).toBeGreaterThan(0))
+    expect(mail.contacts('')).toEqual([{ name: 'Lena Berger', address: 'lena@example.org' }])
+
+    // Drafts of an account go with it; a message gone meanwhile can't be answered.
+    const draft = await mail.compose({})
+    await mail.saveDraft({ id: draft.id, text: 'bleibt nicht' })
+    await mail.discardDraft(draft.id)
+    const other = await mail.compose({})
+    server.renumber('INBOX')
+    await mail.syncNow(account.id, 'INBOX')
+    await expect(mail.compose({ reply: { id: original.id, kind: 'reply' } })).rejects.toMatchObject({ code: 'mail-gone' })
+    await expect(mail.compose({ reply: { id: mailIdOf(account.id, 'INBOX', '2', 99), kind: 'reply' } })).rejects.toMatchObject({ code: 'mail-gone' })
+    vi.useRealTimers()
+    await mail.removeAccount(account.id)
+    await expect(mail.saveDraft({ id: other.id })).rejects.toMatchObject({ code: 'mail-draft-gone' })
+  })
+
+  it('quotes in English where the app is', async () => {
+    server.deliver('INBOX', { subject: 'Hi' }, rawMail({ from: 'Lena Berger <lena@example.org>', subject: 'Hi' }))
+    const { mail, account } = await ready({ locale: undefined })
+    const [original] = await inbox(mail, account)
+    expect((await mail.compose({ reply: { id: original.id, kind: 'reply' } })).quote?.header).toMatch(/^On .+, Lena Berger <lena@example\.org> wrote:$/)
+    // Its envelope came without a sender: nobody to suggest.
+    expect(mail.contacts('')).toEqual([])
   })
 
   it('makes file names from mail safe', () => {

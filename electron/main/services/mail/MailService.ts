@@ -7,13 +7,18 @@ import type {
   MailAccount,
   MailAccountInput,
   MailAccountUpdate,
+  MailAddress,
   MailDiscovery,
+  MailDraft,
+  MailDraftAttachment,
+  MailDraftUpdate,
   MailEnvelope,
   MailFolder,
   MailFolderRole,
   MailList,
   MailMessage,
   MailMoveTarget,
+  MailOutgoing,
   MailServer
 } from '@shared/types/mail'
 import { writeAtomic } from '../../lib/writeAtomic'
@@ -22,7 +27,9 @@ import { MailAccounts, type SecretsLike, type StoredAccount } from './accounts'
 import { MailCache, type CachedEnvelope } from './cache'
 import { discover as discoverServers } from './discover'
 import { mailError, toMailError } from './errors'
-import { mailId, parseMailId, type MailRef } from './ids'
+import { mailId, parseMailId, safeFileName, type MailRef } from './ids'
+
+export { safeFileName }
 import { imapTransport } from './imap'
 import { inlineImages } from './images'
 import { parseMessage, previewOf } from './parse'
@@ -30,8 +37,10 @@ import { providerById } from './providers'
 import { matches, searchTerms } from './search'
 import { threadKey, threadOf } from './threads'
 import type { MailTransport } from './types'
+import type { SeenAddress } from './contacts'
+import { MailWriter } from './writer'
 
-type MailEvent = 'mail:changed' | 'mail:status' | 'mail:open'
+type MailEvent = 'mail:changed' | 'mail:status' | 'mail:open' | 'mail:outbox'
 
 export interface MailServiceDeps {
   /** `data/mail`: the accounts, and a folder per account (its cache). */
@@ -49,6 +58,8 @@ export interface MailServiceDeps {
   /** Where saved attachments go (default: ~/Downloads). */
   downloads?: string
   now?: () => number
+  /** How long Undo holds a sent mail back (default 10 s). */
+  undoMs?: number
 }
 
 /** Bigger messages are not fetched to show (headers and the webmail are the way). */
@@ -56,16 +67,6 @@ const TOO_LARGE = 50 * 1024 * 1024
 
 const ROLE_ORDER: MailFolderRole[] = ['inbox', 'flagged', 'drafts', 'sent', 'archive', 'all', 'junk', 'trash']
 
-/** A file name from a mail, safe in a folder of ours: no path, no control characters. */
-export function safeFileName(name: string): string {
-  const clean = name
-    .replace(/[\\/]/g, '_')
-    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '')
-    .replace(/^\.+/, '')
-    .trim()
-    .slice(0, 200)
-  return clean || 'attachment'
-}
 
 /**
  * E-mail in Mindeck (docs/MAIL_PLAN.md): the user's accounts, each kept in sync by an
@@ -79,10 +80,26 @@ export class MailService {
   /** Senders whose remote images are shown. */
   private imagesFrom = new Set<string>()
   private readonly transport: MailTransport
+  private readonly writer: MailWriter
 
   constructor(private readonly deps: MailServiceDeps) {
     this.store = new MailAccounts(join(deps.dir, 'accounts.json'), deps.secrets)
     this.transport = deps.transport ?? imapTransport
+    this.writer = new MailWriter({
+      dir: deps.dir,
+      account: (id) => this.store.get(id),
+      accounts: () => this.store.list(),
+      password: (id) => this.store.password(id),
+      sync: (id) => this.sync(id),
+      original: (id) => this.original(id),
+      mark: (id, flag) => this.mark(id, flag),
+      seen: () => this.seenAddresses(),
+      transport: this.transport,
+      publish: (outgoing) => deps.publish('mail:outbox', outgoing),
+      locale: () => (deps.locale?.() === 'de' ? 'de' : 'en'),
+      now: () => this.now(),
+      undoMs: deps.undoMs
+    })
   }
 
   private now(): number {
@@ -104,6 +121,8 @@ export class MailService {
       // none yet
     }
     for (const account of this.store.list()) await this.startSync(account)
+    // After the syncs: mail that was waiting to go when the app quit goes now.
+    await this.writer.init()
   }
 
   private async startSync(account: StoredAccount): Promise<void> {
@@ -117,6 +136,7 @@ export class MailService {
       onStatus: (status) => this.deps.publish('mail:status', { accountId: account.id, status }),
       onChanged: (folder) => this.deps.publish('mail:changed', { accountId: account.id, folder }),
       onNew: (path, envelopes) => this.tell(account, path, cache, envelopes),
+      onOnline: () => this.writer.online(account.id),
       now: this.deps.now
     })
     this.syncs.set(account.id, sync)
@@ -204,6 +224,7 @@ export class MailService {
     const account: StoredAccount = {
       ...current,
       name: update.name?.trim() || current.name,
+      signature: update.signature === undefined ? current.signature : update.signature.trim() || undefined,
       username: update.username ?? current.username,
       imap: update.imap ?? current.imap,
       smtp: update.smtp ?? current.smtp
@@ -231,6 +252,7 @@ export class MailService {
     await this.caches.get(id)?.destroy()
     this.syncs.delete(id)
     this.caches.delete(id)
+    await this.writer.removeAccount(id)
     await this.store.remove(id)
     this.deps.publish('mail:changed', { accountId: id })
   }
@@ -481,7 +503,74 @@ export class MailService {
     await writeAtomic(this.settingsFile, JSON.stringify({ imagesFrom: [...this.imagesFrom] }), 0o600)
   }
 
+  /** A message to answer, forward or go on writing: where it is, and what it says. */
+  private async original(id: string): Promise<{ ref: MailRef; parsed: Awaited<ReturnType<typeof parseMessage>> }> {
+    const ref = this.ref(id)
+    const folder = this.cache(ref.accountId).folder(ref.path)
+    if (folder && folder.meta.uidValidity !== ref.uidValidity) throw mailError('mail-gone', 'This message is no longer there')
+    const source = await this.sync(ref.accountId).source(ref.path, ref.uid)
+    if (!source) throw mailError('mail-gone', 'This message is no longer there')
+    return { ref, parsed: await parseMessage(source) }
+  }
+
+  private mark(id: string, flag: string): void {
+    const ref = this.ref(id)
+    this.sync(ref.accountId).flag(ref.path, [ref.uid], [flag], [])
+  }
+
+  /** The people in the cached mail: who wrote (every folder but Sent), who was written to (Sent). */
+  private seenAddresses(): SeenAddress[] {
+    const seen: SeenAddress[] = []
+    for (const [accountId, cache] of this.caches) {
+      const sent = this.sync(accountId).role('sent')
+      for (const [path, folder] of cache.all()) {
+        for (const env of folder.items.values()) {
+          const people = path === sent ? [...env.to, ...env.cc] : env.from ? [env.from] : []
+          for (const a of people) seen.push({ ...a, date: env.date })
+        }
+      }
+    }
+    return seen
+  }
+
+  compose(req: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }): Promise<MailDraft> {
+    return this.writer.compose(req)
+  }
+
+  saveDraft(update: MailDraftUpdate): Promise<MailDraft> {
+    return this.writer.saveDraft(update)
+  }
+
+  attach(draftId: string, filename: string, contentType: string | undefined, data: string): Promise<MailDraftAttachment> {
+    return this.writer.attach(draftId, filename, contentType, data)
+  }
+
+  attachFile(draftId: string, path: string): Promise<MailDraftAttachment> {
+    return this.writer.attachFile(draftId, path)
+  }
+
+  discardDraft(id: string): Promise<void> {
+    return this.writer.discardDraft(id)
+  }
+
+  send(update: MailDraftUpdate): Promise<MailOutgoing> {
+    return this.writer.send(update)
+  }
+
+  undoSend(id: string): Promise<MailDraft> {
+    return this.writer.undoSend(id)
+  }
+
+  outbox(): MailOutgoing[] {
+    return this.writer.outboxList()
+  }
+
+  contacts(query: string, limit?: number): MailAddress[] {
+    return this.writer.suggest(query, limit)
+  }
+
   async dispose(): Promise<void> {
+    this.writer.dispose()
     await Promise.all([...this.syncs.values()].map((s) => s.stop()))
   }
 }

@@ -2,7 +2,7 @@ import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageAddre
 import type { ConnectionOptions } from 'node:tls'
 import nodemailer from 'nodemailer'
 import type { MailAddress, MailFolderRole, MailServer } from '@shared/types/mail'
-import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFolder } from './types'
+import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFolder, SmtpEnvelope } from './types'
 
 const ROLES: Record<string, MailFolderRole> = {
   '\\Inbox': 'inbox',
@@ -93,6 +93,7 @@ function searchOf(query: MailQuery): SearchObject {
   if (query.since) search.since = query.since
   if (query.before) search.before = query.before
   if (query.text) search.text = query.text
+  if (query.messageId) search.header = { 'message-id': query.messageId }
   return Object.keys(search).length ? search : { all: true }
 }
 
@@ -205,6 +206,19 @@ export class ImapSession implements MailSession {
     })
   }
 
+  async append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined> {
+    // APPEND needs no folder selected: IDLE pauses for it, the watched folder stays.
+    const res = await this.client.append(path, raw, flags)
+    return (res && res.uid) || undefined
+  }
+
+  expunge(path: string, uids: number[]): Promise<void> {
+    if (!uids.length) return Promise.resolve()
+    return this.in(path, async () => {
+      await this.client.messageDelete(uidSet(uids), { uid: true })
+    })
+  }
+
   async watch(path: string): Promise<void> {
     this.watched = path
     this.away = false
@@ -249,22 +263,37 @@ export function createImapTransport(opts: { tls?: ConnectionOptions } = {}): Mai
     },
 
     async verifySmtp(server: MailServer, credentials: MailCredentials): Promise<void> {
-      const transport = nodemailer.createTransport({
-        host: server.host,
-        port: server.port,
-        secure: server.security === 'tls',
-        requireTLS: server.security === 'starttls',
-        tls: { ...opts.tls, rejectUnauthorized: true, servername: server.host },
-        auth: { user: credentials.username, pass: credentials.password },
-        connectionTimeout: TIMEOUTS.connectionTimeout,
-        greetingTimeout: TIMEOUTS.greetingTimeout
-      })
+      const transport = smtp(server, credentials)
       try {
         await transport.verify()
       } finally {
         transport.close()
       }
+    },
+
+    async send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<void> {
+      const transport = smtp(server, credentials)
+      try {
+        await transport.sendMail({ envelope: { from: envelope.from, to: envelope.to }, raw })
+      } finally {
+        transport.close()
+      }
     }
+  }
+
+  function smtp(server: MailServer, credentials: MailCredentials) {
+    return nodemailer.createTransport({
+      host: server.host,
+      port: server.port,
+      secure: server.security === 'tls',
+      requireTLS: server.security === 'starttls',
+      tls: { ...opts.tls, rejectUnauthorized: true, servername: server.host },
+      auth: { user: credentials.username, pass: credentials.password },
+      connectionTimeout: TIMEOUTS.connectionTimeout,
+      greetingTimeout: TIMEOUTS.greetingTimeout,
+      // A large attachment over a slow line: minutes, not the default 10.
+      socketTimeout: TIMEOUTS.socketTimeout
+    })
   }
 }
 

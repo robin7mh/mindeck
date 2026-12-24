@@ -1,6 +1,6 @@
 # Plan: E-Mail in Mindeck – Konten hinterlegen, Mails in Mindeck lesen und schreiben
 
-**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 gebaut und getestet** (siehe „Stand Phase 1“), offen ist der Test mit echten Postfächern (Phase 0)
+**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 und 2 gebaut und getestet** (siehe „Stand Phase 1“ und „Stand Phase 2“), offen ist der Test mit echten Postfächern (Phase 0)
 **Gegenstück:** `mindeck-mobile` (Mails am Handy), `mindeck-cloud` (Push-Art `mail`).
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2 (Muster), §9 (Rechte), §11.1 und §11.5 (nur Dateien, keine Datenbank), dazu [`API.md`](API.md) (Pairing, Relay) und `docs/BROWSER_PLAN.md` (der Browser öffnet die Links aus Mails).
 **Regeln:**
@@ -229,6 +229,26 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - Rückgängig hält sie wirklich zurück.
 
 **Tests:** MIME-Aufbau (Snapshot), Antwort-Kopfzeilen, APPEND, Rückgängig mit falscher Uhr, große Anhänge abgelehnt.
+
+**Stand Phase 2 (2026-12-24):**
+- Core: `compose.ts` (Betreff, Empfänger, Thread-Kopfzeilen, Zitat, Markdown → HTML, MIME über Nodemailers `MailComposer`), `drafts.ts` (Entwürfe und Anhänge unter `data/mail/drafts/`, 0600), `contacts.ts` (`data/mail/contacts.json`), `writer.ts` (Entwürfe, Ausgang, Senden). Neun neue Kanäle, alle admin außer `mail:attachFile` (desktop, nimmt einen Pfad).
+- Modul: Schreibfenster im Lesebereich mit Adress-Chips und Vorschlägen, Kopie/Blindkopie, Zitat zum Aufklappen, Anhänge (Datei-Dialog, Drag & Drop aus Finder, „Dateien“ und Editor-Tabs), ⌘⏎ sendet, Esc schließt. ⌘N, r / a / f in der Liste. Signatur je Konto in den Kontoeinstellungen.
+- Entschieden beim Bauen:
+  - Ein Entwurf geht 5 s nach der letzten Änderung in den Ordner „Entwürfe“ des Servers (sofort beim Schließen). Die alte Kopie wird über die Warteschlange gelöscht, das klappt auch offline.
+  - Ein Entwurf, der ungeändert geschlossen wird, wird verworfen.
+  - Rückgängig zählt ein Timer, nie die Uhr. Mindeck neu gestartet: Was noch wartet, geht nach höchstens 10 s raus; was gerade gesendet wurde, steht als „Nicht gesendet“ da (lieber einmal fragen als doppelt senden).
+  - Gmail und Google Workspace legen Gesendetes selbst ab, Mindeck kopiert dort nichts nach „Gesendet“. Bei allen anderen legt Mindeck die Kopie samt Blindkopie ab. Microsoft wird in Phase 4 entschieden.
+  - Nicht gesendet wegen Netz oder Zeitüberschreitung: neuer Versuch, sobald das Konto wieder verbunden ist. Abgelehnt (zu groß, Empfänger unbekannt): bleibt stehen und kann geöffnet werden.
+  - Anhänge zusammen höchstens 25 MB.
+  - Das Original bekommt `\Answered` bzw. `$Forwarded`.
+- Tests: Unit mit dem IMAP-Server im Speicher (jetzt mit APPEND, EXPUNGE und SMTP), Live-Test gegen `hoodiecrow-imap` und `smtp-server` (Gmail-artig und ein schlichtes Konto ohne UIDPLUS: Umlaute, Anhang, Blindkopie, Kopie in „Gesendet“). Coverage 100 %.
+- Echte App (Build mit Wegwerf-Profil, lokaler Server): Antwort mit Anhang liegt nach 5 s in „Entwürfe“; Rückgängig hält sie zurück (nach 11 s nichts beim SMTP-Server); dann gesendet mit `In-Reply-To`/`References` der Unterhaltung, Markdown als HTML, Zitat, Anhang; das Original ist auf dem Server beantwortet, der Entwurf weg. ⌘N gleich danach, die Vorschläge bringen zuerst, wem man geschrieben hat.
+- Beim Testen gefunden und behoben:
+  - Nach dem Senden hatte niemand den Fokus, ⌘N und r / a / f gingen erst nach einem Klick. Jetzt bekommt die Liste den Fokus zurück.
+  - Die Meldung „Gesendet“ lag über dem Senden-Knopf der nächsten Mail.
+  - Ein Ordner, der neu anfängt, löschte seine Mails im Hintergrund; eine Mail, die gleichzeitig gespeichert wurde, konnte daran scheitern. Jetzt wartet das Speichern.
+  - git meldet „kein Repository“ in der Sprache des Macs; Mindeck liest die Meldung jetzt immer auf Englisch (`LANGUAGE=en`).
+- Offen: Ankommen bei Gmail, Outlook und Apple Mail mit echten Test-Postfächern prüfen (Phase 0).
 
 ## Phase 3 – Mails am Handy
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
 import {
   AlertTriangle,
   Archive,
@@ -15,6 +15,7 @@ import {
   Send,
   Settings2,
   ShieldAlert,
+  SquarePen,
   Trash2,
   type LucideIcon
 } from 'lucide-react'
@@ -26,7 +27,9 @@ import { intlLocale, useT } from '@/lib/i18n'
 import { relativeTime } from '@/features/agents/format'
 import { ALL_INBOXES, sameBox, useMail, type Mailbox } from '../store'
 import { AccountSetup, primary, quiet } from './AccountSetup'
+import { MailCompose } from './MailCompose'
 import { MailReader } from './MailReader'
+import { Outbox } from './Outbox'
 
 const ROLE_ICONS: Record<MailFolderRole, LucideIcon> = {
   inbox: Inbox,
@@ -179,8 +182,8 @@ function Row({ env, selected, showAccount }: { env: MailEnvelope; selected: bool
   )
 }
 
-/** The box's messages (or the search's hits): newest first, j/k to move, e archive, ⌫ delete, u read/unread. */
-function MessageList() {
+/** The box's messages (or the search's hits): newest first, j/k to move, e archive, ⌫ delete, u read/unread, r/a/f reply, to all, forward. */
+function MessageList({ focus }: { focus: RefObject<HTMLDivElement> }) {
   const m = useT().mail
   const { items, more, loading, selected, query, results, searching, box, accounts } = useMail()
   const list = results ?? items
@@ -209,6 +212,9 @@ function MessageList() {
         const env = list[at]
         if (env) void store.flag([env.id], { seen: !env.seen })
       },
+      r: () => selected && void store.write({ reply: { id: selected, kind: 'reply' } }),
+      a: () => selected && void store.write({ reply: { id: selected, kind: 'replyAll' } }),
+      f: () => selected && void store.write({ reply: { id: selected, kind: 'forward' } }),
       '/': () => search.current?.focus()
     }
     const run = act[e.key]
@@ -218,10 +224,19 @@ function MessageList() {
   }
 
   return (
-    <div className="flex w-80 shrink-0 flex-col border-r border-hud/40 outline-hidden" tabIndex={-1} onKeyDown={keys} data-testid="mail-list">
+    <div ref={focus} className="flex w-80 shrink-0 flex-col border-r border-hud/40 outline-hidden" tabIndex={-1} onKeyDown={keys} data-testid="mail-list">
       <div className="flex shrink-0 flex-col gap-2 border-b border-hud/40 px-3 py-2">
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-sans text-[13px] font-semibold text-text-primary">{title}</span>
+          <button
+            type="button"
+            aria-label={m.newMail}
+            title={`${m.newMail} (⌘N)`}
+            onClick={() => void useMail.getState().write(newFrom(box))}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-elevated/60 hover:text-text-primary"
+          >
+            <SquarePen size={13} />
+          </button>
           <button
             type="button"
             aria-label={m.refresh}
@@ -263,6 +278,9 @@ function MessageList() {
   )
 }
 
+/** A new mail goes from the box's account (All Inboxes: the core's first). */
+const newFrom = (box: Mailbox): { accountId?: string } => (box.accountId === 'all' ? {} : { accountId: box.accountId })
+
 function NoAccounts() {
   const m = useT().mail
   return (
@@ -286,12 +304,21 @@ function NoAccounts() {
 export function MailView() {
   const t = useT()
   const m = t.mail
-  const { ready, accounts, selected, setup, error } = useMail()
+  const { ready, accounts, selected, setup, compose, error } = useMail()
   useEffect(() => useMail.getState().connect(), [])
+  const list = useRef<HTMLDivElement>(null)
+  const writing = !!compose
+  const wrote = useRef(writing)
+  useEffect(() => {
+    const was = wrote.current
+    wrote.current = writing
+    // The composer gone (sent, closed, discarded) and its focus with it: the list takes the keys again (⌘N, r / a / f, j / k).
+    if (was && !writing && document.activeElement === document.body) list.current?.focus()
+  }, [writing])
   const editing = setup && setup !== 'new' ? accounts.find((a) => a.id === setup) : undefined
   const done = () => useMail.setState({ setup: undefined })
   return (
-    <Panel title={t.nav.mail} corners flush solid className="min-h-0 flex-1" bodyClassName="flex min-h-0">
+    <Panel title={t.nav.mail} corners flush solid className="min-h-0 flex-1" bodyClassName="relative flex min-h-0">
       {!ready ? null : !accounts.length ? (
         setup ? (
           <div className="flex min-h-0 flex-1 overflow-y-auto">
@@ -301,9 +328,17 @@ export function MailView() {
           <NoAccounts />
         )
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <div
+          className="flex min-h-0 flex-1"
+          onKeyDown={(e) => {
+            // ⌘N: a new mail, anywhere in Mail.
+            if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'n') return
+            e.preventDefault()
+            void useMail.getState().write(newFrom(useMail.getState().box))
+          }}
+        >
           <Sidebar />
-          <MessageList />
+          <MessageList focus={list} />
           <div className="flex min-w-0 flex-1 flex-col">
             {error && (
               <p role="alert" className="border-b border-hud/40 px-4 py-1.5 font-sans text-[12px] text-danger">
@@ -314,12 +349,15 @@ export function MailView() {
               <div className="flex min-h-0 flex-1 overflow-y-auto">
                 <AccountSetup key={setup} account={editing} onDone={done} />
               </div>
+            ) : compose ? (
+              <MailCompose key={compose.id} draft={compose} />
             ) : selected ? (
               <MailReader key={selected} id={selected} />
             ) : (
               <div className="flex flex-1 items-center justify-center font-sans text-[12.5px] text-text-muted">{m.select}</div>
             )}
           </div>
+          <Outbox />
         </div>
       )}
     </Panel>

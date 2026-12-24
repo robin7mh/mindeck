@@ -24,13 +24,18 @@ import type {
   MailAccountInput,
   MailAccountStatus,
   MailAccountUpdate,
+  MailAddress,
   MailDiscovery,
+  MailDraft,
+  MailDraftAttachment,
+  MailDraftUpdate,
   MailEnvelope,
   MailFolder,
   MailFolderRole,
   MailList,
   MailMessage,
-  MailMoveTarget
+  MailMoveTarget,
+  MailOutgoing
 } from '@shared/types/mail'
 import type {
   DailyNotesSettings,
@@ -661,6 +666,28 @@ export interface IpcChannels {
   'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
   /** Remote images from this sender are shown from now on. */
   'mail:allowImages': { request: { address: string }; response: void }
+  /**
+   * A new draft: a new mail (from `accountId`, else the first account), a reply, reply to all or a
+   * forward of `reply.id` (recipients, subject, quote, signature and — forwarded — attachments filled
+   * in), or a message in Drafts (`draft`: its mail id) to go on writing.
+   */
+  'mail:compose': { request: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }; response: MailDraft }
+  /** Saved here at once, in the Drafts folder a moment later (at once with `close`). */
+  'mail:saveDraft': { request: MailDraftUpdate; response: MailDraft }
+  /** A file for the draft, its bytes as base64. */
+  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string }; response: MailDraftAttachment }
+  /** A file of this machine for the draft (dropped from Finder, Files or the editor). */
+  'mail:attachFile': { request: { draftId: string; path: string }; response: MailDraftAttachment }
+  /** The draft gone — here and in the Drafts folder. */
+  'mail:discardDraft': { request: { id: string }; response: void }
+  /** The draft saved (as `mail:saveDraft`) and sent once the undo time is over. */
+  'mail:send': { request: MailDraftUpdate; response: MailOutgoing }
+  /** Not sent after all: the draft, to go on writing. Too late once it is on its way. */
+  'mail:undoSend': { request: { id: string }; response: MailDraft }
+  /** Mail waiting to go, going, or not sent (failed). */
+  'mail:outbox': { request: void; response: MailOutgoing[] }
+  /** Addresses for the recipient fields: the people written to most, then the ones mail came from. */
+  'mail:contacts': { request: { query: string; limit?: number }; response: MailAddress[] }
 
   /** Files: the machine's files, like Finder (absolute paths; writes only under Home and /Volumes). */
   'finder:places': { request: void; response: FinderPlaces }
@@ -1103,6 +1130,16 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:search': 'admin',
   'mail:attachment': 'desktop',
   'mail:allowImages': 'admin',
+  'mail:compose': 'admin',
+  'mail:saveDraft': 'admin',
+  'mail:attach': 'admin',
+  // A path of this machine: from the desktop only (a phone sends the file's bytes).
+  'mail:attachFile': 'desktop',
+  'mail:discardDraft': 'admin',
+  'mail:send': 'admin',
+  'mail:undoSend': 'admin',
+  'mail:outbox': 'admin',
+  'mail:contacts': 'admin',
   // The whole disk, beyond projects and the vault: the desktop, or a device with remote shells (which
   // could read it with a shell anyway) — inside Home and on drives, never hidden folders, keys or
   // Mindeck's own data (RemoteAccess). The host's own apps, Finder and clipboard: the desktop only.
@@ -1200,6 +1237,8 @@ export interface IpcEvents {
   'mail:status': { accountId: string; status: MailAccountStatus }
   /** A new-mail notification was clicked: show that message. */
   'mail:open': { id: string }
+  /** A mail waiting, going, sent or failed. */
+  'mail:outbox': MailOutgoing
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1249,11 +1288,12 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'passwords:prompts',
   'mail:changed',
   'mail:status',
-  'mail:open'
+  'mail:open',
+  'mail:outbox'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */
 export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:exit', 'terminal:info', 'terminal:reveal', 'terminal:opened', 'debug:session', 'debug:output', 'notebook:event', 'finder:progress', 'devServers:changed']
 
 /** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own; mail until the phone shows it, phase 3). */
-export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open']
+export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open', 'mail:outbox']

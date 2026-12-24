@@ -34,7 +34,17 @@ describe('mail channels', () => {
       ['mail:move', { ids: ['m'], to: { folder: 'Rechnungen' } }, 'move', [['m'], { folder: 'Rechnungen' }]],
       ['mail:search', { query: 'rechnung', accountId: 'a' }, 'search', ['rechnung', 'a']],
       ['mail:attachment', { id: 'm', part: '0', action: 'save' }, 'attachment', ['m', '0', 'save']],
-      ['mail:allowImages', { address: 'news@shop.example' }, 'allowImages', ['news@shop.example']]
+      ['mail:allowImages', { address: 'news@shop.example' }, 'allowImages', ['news@shop.example']],
+      ['mail:compose', { reply: { id: 'm', kind: 'replyAll' } }, 'compose', [{ reply: { id: 'm', kind: 'replyAll' } }]],
+      ['mail:saveDraft', { id: 'd', to: [{ name: 'Lena', address: 'lena@example.org' }], quote: null, close: true }, 'saveDraft', [{ id: 'd', to: [{ name: 'Lena', address: 'lena@example.org' }], quote: null, close: true }]],
+      ['mail:attach', { draftId: 'd', filename: 'a.pdf', contentType: 'application/pdf', data: 'JVBERg==' }, 'attach', ['d', 'a.pdf', 'application/pdf', 'JVBERg==']],
+      ['mail:attachFile', { draftId: 'd', path: '/Users/max/a.pdf' }, 'attachFile', ['d', '/Users/max/a.pdf']],
+      ['mail:discardDraft', { id: 'd' }, 'discardDraft', ['d']],
+      ['mail:send', { id: 'd', subject: 'Hallo' }, 'send', [{ id: 'd', subject: 'Hallo' }]],
+      ['mail:undoSend', { id: 'd' }, 'undoSend', ['d']],
+      ['mail:outbox', undefined, 'outbox', []],
+      ['mail:contacts', { query: 'le', limit: 5 }, 'contacts', ['le', 5]],
+      ['mail:updateAccount', { id: 'a', signature: '' }, 'updateAccount', [{ id: 'a', signature: '' }]]
     ]
     for (const [channel, payload, method, args] of calls) {
       expect(await router.dispatch(channel, payload, ipc), channel).toEqual({ ok: true, data: { called: method, args } })
@@ -47,7 +57,14 @@ describe('mail channels', () => {
       ['mail:move', { ids: [], to: 'archive' }],
       ['mail:move', { ids: ['m'], to: 'spam' }],
       ['mail:attachment', { id: 'm', part: '../x', action: 'open' }],
-      ['mail:search', { query: '   ' }]
+      ['mail:search', { query: '   ' }],
+      ['mail:saveDraft', { id: 'd', to: [{ address: 'kein-at' }] }],
+      ['mail:saveDraft', { id: 'd', subject: 'x'.repeat(999) }],
+      ['mail:saveDraft', { id: 'd', quote: { header: 'x', text: 'y' } }],
+      ['mail:attach', { draftId: 'd', filename: 'a', data: 'nicht base64!' }],
+      ['mail:attach', { draftId: 'd', filename: 'a', contentType: 'text/html; x', data: '' }],
+      ['mail:compose', { reply: { id: 'm', kind: 'reply-to-all' } }],
+      ['mail:contacts', { query: 'x', limit: 100 }]
     ]
     for (const [channel, payload] of bad) expect(await router.dispatch(channel, payload, ipc), channel).toMatchObject({ ok: false, error: { code: 'bad-request' } })
   })

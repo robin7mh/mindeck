@@ -85,6 +85,7 @@ export function AccountSetup({ account, onDone }: { account?: MailAccount; onDon
   const [email, setEmail] = useState(account?.email ?? '')
   const [password, setPassword] = useState('')
   const [name, setName] = useState(account?.name ?? '')
+  const [signature, setSignature] = useState(account?.signature ?? '')
   const [found, setFound] = useState<MailDiscovery>()
   const [manual, setManual] = useState(!!account)
   const [imap, setImap] = useState<MailServer>(account?.imap ?? emptyServer(993, 'tls'))
@@ -118,6 +119,7 @@ export function AccountSetup({ account, onDone }: { account?: MailAccount; onDon
         await ipc('mail:updateAccount', {
           id: account.id,
           name: name.trim() || undefined,
+          ...(signature !== (account.signature ?? '') ? { signature } : {}),
           ...(password ? { password } : {}),
           // Only what changed: new sign-in details make the core sign in again and start the sync over.
           ...(sameServer(imap, account.imap) ? {} : { imap }),
@@ -190,6 +192,18 @@ export function AccountSetup({ account, onDone }: { account?: MailAccount; onDon
         {s.name}
         <input value={name} placeholder={s.namePlaceholder} onChange={(e) => setName(e.target.value)} className={field} />
       </label>
+      {account && (
+        <label className={label}>
+          {s.signature}
+          <textarea
+            value={signature}
+            rows={3}
+            placeholder={s.signaturePlaceholder}
+            onChange={(e) => setSignature(e.target.value)}
+            className={cn(field, 'resize-y leading-relaxed')}
+          />
+        </label>
+      )}
 
       {found && <p className="font-sans text-[11.5px] text-text-muted">{s.found[found.source]}{found.providerName ? ` · ${found.providerName}` : ''}</p>}
       {hint && <ProviderHint hint={hint} help={help} />}

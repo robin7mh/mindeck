@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const flow = vi.hoisted(() => ({ instances: [] as { opts: Record<string, unknown> }[], connect: vi.fn() }))
-const mailer = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[], verify: vi.fn(), close: vi.fn() }))
+const mailer = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[], verify: vi.fn(), close: vi.fn(), sendMail: vi.fn(async (_mail: unknown) => ({})) }))
 vi.mock('imapflow', () => ({
   ImapFlow: class extends EventEmitter {
     capabilities = new Map()
@@ -17,7 +17,7 @@ vi.mock('nodemailer', () => ({
   default: {
     createTransport: (opts: Record<string, unknown>) => {
       mailer.opts.push(opts)
-      return { verify: mailer.verify, close: mailer.close }
+      return { verify: mailer.verify, close: mailer.close, sendMail: mailer.sendMail }
     }
   }
 }))
@@ -92,6 +92,8 @@ function fakeClient() {
     messageFlagsAdd: vi.fn(async () => true),
     messageFlagsRemove: vi.fn(async () => true),
     messageMove: vi.fn(async () => ({})),
+    append: vi.fn(async (): Promise<unknown> => ({ destination: 'Drafts', uid: 12, uidValidity: 7n })),
+    messageDelete: vi.fn(async () => true),
     logout: vi.fn(async () => {}),
     close: vi.fn()
   })
@@ -148,6 +150,19 @@ describe('ImapSession', () => {
     expect(client.messageFlagsRemove).toHaveBeenCalledWith('1', ['\\Flagged'], { uid: true })
     await session.move('INBOX', [1, 2], 'Archiv')
     expect(client.messageMove).toHaveBeenCalledWith('1:2', 'Archiv', { uid: true })
+    // APPEND: its UID where the server tells; expunged: only those UIDs.
+    expect(await session.append('Drafts', Buffer.from('raw'), ['\\Draft'])).toBe(12)
+    expect(client.append).toHaveBeenLastCalledWith('Drafts', Buffer.from('raw'), ['\\Draft'])
+    client.append.mockResolvedValueOnce({ destination: 'Drafts' })
+    expect(await session.append('Drafts', Buffer.from('raw'), [])).toBeUndefined()
+    client.append.mockResolvedValueOnce(false)
+    expect(await session.append('Drafts', Buffer.from('raw'), [])).toBeUndefined()
+    await session.expunge('Drafts', [])
+    expect(client.messageDelete).not.toHaveBeenCalled()
+    await session.expunge('Drafts', [3, 4])
+    expect(client.messageDelete).toHaveBeenCalledWith('3:4', { uid: true })
+    await session.search('Drafts', { messageId: '<d@x>' })
+    expect(client.search).toHaveBeenLastCalledWith({ header: { 'message-id': '<d@x>' } }, { uid: true })
 
     // IDLE watches the inbox; after a command in another folder, settle selects it again.
     await session.settle()
@@ -194,5 +209,17 @@ describe('createImapTransport', () => {
     await expect(createImapTransport().verifySmtp({ host: 'smtp.example.com', port: 465, security: 'tls' }, creds)).rejects.toThrow('535')
     expect(mailer.opts[1]).toMatchObject({ secure: true, requireTLS: false, tls: { rejectUnauthorized: true } })
     expect(mailer.close).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends a finished mail as it is, to every recipient of the envelope — the connection closed, also when it fails', async () => {
+    const transport = createImapTransport()
+    const server = { host: 'smtp.example.com', port: 465, security: 'tls' as const }
+    await transport.send(server, creds, { from: 'max@example.com', to: ['a@example.org', 'bcc@example.org'] }, Buffer.from('raw'))
+    expect(mailer.sendMail).toHaveBeenCalledWith({ envelope: { from: 'max@example.com', to: ['a@example.org', 'bcc@example.org'] }, raw: Buffer.from('raw') })
+    expect(mailer.opts[0]).toMatchObject({ secure: true, auth: { user: 'max', pass: 'pw' }, socketTimeout: 300_000, tls: { rejectUnauthorized: true, servername: 'smtp.example.com' } })
+    mailer.sendMail.mockRejectedValueOnce(Object.assign(new Error('552 too big'), { responseCode: 552 }))
+    const closed = mailer.close.mock.calls.length
+    await expect(transport.send(server, creds, { from: 'max@example.com', to: ['a@example.org'] }, Buffer.from('raw'))).rejects.toThrow('552')
+    expect(mailer.close).toHaveBeenCalledTimes(closed + 1)
   })
 })

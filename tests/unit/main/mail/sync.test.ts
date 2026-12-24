@@ -328,6 +328,57 @@ describe('AccountSync', () => {
     expect(status.at(-1)).toMatchObject({ state: 'offline', message: 'The connection was closed' })
   })
 
+  it('puts a message into a folder and knows its UID — told, or found by its Message-ID; one being looked at shows it', async () => {
+    const online = vi.fn()
+    const { sync } = make({ onOnline: online })
+    await sync.connect()
+    expect(online).toHaveBeenCalledTimes(1)
+    const raw = (id: string) => Buffer.from(rawMail({ subject: 'Entwurf', messageId: id }))
+    expect(await sync.append('Archiv', raw('<a@x>'), ['\\Draft'], '<a@x>')).toEqual({ uidValidity: '1', uid: 1 })
+    expect(server.folder('Archiv').messages.get(1)!.env).toMatchObject({ messageId: '<a@x>', flags: ['\\Draft'] })
+    expect(cache.folder('Archiv')).toBeUndefined()
+    // No UIDPLUS: found by its Message-ID — or not at all without one.
+    server.uidplus = false
+    expect(await sync.append('Archiv', raw('<b@x>'), [], '<b@x>')).toEqual({ uidValidity: '1', uid: 2 })
+    expect(await sync.append('Archiv', raw('<c@x>'), [])).toEqual({ uidValidity: '1', uid: undefined })
+    server.uidplus = true
+    // The Sent folder is synced (cached): the copy shows there right away — a sync that fails then changes nothing.
+    await sync.append('Sent', raw('<s@x>'), ['\\Seen'])
+    await vi.waitFor(() => expect(subjects('Sent')).toEqual(['Entwurf']))
+    server.fail('search', new Error('BAD'))
+    await sync.append('Sent', raw('<t@x>'), ['\\Seen'])
+    await vi.waitFor(() => expect(server.log.filter((l) => l.startsWith('search Sent')).length).toBeGreaterThan(1))
+    await sync.syncNow('Sent')
+    expect(subjects('Sent')).toEqual(['Entwurf', 'Entwurf'])
+    // Afterwards the inbox is watched again.
+    await vi.waitFor(() => expect(server.log.at(-1)).toBe('settle'))
+  })
+
+  it('takes messages away for good: here at once, on the server via the queue (also later) — only for the folder as it was', async () => {
+    server.deliver('Sent', { subject: 'Alt' })
+    server.deliver('Sent', { subject: 'Neu' })
+    const { sync } = make()
+    await sync.connect()
+    expect(subjects('Sent')).toEqual(['Alt', 'Neu'])
+    sync.expunge('Sent', '1', [1])
+    expect(subjects('Sent')).toEqual(['Neu'])
+    await sync.flushQueue()
+    expect([...server.folder('Sent').messages.keys()]).toEqual([2])
+    expect(server.log).toContain('expunge Sent 1')
+    // Offline: it waits — and a sync meanwhile doesn't bring it back.
+    server.session!.drop(refused())
+    sync.expunge('Sent', '1', [2])
+    expect(subjects('Sent')).toEqual([])
+    sync.resume()
+    await vi.waitFor(() => expect(cache.queued()).toEqual([]))
+    expect(server.folder('Sent').messages.size).toBe(0)
+    // A folder not cached, or started over since: nothing here, nothing there.
+    const uid = server.deliver('Archiv', { subject: 'Bleibt' })
+    sync.expunge('Archiv', '0', [uid])
+    await sync.flushQueue()
+    expect(server.folder('Archiv').messages.has(uid)).toBe(true)
+  })
+
   it('searches the server: inbox, Sent and Archive by text — or Gmail’s All Mail with Gmail’s own search', async () => {
     const { sync } = make()
     expect(sync.gmail).toBe(false)

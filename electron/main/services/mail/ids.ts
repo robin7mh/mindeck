@@ -22,3 +22,14 @@ export function parseMailId(id: string): MailRef | null {
     return null
   }
 }
+
+/** A file name from a mail, safe in a folder of ours: no path, no control characters. */
+export function safeFileName(name: string): string {
+  const clean = name
+    .replace(/[\\/]/g, '_')
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '')
+    .replace(/^\.+/, '')
+    .trim()
+    .slice(0, 200)
+  return clean || 'attachment'
+}

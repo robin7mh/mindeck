@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { errorMessage, ipc, onEvent } from '@shared/ipc/client'
-import type { MailAccount, MailEnvelope, MailFolder, MailFolderRole, MailMoveTarget } from '@shared/types/mail'
+import type { MailAccount, MailDraft, MailEnvelope, MailFolder, MailFolderRole, MailMoveTarget, MailOutgoing } from '@shared/types/mail'
 import { getT } from '@/lib/i18n'
 
 /** What the list shows: one account's folder, or every account's (All Inboxes: `accountId: 'all'`). */
@@ -29,6 +29,10 @@ interface MailState {
   error?: string
   /** The account being set up or changed (`new`), shown instead of a message. */
   setup?: 'new' | string
+  /** The mail being written, shown instead of a message. */
+  compose?: MailDraft
+  /** Mail on its way, sent or not sent: shown at the bottom until it went (or was dismissed). */
+  outgoing: MailOutgoing[]
   /** Loads and follows the accounts and the open box; returns the unsubscribe. */
   connect: () => () => void
   loadAccounts: () => Promise<void>
@@ -40,6 +44,15 @@ interface MailState {
   search: (query: string) => Promise<void>
   flag: (ids: string[], change: { seen?: boolean; flagged?: boolean }) => Promise<void>
   move: (ids: string[], to: MailMoveTarget) => Promise<void>
+  /** A new mail, a reply (to all), a forward, or a draft from Drafts to go on writing — opened in the composer. */
+  write: (req: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }) => Promise<void>
+  /** A mail went to the core to be sent (or changed on its way): shown, or updated. */
+  track: (out: MailOutgoing) => void
+  /** Not sent after all: back in the composer. */
+  undo: (id: string) => Promise<void>
+  /** A mail that wasn't sent, opened again. */
+  reopen: (id: string) => Promise<void>
+  dismiss: (id: string) => void
 }
 
 /** A mail error in the UI's language (the core's own words where there is none). */
@@ -79,6 +92,7 @@ export const useMail = create<MailState>((set, get) => {
     query: '',
     results: null,
     searching: false,
+    outgoing: [],
 
     connect: () => {
       void get()
@@ -97,8 +111,13 @@ export const useMail = create<MailState>((set, get) => {
           const inbox = get().folders[accountId]?.find((f) => f.role === 'inbox')?.path ?? 'INBOX'
           const shown = box.accountId === 'all' ? folder === inbox : box.accountId === accountId && (box.folder ?? inbox) === folder
           if (shown) later()
-        })
+        }),
+        onEvent('mail:outbox', (out) => get().track(out))
       ]
+      // Not sent in an earlier run (or still waiting): shown again.
+      void ipc('mail:outbox')
+        .then((list) => list.forEach((out) => get().track(out)))
+        .catch(() => {})
       return () => {
         window.clearTimeout(reload)
         offs.forEach((off) => off())
@@ -164,7 +183,8 @@ export const useMail = create<MailState>((set, get) => {
       }
     },
 
-    select: (id) => set({ selected: id, setup: undefined }),
+    // A message to read: the composer closes (it saves itself as it goes).
+    select: (id) => set({ selected: id, setup: undefined, compose: undefined }),
 
     search: async (query) => {
       set({ query })
@@ -190,6 +210,42 @@ export const useMail = create<MailState>((set, get) => {
         set({ error: mailError(err) })
       }
     },
+
+    write: async (req) => {
+      try {
+        const draft = await ipc('mail:compose', req)
+        set({ compose: draft, setup: undefined, error: undefined })
+      } catch (err) {
+        set({ error: mailError(err) })
+      }
+    },
+
+    track: (out) =>
+      set((s) => {
+        const known = s.outgoing.some((o) => o.id === out.id)
+        return { outgoing: known ? s.outgoing.map((o) => (o.id === out.id ? out : o)) : [...s.outgoing, out] }
+      }),
+
+    undo: async (id) => {
+      try {
+        const draft = await ipc('mail:undoSend', { id })
+        set((s) => ({ compose: draft, setup: undefined, outgoing: s.outgoing.filter((o) => o.id !== id) }))
+      } catch (err) {
+        // Too late (it is on its way): the toast says why — the core tells when it went.
+        set((s) => ({ outgoing: s.outgoing.map((o) => (o.id === id ? { ...o, undoMs: 0, error: (err as { code: string }).code, message: mailError(err) } : o)) }))
+      }
+    },
+
+    reopen: async (id) => {
+      try {
+        const draft = await ipc('mail:saveDraft', { id })
+        set((s) => ({ compose: draft, setup: undefined, outgoing: s.outgoing.filter((o) => o.id !== id) }))
+      } catch (err) {
+        set((s) => ({ error: mailError(err), outgoing: s.outgoing.filter((o) => o.id !== id) }))
+      }
+    },
+
+    dismiss: (id) => set((s) => ({ outgoing: s.outgoing.filter((o) => o.id !== id) })),
 
     move: async (ids, to) => {
       const { items, results, selected } = get()

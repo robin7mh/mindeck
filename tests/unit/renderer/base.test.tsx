@@ -373,14 +373,16 @@ describe('data & shared constants', () => {
       'passwords:prompts',
       'mail:changed',
       'mail:status',
-      'mail:open'
+      'mail:open',
+      'mail:outbox'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
     // Mail stays on the desktop until the phone shows it (phase 3).
-    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open'])
-    // Mail reaches the owner's devices only (admin); setting up an account, its password and opening attachments: the desktop.
-    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment']
+    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open', 'mail:outbox'])
+    // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
+    // this machine's files by path: the desktop.
+    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('mail:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopMail.includes(channel) ? 'desktop' : 'admin')
     // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
     // the device list and the desktop browser's bars never leave the desktop — nor do their events.

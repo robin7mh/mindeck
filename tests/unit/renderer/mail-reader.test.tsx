@@ -29,9 +29,10 @@ function core(thread: MailEnvelope[], messages: Record<string, Partial<MailMessa
     'mail:list': vi.fn(() => ({ items: [], more: false })),
     'mail:attachment': vi.fn(({ action }: { action: string }): string => (action === 'save' ? '/Users/test/Downloads/rechnung.pdf' : '/tmp/mindeck-mail/x/rechnung.pdf')),
     'mail:allowImages': vi.fn(),
+    'mail:compose': vi.fn(() => ({ id: 'd1' })),
     ...over
   }
-  useMail.setState({ accounts: [account({ id: 'a' })], folders: { a: [inboxOf('a'), folder('a', 'Spam', { role: 'junk' })] } })
+  useMail.setState({ accounts: [account({ id: 'a' })], folders: { a: [inboxOf('a'), folder('a', 'Spam', { role: 'junk' }), folder('a', 'Drafts', { role: 'drafts' })] } })
   return { bridge: installBridge(routes), routes }
 }
 
@@ -138,8 +139,15 @@ describe('MailReader', () => {
     expect(screen.queryByText('1 messages')).toBeNull()
     expect(routes['mail:flag']).not.toHaveBeenCalled() // read already
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
-    expect(screen.getByText(/Writing mail comes next/)).toBeInTheDocument()
+    // Reply, to all, forward: the core fills in the draft, the composer opens with it.
+    for (const [name, kind] of [['Reply', 'reply'], ['Reply All', 'replyAll'], ['Forward', 'forward']] as const) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      await settle()
+      expect(routes['mail:compose']).toHaveBeenLastCalledWith({ reply: { id: 'm1', kind } })
+    }
+    expect(useMail.getState().compose).toMatchObject({ id: 'd1' })
+    // Not in Drafts: nothing to edit.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Mark as unread' }))
     expect(routes['mail:flag']).toHaveBeenLastCalledWith({ ids: ['m1'], seen: false })
     expect(screen.getByRole('button', { name: 'Mark as read' })).toBeInTheDocument() // the list's state, at once
@@ -164,6 +172,17 @@ describe('MailReader', () => {
     expect(routes['mail:move']).toHaveBeenLastCalledWith({ ids: ['m2'], to: 'archive' })
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(routes['mail:move']).toHaveBeenLastCalledWith({ ids: ['m2'], to: 'trash' })
+  })
+
+  it('a draft in Drafts opens in the composer to go on writing', async () => {
+    const draft = env({ id: 'dr1', folder: 'Drafts' })
+    const { routes } = core([draft])
+    useMail.setState({ items: [draft] })
+    render(<MailReader id="dr1" />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await settle()
+    expect(routes['mail:compose']).toHaveBeenCalledWith({ draft: 'dr1' })
   })
 
   it('a message not in the cache (a hit on the server) shows alone; one that is gone says so', async () => {

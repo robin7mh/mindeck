@@ -1,7 +1,7 @@
 // An IMAP server in memory, as far as MailSession sees one: folders with UIDVALIDITY, UIDs,
 // flags and CONDSTORE mod-sequences; sessions that can be dropped; any command made to fail once.
 import type { MailFolderRole, MailServer } from '@shared/types/mail'
-import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFlags, RemoteFolder } from '../../../../electron/main/services/mail/types'
+import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFlags, RemoteFolder, SmtpEnvelope } from '../../../../electron/main/services/mail/types'
 
 interface Stored {
   env: RemoteEnvelope
@@ -20,14 +20,31 @@ export interface FakeFolder {
   messages: Map<number, Stored>
 }
 
-type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'watch' | 'settle'
+type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'append' | 'expunge' | 'watch' | 'settle' | 'send'
+
+/** A mail the SMTP side took. */
+export interface SentMail {
+  server: MailServer
+  envelope: SmtpEnvelope
+  raw: Buffer
+}
+
+/** A header of a raw message, unfolded (`Message-ID`, `Subject` …). */
+export function headerOf(raw: Buffer | string, name: string): string | undefined {
+  const head = raw.toString().split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ')
+  return new RegExp(`^${name}:[ \t]*(.*)$`, 'im').exec(head)?.[1].trim()
+}
 
 export class FakeMailServer {
   folders = new Map<string, FakeFolder>()
   sessions: FakeSession[] = []
   gmail = false
   condstore = true
+  /** APPEND tells the new UID (UIDPLUS). */
+  uidplus = true
   password = 'pw'
+  /** What was sent through SMTP. */
+  sent: SentMail[] = []
   username = 'max@example.com'
   /** Commands seen, in order (`open INBOX`, `search INBOX {...}`). */
   log: string[] = []
@@ -115,6 +132,11 @@ export class FakeMailServer {
       verifySmtp: async (_server: MailServer, creds: MailCredentials) => {
         smtp.push(creds)
         if (creds.password !== this.password) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
+      },
+      send: async (server: MailServer, creds: MailCredentials, envelope: SmtpEnvelope, raw: Buffer) => {
+        await this.step('send', envelope.to.join(','))
+        if (creds.password !== this.password) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
+        this.sent.push({ server, envelope, raw })
       }
     }
   }
@@ -198,6 +220,7 @@ export class FakeSession implements MailSession {
     if (query.before) hits = hits.filter((e) => e.date < query.before!.getTime())
     if (query.text) hits = hits.filter((e) => e.subject.toLowerCase().includes(query.text!.toLowerCase()))
     if (query.gmail) hits = hits.filter((e) => e.subject.toLowerCase().includes(query.gmail!.toLowerCase()))
+    if (query.messageId) hits = hits.filter((e) => e.messageId === query.messageId)
     return hits.map((e) => e.uid)
   }
 
@@ -246,6 +269,20 @@ export class FakeSession implements MailSession {
       const next = target.next++
       target.messages.set(next, { ...m, env: { ...m.env, uid: next } })
     }
+  }
+
+  async append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined> {
+    await this.server.step('append', `${path} ${flags.join(',')}`)
+    this.alive()
+    const subject = headerOf(raw, 'Subject') ?? ''
+    const uid = this.server.deliver(path, { messageId: headerOf(raw, 'Message-ID'), subject, flags: [...flags], size: raw.length }, raw.toString())
+    return this.server.uidplus ? uid : undefined
+  }
+
+  async expunge(path: string, uids: number[]): Promise<void> {
+    await this.server.step('expunge', `${path} ${uids.join(',')}`)
+    this.alive()
+    for (const uid of uids) this.server.expunge(path, uid)
   }
 
   async watch(path: string): Promise<void> {

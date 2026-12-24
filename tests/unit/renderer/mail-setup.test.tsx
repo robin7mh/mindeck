@@ -212,7 +212,22 @@ describe('AccountSetup', () => {
     expect(await save([['Outgoing (SMTP) Server', 'smtp2.example.com'], ['User name', 'other']])).toEqual({ id: 'a', name: 'Test', smtp: { ...a.smtp, host: 'smtp2.example.com' }, username: 'other' })
     // No user name: the one it has.
     expect(await save([['User name', '']])).toEqual({ id: 'a', name: 'Test' })
-    expect(done).toHaveBeenCalledTimes(5)
+    // A signature (no new sign-in either).
+    expect(await save([['Signature', 'Viele Grüße\nTest']])).toEqual({ id: 'a', name: 'Test', signature: 'Viele Grüße\nTest' })
+    expect(done).toHaveBeenCalledTimes(6)
+    // One it has: kept as it is, or taken away ('').
+    const signed = { ...a, signature: 'Gruß' }
+    const view = render(<AccountSetup account={signed} onDone={done} />)
+    expect(input('Signature').value).toBe('Gruß')
+    fireEvent.click(submit())
+    await settle()
+    expect(routes['mail:updateAccount'].mock.lastCall![0]).toEqual({ id: 'a', name: 'Test' })
+    view.unmount()
+    render(<AccountSetup account={signed} onDone={done} />)
+    type('Signature', '')
+    fireEvent.click(submit())
+    await settle()
+    expect(routes['mail:updateAccount'].mock.lastCall![0]).toEqual({ id: 'a', name: 'Test', signature: '' })
   })
 
   it('removes an account after asking — and says why when it can’t', async () => {

@@ -60,6 +60,21 @@ const mailAddress = z.string().trim().min(3).max(254).regex(/^[^\s@]+@[^\s@]+\.[
 const mailId = z.string().min(1).max(2000)
 const mailIds = z.array(mailId).min(1).max(1000)
 const mailRole = z.enum(['inbox', 'sent', 'drafts', 'archive', 'trash', 'junk', 'all', 'flagged'])
+const mailPerson = z.object({ name: text(200).optional(), address: mailAddress })
+const mailPeople = z.array(mailPerson).max(500)
+/** A draft's changes (MailDraftUpdate): a subject as long as a header line may be, 5 MB of text. */
+const mailDraftUpdate = z.object({
+  id,
+  accountId: id.optional(),
+  to: mailPeople.optional(),
+  cc: mailPeople.optional(),
+  bcc: mailPeople.optional(),
+  subject: text(998).optional(),
+  text: text(5_000_000).optional(),
+  quote: z.null().optional(),
+  attachments: z.array(id).max(100).optional(),
+  close: z.boolean().optional()
+})
 
 /** `@` references and images of a message to an agent (the service checks paths and sizes again). */
 const composerRef = z.object({ kind: z.enum(['file', 'folder', 'note', 'tab']), path, label: text(500).optional() })
@@ -643,6 +658,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'mail:updateAccount': z.object({
     id,
     name: text(200).optional(),
+    signature: text(5000).optional(),
     password: z.string().min(1).max(1024).optional(),
     username: z.string().trim().min(1).max(320).optional(),
     imap: mailServer.optional(),
@@ -671,6 +687,25 @@ export const REQUEST_SCHEMAS: Schemas = {
   'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
   'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
   'mail:allowImages': z.object({ address: mailAddress }),
+  'mail:compose': z.object({
+    accountId: id.optional(),
+    reply: z.object({ id: mailId, kind: z.enum(['reply', 'replyAll', 'forward']) }).optional(),
+    draft: mailId.optional()
+  }),
+  'mail:saveDraft': mailDraftUpdate,
+  // 25 MB as base64 (the core checks the whole mail's size again).
+  'mail:attach': z.object({
+    draftId: id,
+    filename: z.string().trim().min(1).max(255),
+    contentType: z.string().max(200).regex(/^[\w.+-]+\/[\w.+-]+$/).optional(),
+    data: z.string().max(35_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/)
+  }),
+  'mail:attachFile': z.object({ draftId: id, path: z.string().min(1).max(4096) }),
+  'mail:discardDraft': z.object({ id }),
+  'mail:send': mailDraftUpdate,
+  'mail:undoSend': z.object({ id }),
+  'mail:outbox': none,
+  'mail:contacts': z.object({ query: text(200), limit: z.number().int().min(1).max(50).optional() }),
 
   'finder:places': none,
   'finder:list': z

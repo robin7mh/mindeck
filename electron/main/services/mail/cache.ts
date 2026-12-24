@@ -34,6 +34,7 @@ export interface CachedFolder {
 export type QueuedOp =
   | { kind: 'flag'; path: string; uidValidity: string; uids: number[]; add: string[]; remove: string[] }
   | { kind: 'move'; path: string; uidValidity: string; uids: number[]; to: string }
+  | { kind: 'expunge'; path: string; uidValidity: string; uids: number[] }
 
 /** The folder's directory name: the path can hold anything (`/`, `[Gmail]`, umlauts). */
 export function folderKey(path: string): string {
@@ -55,6 +56,8 @@ export class MailCache {
   private dirty = new Set<string>()
   /** Counts each folder's changes that show (messages, flags, previews): a sync tells the app only when it moved. */
   private versions = new Map<string, number>()
+  /** A folder's bodies being removed (started over): a body saved meanwhile waits for it, or it would go too. */
+  private clearing = new Map<string, Promise<void>>()
   private timer?: NodeJS.Timeout
   private writing: Promise<void> = Promise.resolve()
 
@@ -126,7 +129,11 @@ export class MailCache {
   reset(path: string, uidValidity: string, since: number): CachedFolder {
     const entry: CachedFolder = { meta: { path, uidValidity, exists: 0, since }, items: new Map() }
     this.folders.set(path, entry)
-    void rm(join(this.folderDir(path), 'bodies'), { recursive: true, force: true })
+    // Settled either way: a body saved after it is written all the same.
+    const cleared: Promise<void> = Promise.allSettled([rm(join(this.folderDir(path), 'bodies'), { recursive: true, force: true })]).then(() => {
+      if (this.clearing.get(path) === cleared) this.clearing.delete(path)
+    })
+    this.clearing.set(path, cleared)
     this.bump(path)
     return entry
   }
@@ -182,6 +189,7 @@ export class MailCache {
 
   async saveBody(path: string, uid: number, source: Buffer): Promise<void> {
     const dir = join(this.folderDir(path), 'bodies')
+    await this.clearing.get(path)
     await mkdir(dir, { recursive: true, mode: 0o700 })
     await writeFile(join(dir, `${uid}.eml`), source, { mode: 0o600 })
   }

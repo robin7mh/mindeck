@@ -329,3 +329,78 @@ describe('useMail', () => {
     expect(list).toHaveBeenCalled()
   })
 })
+
+describe('useMail: writing', () => {
+  const draft = (id: string) => ({ id, accountId: 'a', kind: 'new' as const, to: [], cc: [], bcc: [], subject: '', text: '', attachments: [], saved: 1, onServer: false })
+  const out = (id: string, over: object = {}) => ({ id, accountId: 'a', subject: `S ${id}`, to: [], state: 'waiting' as const, undoMs: 10_000, ...over })
+
+  it('opens a draft the core filled in (a reply, say); says why it could not', async () => {
+    const compose = vi.fn((req: { reply?: { id: string } }) => (req.reply?.id === 'gone' ? fail('gone', 'mail-gone') : draft('d1')))
+    installBridge({ 'mail:compose': compose })
+    useMail.setState({ setup: 'a', error: 'old' })
+    await useMail.getState().write({ reply: { id: 'm1', kind: 'reply' } })
+    expect(compose).toHaveBeenCalledWith({ reply: { id: 'm1', kind: 'reply' } })
+    expect(useMail.getState()).toMatchObject({ compose: { id: 'd1' }, setup: undefined, error: undefined })
+    // Reading a message closes it (it saved itself as it went).
+    useMail.getState().select('m2')
+    expect(useMail.getState().compose).toBeUndefined()
+    await useMail.getState().write({ reply: { id: 'gone', kind: 'forward' } })
+    expect(useMail.getState()).toMatchObject({ compose: undefined, error: 'This message is no longer there.' })
+  })
+
+  it('follows mail on its way: shown, updated, undone, opened again or dismissed', async () => {
+    installBridge({
+      'mail:undoSend': ({ id }: { id: string }) => (id === 'late' ? fail('too late', 'mail-sent-already') : id === 'odd' ? fail('?') : draft(id)),
+      'mail:saveDraft': ({ id }: { id: string }) => (id === 'gone' ? fail('gone', 'mail-draft-gone') : draft(id))
+    })
+    const s = () => useMail.getState()
+    s().track(out('x'))
+    s().track(out('late'))
+    s().track(out('x', { state: 'sending', undoMs: undefined }))
+    expect(s().outgoing.map((o) => [o.id, o.state])).toEqual([
+      ['x', 'sending'],
+      ['late', 'waiting']
+    ])
+    // Too late: the toast says why, and stops counting.
+    await s().undo('late')
+    expect(s().outgoing[1]).toMatchObject({ id: 'late', undoMs: 0, error: 'mail-sent-already', message: 'Too late — the message is already on its way.' })
+    s().track(out('odd'))
+    await s().undo('odd')
+    expect(s().outgoing.find((o) => o.id === 'odd')).toMatchObject({ error: 'error', message: '?' })
+    // Undone: back in the composer.
+    s().track(out('back'))
+    await s().undo('back')
+    expect(s().compose).toMatchObject({ id: 'back' })
+    expect(s().outgoing.some((o) => o.id === 'back')).toBe(false)
+    // Not sent: opened again; a draft that is gone says so.
+    s().track(out('f', { state: 'failed', error: 'mail-auth' }))
+    await s().reopen('f')
+    expect(s()).toMatchObject({ compose: { id: 'f' } })
+    s().track(out('gone', { state: 'failed' }))
+    await s().reopen('gone')
+    expect(s()).toMatchObject({ error: 'This draft no longer exists.' })
+    expect(s().outgoing.some((o) => o.id === 'gone')).toBe(false)
+    s().dismiss('x')
+    expect(s().outgoing.map((o) => o.id)).toEqual(['late', 'odd'])
+  })
+
+  it('on connect shows what the outbox still holds, then follows it; a core without one is fine', async () => {
+    const bridge = installBridge({
+      'mail:accounts': () => [],
+      'mail:outbox': () => [out('f', { state: 'failed', error: 'mail-unknown' })]
+    })
+    const off = useMail.getState().connect()
+    await settle()
+    expect(useMail.getState().outgoing).toMatchObject([{ id: 'f', state: 'failed' }])
+    bridge.emit('mail:outbox', out('n'))
+    expect(useMail.getState().outgoing.map((o) => o.id)).toEqual(['f', 'n'])
+    off()
+    expect(bridge.listenerCount('mail:outbox')).toBe(0)
+
+    useMail.setState({ outgoing: [] })
+    installBridge({ 'mail:accounts': () => [], 'mail:outbox': () => fail('old core') })
+    useMail.getState().connect()()
+    await settle()
+    expect(useMail.getState().outgoing).toEqual([])
+  })
+})

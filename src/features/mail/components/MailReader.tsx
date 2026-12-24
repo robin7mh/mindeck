@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, Download, ExternalLink, Flag, ImageOff, Mail, MailOpen, Paperclip, Reply, ShieldAlert, Trash2 } from 'lucide-react'
+import { Archive, Download, ExternalLink, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
 import { ipc } from '@shared/ipc/client'
 import type { MailAddress, MailEnvelope, MailMessage } from '@shared/types/mail'
 import { cn } from '@/lib/cn'
@@ -200,13 +200,11 @@ export function MailReader({ id }: { id: string }) {
   const [thread, setThread] = useState<MailEnvelope[]>([])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string>()
-  const [soon, setSoon] = useState(false)
   const current = useMail((s) => [...s.items, ...(s.results ?? [])].find((e) => e.id === id))
 
   useEffect(() => {
     let live = true
     setError(undefined)
-    setSoon(false)
     const show = (list: MailEnvelope[]) => {
       if (!live) return
       setThread(list)
@@ -229,13 +227,26 @@ export function MailReader({ id }: { id: string }) {
   const seen = target?.seen ?? true
   const flagged = target?.flagged ?? false
   const store = useMail.getState()
-  const inJunk = target ? useMail.getState().folders[target.accountId]?.find((f) => f.path === target.folder)?.role === 'junk' : false
+  const role = target ? store.folders[target.accountId]?.find((f) => f.path === target.folder)?.role : undefined
+  const inJunk = role === 'junk'
+  const reply = (kind: 'reply' | 'replyAll' | 'forward') => void store.write({ reply: { id, kind } })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-hud/40 px-2">
-        <button type="button" aria-label={m.reply} title={m.reply} onClick={() => setSoon(true)} className={tool}>
+        {role === 'drafts' && (
+          <button type="button" aria-label={m.editDraft} title={m.editDraft} onClick={() => void store.write({ draft: id })} className={tool}>
+            <Pencil size={15} />
+          </button>
+        )}
+        <button type="button" aria-label={m.reply} title={`${m.reply} (R)`} onClick={() => reply('reply')} className={tool}>
           <Reply size={15} />
+        </button>
+        <button type="button" aria-label={m.replyAll} title={`${m.replyAll} (A)`} onClick={() => reply('replyAll')} className={tool}>
+          <ReplyAll size={15} />
+        </button>
+        <button type="button" aria-label={m.forward} title={`${m.forward} (F)`} onClick={() => reply('forward')} className={tool}>
+          <Forward size={15} />
         </button>
         <span className="mx-1 h-4 w-px bg-hud/50" />
         <button type="button" aria-label={m.archive} title={`${m.archive} (E)`} onClick={() => void store.move([id], 'archive')} className={tool}>
@@ -256,7 +267,6 @@ export function MailReader({ id }: { id: string }) {
         </button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {soon && <p className="rounded-md border border-hud/40 bg-elevated/30 px-3 py-2 font-sans text-[12px] text-text-secondary">{m.replySoon}</p>}
         {error && <p className="font-sans text-[12.5px] text-danger">{error}</p>}
         {thread[0] && (
           <header className="flex items-baseline gap-2 px-1">

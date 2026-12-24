@@ -95,6 +95,14 @@ describe('MailCache', () => {
     expect([...cache.folder('INBOX')!.items.keys()]).toEqual([2])
     cache.reset('INBOX', '8', 0)
     await vi.waitFor(async () => expect(await cache.hasBody('INBOX', 2)).toBe(false))
+
+    // A body saved right after a reset (twice in a row) waits for the old ones to go, and stays.
+    await cache.saveBody('INBOX', 3, Buffer.from('alt'))
+    cache.reset('INBOX', '9', 0)
+    cache.reset('INBOX', '10', 0)
+    await cache.saveBody('INBOX', 3, Buffer.from('neu'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(String(await cache.body('INBOX', 3))).toBe('neu')
   })
 
   it('drops folders gone from the server, skips damaged files, and writes a moment later together', async () => {

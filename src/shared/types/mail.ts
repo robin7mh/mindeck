@@ -23,6 +23,8 @@ export type MailErrorCode =
   | 'mail-unreachable' // the server can't be reached (offline, wrong name)
   | 'mail-timeout'
   | 'mail-server' // the server answered with an error
+  | 'mail-too-large' // the mail is bigger than the server takes
+  | 'mail-rejected' // the server refused a recipient or the mail
 
 export interface MailAccountStatus {
   state: 'connecting' | 'online' | 'offline' | 'error'
@@ -46,6 +48,8 @@ export interface MailAccount {
   /** What the provider needs (an app password, IMAP turned on) — explained when signing in fails. */
   hint?: MailHint
   help?: string
+  /** Put under every new mail, reply and forward (plain text). */
+  signature?: string
   added: number
   status: MailAccountStatus
 }
@@ -64,6 +68,8 @@ export interface MailAccountInput {
 export interface MailAccountUpdate {
   id: string
   name?: string
+  /** '' takes it away. */
+  signature?: string
   password?: string
   username?: string
   imap?: MailServer
@@ -170,3 +176,76 @@ export interface MailMessage extends MailEnvelope {
 }
 
 export type MailMoveTarget = 'archive' | 'trash' | 'junk' | 'inbox' | { folder: string }
+
+/** What a draft answers: the message replied to (one sender or all) or forwarded. */
+export type MailDraftKind = 'new' | 'reply' | 'replyAll' | 'forward'
+
+/** The message replied to or forwarded, shown below what the user writes — sent along unless taken out. */
+export interface MailQuote {
+  /** "Am 23.12.2026 um 14:00 schrieb Lena Berger <lena@example.com>:", or a forward's header lines. */
+  header: string
+  /** The original's text: quoted with "> " in a reply, as it is in a forward (the HTML part keeps its HTML). */
+  text: string
+}
+
+export interface MailDraftAttachment {
+  /** The core's id for the file kept with the draft. */
+  id: string
+  filename: string
+  contentType: string
+  size: number
+}
+
+/**
+ * A mail being written, kept by the core until it is sent: here at every save, in the account's
+ * Drafts folder on the server a moment later. Replies and forwards come prefilled (`mail:compose`).
+ */
+export interface MailDraft {
+  id: string
+  /** The account it goes from (a reply: the one the mail came to). */
+  accountId: string
+  kind: MailDraftKind
+  to: MailAddress[]
+  cc: MailAddress[]
+  bcc: MailAddress[]
+  subject: string
+  /** What the user writes, the signature with it. Markdown is fine: the HTML part is made from it. */
+  text: string
+  quote?: MailQuote
+  attachments: MailDraftAttachment[]
+  /** Last saved, here. */
+  saved: number
+  /** The copy in the Drafts folder is as new as this save (false: not yet, or offline). */
+  onServer: boolean
+}
+
+/** A draft's changes: only what is given changes. `quote: null` takes the quote out; `attachments` keeps those ids (the rest go). */
+export interface MailDraftUpdate {
+  id: string
+  accountId?: string
+  to?: MailAddress[]
+  cc?: MailAddress[]
+  bcc?: MailAddress[]
+  subject?: string
+  text?: string
+  quote?: null
+  attachments?: string[]
+  /** The composer closes: the Drafts folder gets it now, not in a moment. */
+  close?: boolean
+}
+
+/** A mail on its way: sent once the undo time is over, unless taken back (`mail:undoSend`). */
+export interface MailOutgoing {
+  /** The draft's id. */
+  id: string
+  accountId: string
+  subject: string
+  to: MailAddress[]
+  /** `waiting`: undo still possible; `failed`: not sent — the draft is kept to send again. */
+  state: 'waiting' | 'sending' | 'sent' | 'failed'
+  /** While waiting: how long undo stays possible, from now (the core's own timer decides, not a clock). */
+  undoMs?: number
+  /** Why it failed (MailErrorCode, or `mail-unknown`: it may have gone out — the app couldn't tell). */
+  error?: string
+  message?: string
+}

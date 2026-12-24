@@ -56,6 +56,8 @@ export interface MailQuery {
   gmail?: string
   /** A UID set (`5:*`, `1,4:9`). */
   uids?: string
+  /** The message with this Message-ID header. */
+  messageId?: string
 }
 
 /**
@@ -79,6 +81,10 @@ export interface MailSession {
   source(path: string, uid: number): Promise<Buffer | null>
   setFlags(path: string, uids: number[], add: string[], remove: string[]): Promise<void>
   move(path: string, uids: number[], to: string): Promise<void>
+  /** A message put into a folder (a draft, a sent copy); its UID where the server tells (UIDPLUS). */
+  append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined>
+  /** Messages gone for good (flagged deleted, then expunged — only these, where the server can). */
+  expunge(path: string, uids: number[]): Promise<void>
   /** The folder IDLE watches between commands (the inbox). */
   watch(path: string): Promise<void>
   /** Back to the watched folder after commands in others — and a change for it, as what came meanwhile came unseen. */
@@ -86,8 +92,16 @@ export interface MailSession {
   close(): Promise<void>
 }
 
+/** Who an SMTP server hands a mail to: the sender, and every recipient (Bcc too). */
+export interface SmtpEnvelope {
+  from: string
+  to: string[]
+}
+
 export interface MailTransport {
   connect(server: MailServer, credentials: MailCredentials): Promise<MailSession>
   /** Signs in to the SMTP server once and leaves (account setup). */
   verifySmtp(server: MailServer, credentials: MailCredentials): Promise<void>
+  /** Sends a finished message as it is (`raw`: its headers and body, without Bcc). */
+  send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<void>
 }

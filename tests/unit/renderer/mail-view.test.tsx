@@ -266,6 +266,77 @@ describe('MailView', () => {
     expect(document.querySelector('[data-mail="2"]')).not.toBeNull()
   })
 
+  it('writes: a new mail from the box’s account (⌘N too), r / a / f on the selected one — in the reading pane', async () => {
+    const accounts = [account({ id: 'a' }), account({ id: 'b' })]
+    const compose = vi.fn((req: { reply?: { kind: string } }) => ({
+      id: `d-${req.reply?.kind ?? 'new'}`,
+      accountId: 'a',
+      kind: req.reply?.kind ?? 'new',
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: '',
+      text: '',
+      attachments: [],
+      saved: 1,
+      onServer: false
+    }))
+    mailbox(accounts, { a: [inboxOf('a')], b: [inboxOf('b')] }, [env({ id: '1' })], {
+      'mail:compose': compose,
+      'mail:saveDraft': vi.fn(),
+      'mail:outbox': vi.fn(() => [{ id: 'o', accountId: 'a', subject: 'Unterwegs', to: [], state: 'sending' }])
+    })
+    render(<MailView />)
+    await settle()
+    // Mail on its way (from an earlier run, say) shows at the bottom.
+    expect(screen.getByRole('status')).toHaveTextContent('Sending… · Unterwegs')
+
+    // All Inboxes: from the core's first account.
+    fireEvent.click(screen.getByRole('button', { name: 'New Message' }))
+    await settle()
+    expect(compose).toHaveBeenLastCalledWith({})
+    expect(screen.getByRole('region', { name: 'New Message' })).toBeInTheDocument()
+    // Reading a message closes it (saved as it went).
+    fireEvent.click(document.querySelector('[data-mail="1"]')!)
+    await settle()
+    expect(screen.queryByRole('region', { name: 'New Message' })).toBeNull()
+    for (const [k, kind] of [['r', 'reply'], ['a', 'replyAll'], ['f', 'forward']]) {
+      fireEvent.keyDown(list(), { key: k })
+      await settle()
+      expect(compose).toHaveBeenLastCalledWith({ reply: { id: '1', kind } })
+    }
+    expect(screen.getByRole('region', { name: 'Forward' })).toBeInTheDocument()
+
+    // In an account's box: from that account. Nothing selected: r / a / f do nothing.
+    act(() => useMail.getState().choose({ accountId: 'b', folder: 'INBOX' }))
+    await settle()
+    compose.mockClear()
+    for (const k of ['r', 'a', 'f', 'n']) fireEvent.keyDown(list(), { key: k })
+    fireEvent.keyDown(list(), { key: 'n', metaKey: true, shiftKey: true })
+    fireEvent.keyDown(list(), { key: 'n', ctrlKey: true, altKey: true })
+    fireEvent.keyDown(list(), { key: 'm', metaKey: true })
+    expect(compose).not.toHaveBeenCalled()
+    fireEvent.keyDown(list(), { key: 'N', ctrlKey: true })
+    await settle()
+    expect(compose).toHaveBeenLastCalledWith({ accountId: 'b' })
+    expect(screen.getByRole('region', { name: 'New Message' })).toBeInTheDocument()
+
+    // Closed with its focus: the list has the keys again, ⌘N right away — unless the focus went elsewhere.
+    const composer = screen.getByRole('region', { name: 'New Message' })
+    within(composer).getByRole('combobox', { name: 'To' }).focus()
+    fireEvent.keyDown(within(composer).getByRole('combobox', { name: 'To' }), { key: 'Escape' })
+    await settle()
+    expect(screen.queryByRole('region', { name: 'New Message' })).toBeNull()
+    expect(document.activeElement).toBe(list())
+    fireEvent.keyDown(document.activeElement!, { key: 'n', metaKey: true })
+    await settle()
+    const search = screen.getByRole('textbox', { name: 'Search mail' })
+    search.focus()
+    act(() => useMail.setState({ compose: undefined }))
+    await settle()
+    expect(document.activeElement).toBe(search)
+  })
+
   it('one account: its inbox, no All Inboxes; an error above the reading pane', async () => {
     mailbox([account({ id: 'a' })], { a: [inboxOf('a', 2)] }, [])
     render(<MailView />)

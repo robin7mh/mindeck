@@ -18,4 +18,13 @@ export function registerMailIpc(router: Router, mail: MailService): void {
   router.register('mail:search', ({ query, accountId }) => mail.search(query, accountId))
   router.register('mail:attachment', ({ id, part, action }) => mail.attachment(id, part, action))
   router.register('mail:allowImages', ({ address }) => mail.allowImages(address))
+  router.register('mail:compose', (req) => mail.compose(req))
+  router.register('mail:saveDraft', (update) => mail.saveDraft(update))
+  router.register('mail:attach', ({ draftId, filename, contentType, data }) => mail.attach(draftId, filename, contentType, data))
+  router.register('mail:attachFile', ({ draftId, path }) => mail.attachFile(draftId, path))
+  router.register('mail:discardDraft', ({ id }) => mail.discardDraft(id))
+  router.register('mail:send', (update) => mail.send(update))
+  router.register('mail:undoSend', ({ id }) => mail.undoSend(id))
+  router.register('mail:outbox', () => mail.outbox())
+  router.register('mail:contacts', ({ query, limit }) => mail.contacts(query, limit))
 }

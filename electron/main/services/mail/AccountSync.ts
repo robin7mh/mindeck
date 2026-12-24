@@ -30,6 +30,8 @@ export interface AccountSyncDeps {
   onChanged(path?: string): void
   /** New unread mail arrived in the inbox. */
   onNew(path: string, envelopes: CachedEnvelope[]): void
+  /** Connected (again) and synced: what waited for the server can go now (drafts, mail not sent). */
+  onOnline?(): void
   now?(): number
 }
 
@@ -137,6 +139,7 @@ export class AccountSync {
     this.setStatus({ state: 'online', syncedAt: this.now() })
     clearInterval(this.pollTimer)
     this.pollTimer = setInterval(() => void this.tick(), POLL_MS)
+    this.deps.onOnline?.()
     void this.prefetch()
   }
 
@@ -295,7 +298,7 @@ export class AccountSync {
     const cache = this.deps.cache
     for (const op of cache.queued()) {
       if (op.path !== path || op.uidValidity !== cache.folder(path)?.meta.uidValidity) continue
-      if (op.kind === 'move') cache.remove(path, op.uids)
+      if (op.kind !== 'flag') cache.remove(path, op.uids)
       else for (const uid of op.uids) this.flagLocally(path, uid, op.add, op.remove)
     }
   }
@@ -352,6 +355,32 @@ export class AccountSync {
     this.enqueue({ kind: 'move', path, uidValidity: folder.meta.uidValidity, uids, to })
   }
 
+  /**
+   * Messages gone for good (a draft's old copy): here at once, on the server when it is reachable.
+   * `uidValidity`: the folder's when the UIDs were known — started over since, nothing goes.
+   */
+  expunge(path: string, uidValidity: string, uids: number[]): void {
+    if (this.deps.cache.folder(path)?.meta.uidValidity === uidValidity) this.deps.cache.remove(path, uids)
+    this.enqueue({ kind: 'expunge', path, uidValidity, uids })
+  }
+
+  /**
+   * A message put into a folder (a draft, the copy of a sent mail), and where it is now: the
+   * folder selected first, so its UID is known even where the server doesn't tell (no UIDPLUS) —
+   * else found by its Message-ID.
+   */
+  async append(path: string, raw: Buffer, flags: string[], messageId?: string): Promise<{ uidValidity: string; uid?: number }> {
+    const placed = await this.run(async (s) => {
+      const state = await s.open(path)
+      let uid = await s.append(path, raw, flags)
+      if (uid === undefined && messageId) uid = (await s.search(path, { messageId })).at(-1)
+      return { uidValidity: state.uidValidity, uid }
+    })
+    // A folder being looked at shows it (the others when they are opened).
+    if (this.deps.cache.folder(path)) void this.syncFolder(path).catch(() => {})
+    return placed
+  }
+
   private enqueue(op: QueuedOp): void {
     this.deps.cache.setQueue([...this.deps.cache.queued(), op])
     this.deps.onChanged(op.path)
@@ -377,7 +406,8 @@ export class AccountSync {
           // The folder started over meanwhile: its UIDs mean other messages now.
           if (state.uidValidity !== job.uidValidity) return
           if (job.kind === 'flag') await s.setFlags(job.path, job.uids, job.add, job.remove)
-          else await s.move(job.path, job.uids, job.to)
+          else if (job.kind === 'move') await s.move(job.path, job.uids, job.to)
+          else await s.expunge(job.path, job.uids)
         })
       } catch (err) {
         if (!this.session) return

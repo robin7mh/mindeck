@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { simpleParser } from 'mailparser'
 import { SMTPServer } from 'smtp-server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcEvents } from '@shared/ipc/contract'
@@ -36,6 +37,8 @@ describe('mail against a real IMAP server', () => {
   let dir: string
   let mail: MailService
   let events: { channel: keyof IpcEvents; payload: unknown }[]
+  /** What the SMTP server took: who from and to (the envelope), and the mail as it came. */
+  let received: { from: string; to: string[]; raw: Buffer }[]
   const notify = vi.fn()
   const secrets = new Map<string, string>()
 
@@ -66,6 +69,7 @@ describe('mail against a real IMAP server', () => {
       ])
     })
     await new Promise<void>((resolve) => imap.listen(0, resolve))
+    received = []
     smtp = new SMTPServer({
       secure: true,
       key,
@@ -74,6 +78,15 @@ describe('mail against a real IMAP server', () => {
       onAuth(auth, _session, cb) {
         if (auth.username === 'testuser' && auth.password === 'testpass') cb(null, { user: 'testuser' })
         else cb(new Error('Invalid username or password'))
+      },
+      onData(stream, session, cb) {
+        const chunks: Buffer[] = []
+        stream.on('data', (c: Buffer) => chunks.push(c))
+        stream.on('end', () => {
+          const from = session.envelope.mailFrom
+          received.push({ from: from ? from.address : '', to: session.envelope.rcptTo.map((r) => r.address), raw: Buffer.concat(chunks) })
+          cb()
+        })
       }
     })
     await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', resolve))
@@ -89,7 +102,8 @@ describe('mail against a real IMAP server', () => {
       locale: () => 'de',
       transport: createImapTransport({ tls: { ca: cert } }),
       downloads: join(dir, 'Downloads'),
-      openPath: vi.fn(async () => {})
+      openPath: vi.fn(async () => {}),
+      undoMs: 300
     })
     await mail.init()
   })
@@ -216,6 +230,70 @@ describe('mail against a real IMAP server', () => {
     await vi.waitFor(() => expect(mail.accounts()[0].status.state).toBe('online'), { timeout: 10_000 })
     imap.appendMessage('INBOX', [], new Date(), rawMail({ subject: 'Nach der Pause' }))
     await vi.waitFor(async () => expect((await mail.list({ accountId: account.id, role: 'inbox' })).items[0].subject).toBe('Nach der Pause'), { timeout: 5000 })
+  })
+
+  it('answers: the draft in Drafts while written, sent through SMTP in the conversation, the original answered — Gmail keeps Sent itself', async () => {
+    const account = await addAccount()
+    const { items } = await mail.list({ accountId: account.id, role: 'inbox' })
+    const original = items.find((e) => e.subject === 'Re: Angebot')!
+    const draft = await mail.compose({ reply: { id: original.id, kind: 'replyAll' } })
+    expect(draft).toMatchObject({ subject: 'Re: Angebot', to: [{ name: 'Max Beispiel', address: 'max@example.com' }] })
+    await mail.saveDraft({ id: draft.id, text: 'Passt, danke! Grüße', close: true })
+    await vi.waitFor(() => expect(imap.getMailbox('[Gmail]/Drafts').messages).toHaveLength(1), { timeout: 5000 })
+    expect(imap.getMailbox('[Gmail]/Drafts').messages[0].flags).toEqual(expect.arrayContaining(['\\Draft', '\\Seen']))
+
+    const sentBefore = imap.getMailbox('[Gmail]/Sent Mail').messages.length
+    await mail.send({ id: draft.id })
+    await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 5000 })
+    expect(received[0]).toMatchObject({ from: 'testuser@example.com', to: ['max@example.com'] })
+    const got = await simpleParser(received[0].raw)
+    expect(got.subject).toBe('Re: Angebot')
+    expect(got.inReplyTo).toBe('<a2@example.com>')
+    expect(got.references).toEqual(['<a1@example.com>', '<a2@example.com>'])
+    expect(got.text).toContain('Passt, danke! Grüße')
+    expect(got.text).toContain('> Hallo, wie geht es dir?')
+    await vi.waitFor(() => expect(imap.getMailbox('INBOX').messages.find((m) => m.raw.includes('<a2@example.com>'))!.flags).toContain('\\Answered'), { timeout: 5000 })
+    await vi.waitFor(() => expect(imap.getMailbox('[Gmail]/Drafts').messages).toHaveLength(0), { timeout: 5000 })
+    expect(imap.getMailbox('[Gmail]/Sent Mail').messages).toHaveLength(sentBefore)
+  })
+
+  it('sends through a plain IMAP account (no UIDPLUS): umlauts, attachment, Bcc — the copy in Sent with the Bcc', async () => {
+    const plain = hoodiecrow({
+      secureConnection: true,
+      plugins: ['ID', 'IDLE', 'SPECIAL-USE', 'ENABLE'],
+      // (ASCII names: hoodiecrow doesn't decode IMAP's UTF-7 folder names — real servers and imapflow do.)
+      storage: { INBOX: { messages: [] }, '': { separator: '/', folders: { Gesendet: { 'special-use': '\\Sent' }, Entwuerfe: { 'special-use': '\\Drafts' } } } }
+    })
+    await new Promise<void>((resolve) => plain.listen(0, resolve))
+    try {
+      const account = await mail.addAccount({ email: 'testuser@example.com', password: 'testpass', username: 'testuser', name: 'Test', ...servers(), imap: { host: 'localhost', port: plain.address().port, security: 'tls' } })
+      await vi.waitFor(() => expect(mail.accounts()[0].status.syncedAt).toBeGreaterThan(0), { timeout: 10_000 })
+      const draft = await mail.compose({ accountId: account.id })
+      await mail.attach(draft.id, 'Übersicht.txt', 'text/plain', Buffer.from('Zahlen für März').toString('base64'))
+      await mail.saveDraft({ id: draft.id, to: [{ name: 'Jörg Müller', address: 'joerg@example.org' }], bcc: [{ address: 'chef@example.org' }], subject: 'Grüße aus Köln', text: 'Hallo **Jörg**', close: true })
+      await vi.waitFor(() => expect(plain.getMailbox('Entwuerfe').messages).toHaveLength(1), { timeout: 5000 })
+      // Changed once more: the copy is replaced, found without UIDPLUS.
+      await mail.saveDraft({ id: draft.id, text: 'Hallo **Jörg**, anbei die Zahlen.', close: true })
+      await vi.waitFor(() => expect(plain.getMailbox('Entwuerfe').messages.map((m) => m.raw.includes('anbei'))).toEqual([true]), { timeout: 5000 })
+      await mail.send({ id: draft.id })
+      await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 5000 })
+      expect(received[0].to).toEqual(['joerg@example.org', 'chef@example.org'])
+      const got = await simpleParser(received[0].raw)
+      expect(got.subject).toBe('Grüße aus Köln')
+      expect(got.bcc).toBeUndefined()
+      expect(got.html).toContain('Hallo <strong>Jörg</strong>, anbei die Zahlen.')
+      expect(got.attachments.map((a) => [a.filename, a.content.toString()])).toEqual([['Übersicht.txt', 'Zahlen für März']])
+      await vi.waitFor(() => expect(plain.getMailbox('Gesendet').messages).toHaveLength(1), { timeout: 5000 })
+      const copy = plain.getMailbox('Gesendet').messages[0]
+      expect(copy.flags).toContain('\\Seen')
+      const kept = await simpleParser(Buffer.from(copy.raw))
+      expect(kept.bcc && !Array.isArray(kept.bcc) && kept.bcc.value[0].address).toBe('chef@example.org')
+      expect(kept.messageId).toBe(got.messageId)
+      await vi.waitFor(() => expect(plain.getMailbox('Entwuerfe').messages).toHaveLength(0), { timeout: 5000 })
+    } finally {
+      await mail.dispose()
+      await new Promise<void>((resolve) => plain.close(resolve))
+    }
   })
 
   it('refuses a wrong password at once, with the reason', async () => {

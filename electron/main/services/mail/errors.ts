@@ -1,6 +1,20 @@
 import type { MailErrorCode } from '@shared/types/mail'
 
-export function mailError(code: MailErrorCode | 'mail-unknown-account' | 'mail-gone' | 'mail-no-folder' | 'mail-exists' | 'mail-not-found' | 'mail-unavailable', message: string): Error {
+/** What the core throws besides the servers' errors: each has its words in the app. */
+export type MailFailure =
+  | MailErrorCode
+  | 'mail-unknown-account'
+  | 'mail-gone'
+  | 'mail-no-folder'
+  | 'mail-exists'
+  | 'mail-not-found'
+  | 'mail-unavailable'
+  | 'mail-no-recipient'
+  | 'mail-sent-already'
+  | 'mail-draft-gone'
+  | 'mail-file'
+
+export function mailError(code: MailFailure, message: string): Error {
   return Object.assign(new Error(message), { code })
 }
 
@@ -39,6 +53,9 @@ export function classify(raw: unknown): { code: MailErrorCode; message: string }
   if (/basicauthblocked|basic auth(entication)? (is )?(disabled|blocked)|use oauth|xoauth2 required/.test(text)) return { code: 'mail-oauth', message }
   if (err.authenticationFailed === true || code === 'EAUTH' || code === 'AUTHENTICATIONFAILED') return { code: 'mail-auth', message }
   if (err.tlsFailed === true || /^(CERT_|ERR_TLS|ERR_SSL|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_|HOSTNAME_MISMATCH|ERR_TLS_CERT)/.test(code) || code === 'ETLS') return { code: 'mail-tls', message }
+  // SMTP: 552 (or 5.3.4) — too big; a recipient or the message refused (550, 553, 554 …).
+  if (err.responseCode === 552 || /5\.3\.4|message (size )?exceeds|too (large|big)|size limit/.test(text)) return { code: 'mail-too-large', message }
+  if (code === 'EENVELOPE' || (code === 'EMESSAGE' && typeof err.responseCode === 'number' && err.responseCode >= 500)) return { code: 'mail-rejected', message }
   if (TIMEOUT.has(code)) return { code: 'mail-timeout', message }
   if (UNREACHABLE.has(code) || code === 'ESOCKET') return { code: 'mail-unreachable', message }
   return { code: 'mail-server', message }
