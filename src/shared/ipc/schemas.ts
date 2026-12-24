@@ -49,6 +49,18 @@ const globs = z.array(z.string().min(1).max(500)).max(100).optional()
 
 /** A model or mode id an agent offers. */
 const optionId = z.string().min(1).max(200)
+
+// E-mail: a server is a host name (or IPv4 address) and a port, never plain text.
+const mailServer = z.object({
+  host: z.string().trim().min(1).max(253).regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i),
+  port: z.number().int().min(1).max(65_535),
+  security: z.enum(['tls', 'starttls'])
+})
+const mailAddress = z.string().trim().min(3).max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+const mailId = z.string().min(1).max(2000)
+const mailIds = z.array(mailId).min(1).max(1000)
+const mailRole = z.enum(['inbox', 'sent', 'drafts', 'archive', 'trash', 'junk', 'all', 'flagged'])
+
 /** `@` references and images of a message to an agent (the service checks paths and sizes again). */
 const composerRef = z.object({ kind: z.enum(['file', 'folder', 'note', 'tab']), path, label: text(500).optional() })
 const composerImage = z.object({
@@ -617,6 +629,48 @@ export const REQUEST_SCHEMAS: Schemas = {
   'passwords:fill': z.object({ tabId: id, id }),
   'passwords:answer': z.object({ id, answer: z.enum(['save', 'never', 'dismiss']) }),
   'passwords:dismiss': z.object({ tabId: id }),
+
+  'mail:accounts': none,
+  'mail:discover': z.object({ email: mailAddress }),
+  'mail:addAccount': z.object({
+    email: mailAddress,
+    password: z.string().min(1).max(1024),
+    name: text(200).optional(),
+    username: z.string().trim().min(1).max(320).optional(),
+    imap: mailServer.optional(),
+    smtp: mailServer.optional()
+  }),
+  'mail:updateAccount': z.object({
+    id,
+    name: text(200).optional(),
+    password: z.string().min(1).max(1024).optional(),
+    username: z.string().trim().min(1).max(320).optional(),
+    imap: mailServer.optional(),
+    smtp: mailServer.optional()
+  }),
+  'mail:removeAccount': z.object({ id }),
+  'mail:sync': z
+    .object({ accountId: id.optional(), folder: text(1000).optional() })
+    .optional()
+    .transform((v) => v ?? {}),
+  'mail:folders': z.object({ accountId: id }),
+  'mail:list': z.object({
+    accountId: id,
+    folder: z.string().min(1).max(1000).optional(),
+    role: mailRole.optional(),
+    before: epochMs.optional(),
+    limit: z.number().int().min(1).max(200).optional()
+  }),
+  'mail:thread': z.object({ id: mailId }),
+  'mail:message': z.object({ id: mailId, images: z.boolean().optional() }),
+  'mail:flag': z.object({ ids: mailIds, seen: z.boolean().optional(), flagged: z.boolean().optional() }),
+  'mail:move': z.object({
+    ids: mailIds,
+    to: z.union([z.enum(['archive', 'trash', 'junk', 'inbox']), z.object({ folder: z.string().min(1).max(1000) })])
+  }),
+  'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
+  'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
+  'mail:allowImages': z.object({ address: mailAddress }),
 
   'finder:places': none,
   'finder:list': z

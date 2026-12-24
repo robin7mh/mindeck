@@ -142,6 +142,7 @@ const h = vi.hoisted(() => ({
       relayWake: vi.fn(),
       status: () => ({ config: { keepAwake: h.relay.keepAwake }, relay: { state: h.relay.state } })
     },
+    mail: { resume: vi.fn() },
     dispose: vi.fn(async () => {}),
     router: { id: 'router', register: vi.fn() },
     browser: { hostEvents: vi.fn(() => ({ events: true, locale: () => 'en' as const })), attach: vi.fn(), detach: vi.fn(), openFromApp: vi.fn((): boolean => true) }
@@ -378,6 +379,7 @@ beforeEach(() => {
   h.relay = { state: 'online', keepAwake: false }
   h.core.server.relaySleep.mockClear()
   h.core.server.relayWake.mockClear()
+  h.core.mail.resume.mockClear()
 })
 afterEach(() => {
   Object.defineProperty(process, 'platform', { value: realPlatform })
@@ -392,6 +394,8 @@ describe('main process boot', () => {
     expect(h.core.server.relaySleep).toHaveBeenCalledTimes(1)
     fire('resume')
     expect(h.core.server.relayWake).toHaveBeenCalledTimes(1)
+    // Mail connects again at once, too (not after its backoff).
+    expect(h.core.mail.resume).toHaveBeenCalledTimes(1)
     // Off by default: no blocker.
     expect(h.blockers.start).not.toHaveBeenCalled()
     h.relay.keepAwake = true
@@ -549,7 +553,7 @@ describe('main process boot', () => {
 
   it('agents needing the user notify only while Mindeck is in the background; a click brings it up', async () => {
     const win = await boot()
-    const notify = h.coreOpts!.notify as (title: string, body: string) => void
+    const notify = h.coreOpts!.notify as (title: string, body: string, onClick?: () => void) => void
     const isFocused = h.coreOpts!.isFocused as () => boolean
     h.notifications.length = 0
     h.focused = win
@@ -568,6 +572,11 @@ describe('main process boot', () => {
     h.notifications[0].click!()
     expect(win.show).toHaveBeenCalled()
     expect(win.focus).toHaveBeenCalled()
+    // New mail: a click shows Mindeck and opens that message.
+    const open = vi.fn()
+    notify('Erika Beispiel', 'Hallo', open)
+    h.notifications[1].click!()
+    expect(open).toHaveBeenCalledTimes(1)
     win.emit('closed')
     h.notifications[0].click!() // no window anymore: harmless
   })

@@ -6,6 +6,7 @@ export type ModuleId =
   | 'terminal'
   | 'browser'
   | 'passwords'
+  | 'mail'
   | 'files'
   | 'projects'
   | 'memory'

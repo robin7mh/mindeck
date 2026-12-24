@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Router } from '../../../../electron/ipc/router'
+import { registerMailIpc } from '../../../../electron/ipc/mail.ipc'
+import type { MailService } from '../../../../electron/main/services/mail/MailService'
+
+/** Any method call answers with its name — enough to see which one ran with what. */
+const recorder = () =>
+  new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, {
+    get: (target, key: string) => (target[key] ??= vi.fn((...args: unknown[]) => ({ called: key, args })))
+  })
+
+describe('mail channels', () => {
+  const ipc = { transport: 'ipc' as const }
+  const imap = { host: 'imap.example.com', port: 993, security: 'tls' as const }
+  const smtp = { host: 'smtp.example.com', port: 587, security: 'starttls' as const }
+
+  it('reach the mail service with validated payloads', async () => {
+    const router = new Router()
+    registerMailIpc(router, recorder() as unknown as MailService)
+    const input = { email: 'max@example.com', password: 'app-pw', name: 'Max', username: 'max', imap, smtp }
+    const calls: [string, unknown, string, unknown[]][] = [
+      ['mail:accounts', undefined, 'accounts', []],
+      ['mail:discover', { email: 'max@example.com' }, 'discover', ['max@example.com']],
+      ['mail:addAccount', input, 'addAccount', [input]],
+      ['mail:updateAccount', { id: 'a', name: 'Arbeit' }, 'updateAccount', [{ id: 'a', name: 'Arbeit' }]],
+      ['mail:removeAccount', { id: 'a' }, 'removeAccount', ['a']],
+      ['mail:sync', undefined, 'syncNow', [undefined, undefined]],
+      ['mail:sync', { accountId: 'a', folder: 'INBOX' }, 'syncNow', ['a', 'INBOX']],
+      ['mail:folders', { accountId: 'a' }, 'folders', ['a']],
+      ['mail:list', { accountId: 'all', role: 'inbox', before: 5, limit: 50 }, 'list', [{ accountId: 'all', role: 'inbox', before: 5, limit: 50 }]],
+      ['mail:thread', { id: 'm' }, 'thread', ['m']],
+      ['mail:message', { id: 'm', images: true }, 'message', ['m', true]],
+      ['mail:flag', { ids: ['m'], seen: true }, 'flag', [['m'], true, undefined]],
+      ['mail:move', { ids: ['m'], to: { folder: 'Rechnungen' } }, 'move', [['m'], { folder: 'Rechnungen' }]],
+      ['mail:search', { query: 'rechnung', accountId: 'a' }, 'search', ['rechnung', 'a']],
+      ['mail:attachment', { id: 'm', part: '0', action: 'save' }, 'attachment', ['m', '0', 'save']],
+      ['mail:allowImages', { address: 'news@shop.example' }, 'allowImages', ['news@shop.example']]
+    ]
+    for (const [channel, payload, method, args] of calls) {
+      expect(await router.dispatch(channel, payload, ipc), channel).toEqual({ ok: true, data: { called: method, args } })
+    }
+    const bad: [string, unknown][] = [
+      ['mail:addAccount', { ...input, imap: { host: 'imap.example.com; rm', port: 993, security: 'tls' } }],
+      ['mail:addAccount', { ...input, smtp: { ...smtp, security: 'none' } }],
+      ['mail:addAccount', { ...input, email: 'not-an-address' }],
+      ['mail:list', { accountId: 'a', limit: 500 }],
+      ['mail:move', { ids: [], to: 'archive' }],
+      ['mail:move', { ids: ['m'], to: 'spam' }],
+      ['mail:attachment', { id: 'm', part: '../x', action: 'open' }],
+      ['mail:search', { query: '   ' }]
+    ]
+    for (const [channel, payload] of bad) expect(await router.dispatch(channel, payload, ipc), channel).toMatchObject({ ok: false, error: { code: 'bad-request' } })
+  })
+})

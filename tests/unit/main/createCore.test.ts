@@ -191,6 +191,8 @@ describe('createCore', () => {
     expect(await c.router.dispatch('github:view', { projectId: 'none', number: 1 }, { transport: 'ipc' })).toMatchObject({ error: { code: 'not-found' } })
     // Publishing asks the project's git first: nothing committed, nothing to publish — gh never runs.
     expect(await c.router.dispatch('github:publish', { projectId, name: 'x', private: true }, { transport: 'ipc' })).toMatchObject({ error: { code: 'no-commits' } })
+    // E-mail: no account yet — the channel answers, from the core's own mail folder.
+    expect(await c.router.dispatch('mail:accounts', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
     // MongoDB keeps its connections in the secret store.
     expect(await c.router.dispatch('mongo:connections', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
     // Settings Sync works through the account (signed out here).

@@ -509,6 +509,7 @@ describe('AppShell with the Browser and Files', () => {
     vi.doMock('@/components/topbar/TopStatusBar', () => ({ TopStatusBar: () => null }))
     vi.doMock('@/features/agents/components/AgentsView', () => ({ AgentsView: () => <div>AGENTS</div> }))
     vi.doMock('@/features/settings/components/SettingsView', () => ({ SettingsView: () => <div>SETTINGS</div> }))
+    vi.doMock('@/features/mail/components/MailView', () => ({ MailView: () => <div>MAIL</div> }))
     vi.resetModules()
     const bridge = installBridge() // the desktop app: the page covers toasts
     const { AppShell } = await import('@/components/shell/AppShell')
@@ -571,6 +572,11 @@ describe('AppShell with the Browser and Files', () => {
     act(() => bridge.emit('terminal:reveal', { info, by: 'Claude Code' }))
     expect(reveal).toHaveBeenCalledWith(info)
     expect(screen.getByText('TERMINAL').parentElement!).not.toHaveClass('hidden')
+    // A new-mail notification clicked: that message, selected in Mail, and Mail on screen.
+    const { useMail } = await import('@/features/mail/store')
+    act(() => bridge.emit('mail:open', { id: 'm-42' }))
+    expect(useMail.getState().selected).toBe('m-42')
+    expect(screen.getByText('MAIL')).toBeInTheDocument()
     act(() => useAssistant.setState({ pending: [] }))
     view.unmount()
     expect(disconnect).toHaveBeenCalled()
@@ -582,7 +588,8 @@ describe('AppShell with the Browser and Files', () => {
       '@/features/dashboard/components/Dashboard',
       '@/components/topbar/TopStatusBar',
       '@/features/agents/components/AgentsView',
-      '@/features/settings/components/SettingsView'
+      '@/features/settings/components/SettingsView',
+      '@/features/mail/components/MailView'
     ])
       vi.doUnmock(m)
     Reflect.deleteProperty(window, 'mindeck')

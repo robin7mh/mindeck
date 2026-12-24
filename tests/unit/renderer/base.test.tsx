@@ -323,7 +323,7 @@ describe('hooks', () => {
 
 describe('data & shared constants', () => {
   it('navigation', () => {
-    expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'passwords', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
+    expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'passwords', 'mail', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
   })
 
   it('contract allowlists, graph palette and event catalog', async () => {
@@ -370,11 +370,18 @@ describe('data & shared constants', () => {
       'appearance:changed',
       'wallpaper:changed',
       'passwords:changed',
-      'passwords:prompts'
+      'passwords:prompts',
+      'mail:changed',
+      'mail:status',
+      'mail:open'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
-    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts'])
+    // Mail stays on the desktop until the phone shows it (phase 3).
+    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open'])
+    // Mail reaches the owner's devices only (admin); setting up an account, its password and opening attachments: the desktop.
+    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment']
+    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('mail:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopMail.includes(channel) ? 'desktop' : 'admin')
     // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
     // the device list and the desktop browser's bars never leave the desktop — nor do their events.
     const desktopPasswords = ['passwords:devices', 'passwords:import', 'passwords:export', 'passwords:prompts', 'passwords:fill', 'passwords:answer', 'passwords:dismiss']
@@ -392,6 +399,7 @@ describe('data & shared constants', () => {
       import('@shared/types/context'),
       import('@shared/types/entity'),
       import('@shared/types/files'),
+      import('@shared/types/mail'),
       import('@shared/types/project'),
       import('@shared/types/settings'),
       import('@shared/types/system'),

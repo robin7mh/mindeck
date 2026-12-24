@@ -20,6 +20,19 @@ import type {
   PasswordSummary
 } from '@shared/types/passwords'
 import type {
+  MailAccount,
+  MailAccountInput,
+  MailAccountStatus,
+  MailAccountUpdate,
+  MailDiscovery,
+  MailEnvelope,
+  MailFolder,
+  MailFolderRole,
+  MailList,
+  MailMessage,
+  MailMoveTarget
+} from '@shared/types/mail'
+import type {
   DailyNotesSettings,
   GraphStyle,
   MemoryChanged,
@@ -621,6 +634,34 @@ export interface IpcChannels {
   'passwords:answer': { request: { id: string; answer: PasswordOfferAnswer }; response: void }
   'passwords:dismiss': { request: { tabId: string }; response: void }
 
+  // E-mail (docs/MAIL_PLAN.md): the user's accounts, kept by the core — IMAP to read, SMTP to send.
+  /** The accounts with their state — never a password. */
+  'mail:accounts': { request: void; response: MailAccount[] }
+  /** Where an address's servers are, and what its provider needs (an app password, IMAP turned on). */
+  'mail:discover': { request: { email: string }; response: MailDiscovery }
+  /** Signs in once to check (IMAP and SMTP), then keeps the account and starts its sync. */
+  'mail:addAccount': { request: MailAccountInput; response: MailAccount }
+  'mail:updateAccount': { request: MailAccountUpdate; response: MailAccount }
+  /** The account, its password and everything cached of it. */
+  'mail:removeAccount': { request: { id: string }; response: void }
+  /** Sync now (connecting again first, if it was offline) — one account, or all. */
+  'mail:sync': { request: { accountId?: string; folder?: string }; response: void }
+  'mail:folders': { request: { accountId: string }; response: MailFolder[] }
+  /** A folder's messages, newest first, a page at a time; `accountId: 'all'` with a `role`: every account's (All Inboxes). */
+  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }; response: MailList }
+  /** The conversation a message belongs to, oldest first. */
+  'mail:thread': { request: { id: string }; response: MailEnvelope[] }
+  /** One message, its HTML made safe; `images`: its remote images too (fetched by the core). */
+  'mail:message': { request: { id: string; images?: boolean }; response: MailMessage }
+  'mail:flag': { request: { ids: string[]; seen?: boolean; flagged?: boolean }; response: void }
+  'mail:move': { request: { ids: string[]; to: MailMoveTarget }; response: void }
+  /** In what is cached and on the servers; the newest first. */
+  'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
+  /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
+  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
+  /** Remote images from this sender are shown from now on. */
+  'mail:allowImages': { request: { address: string }; response: void }
+
   /** Files: the machine's files, like Finder (absolute paths; writes only under Home and /Volumes). */
   'finder:places': { request: void; response: FinderPlaces }
   /** A page of a folder's entries from `offset`; no `path` = Home. */
@@ -1045,6 +1086,23 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'passwords:fill': 'desktop',
   'passwords:answer': 'desktop',
   'passwords:dismiss': 'desktop',
+  // E-mail: the owner's — the desktop, and admin devices (the phone, phase 3). Adding and changing
+  // accounts (passwords typed in) and opening attachments on this machine stay on the desktop.
+  'mail:accounts': 'admin',
+  'mail:discover': 'desktop',
+  'mail:addAccount': 'desktop',
+  'mail:updateAccount': 'desktop',
+  'mail:removeAccount': 'desktop',
+  'mail:sync': 'admin',
+  'mail:folders': 'admin',
+  'mail:list': 'admin',
+  'mail:thread': 'admin',
+  'mail:message': 'admin',
+  'mail:flag': 'admin',
+  'mail:move': 'admin',
+  'mail:search': 'admin',
+  'mail:attachment': 'desktop',
+  'mail:allowImages': 'admin',
   // The whole disk, beyond projects and the vault: the desktop, or a device with remote shells (which
   // could read it with a shell anyway) — inside Home and on drives, never hidden folders, keys or
   // Mindeck's own data (RemoteAccess). The host's own apps, Finder and clipboard: the desktop only.
@@ -1136,6 +1194,12 @@ export interface IpcEvents {
   'passwords:changed': PasswordStatus
   /** The browser's password bars changed. */
   'passwords:prompts': PasswordPrompts
+  /** A mail folder changed (new mail, flags, moved away): lists load it again. */
+  'mail:changed': { accountId: string; folder?: string }
+  /** An account connected, synced, went offline or failed. */
+  'mail:status': { accountId: string; status: MailAccountStatus }
+  /** A new-mail notification was clicked: show that message. */
+  'mail:open': { id: string }
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1182,11 +1246,14 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'appearance:changed',
   'wallpaper:changed',
   'passwords:changed',
-  'passwords:prompts'
+  'passwords:prompts',
+  'mail:changed',
+  'mail:status',
+  'mail:open'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */
 export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:exit', 'terminal:info', 'terminal:reveal', 'terminal:opened', 'debug:session', 'debug:output', 'notebook:event', 'finder:progress', 'devServers:changed']
 
-/** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own). */
-export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts']
+/** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own; mail until the phone shows it, phase 3). */
+export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:changed', 'mail:status', 'mail:open']

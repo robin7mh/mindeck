@@ -1,6 +1,6 @@
 # Plan: E-Mail in Mindeck – Konten hinterlegen, Mails in Mindeck lesen und schreiben
 
-**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **noch nichts umgesetzt**
+**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 gebaut und getestet** (siehe „Stand Phase 1“), offen ist der Test mit echten Postfächern (Phase 0)
 **Gegenstück:** `mindeck-mobile` (Mails am Handy), `mindeck-cloud` (Push-Art `mail`).
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2 (Muster), §9 (Rechte), §11.1 und §11.5 (nur Dateien, keine Datenbank), dazu [`API.md`](API.md) (Pairing, Relay) und `docs/BROWSER_PLAN.md` (der Browser öffnet die Links aus Mails).
 **Regeln:**
@@ -81,7 +81,7 @@ Mails fehlen in Mindeck komplett. Für jede Mail muss man das Fenster wechseln: 
 | `send.ts` | `nodemailer` (SMTP). MIME mit Text und HTML (Markdown → HTML mit `marked`), Anhänge, Antwort-Kopfzeilen. Danach APPEND in „Gesendet“, außer Gmail macht das selbst. „Senden rückgängig“ wartet 10 s. |
 | `oauth.ts` *(Phase 4)* | Anmeldung im System-Browser mit Loopback-Adresse und PKCE (RFC 8252). Tokens erneuern, XOAUTH2 für IMAP und SMTP. |
 
-- **Neue Abhängigkeiten:** `imapflow` (MIT), `nodemailer` (MIT-0), `mailparser` (MIT), `sanitize-html` (MIT). Lizenzen vor dem Einbau prüfen und in `THIRD_PARTY_NOTICES` aufnehmen.
+- **Neue Abhängigkeiten:** `imapflow` (MIT), `nodemailer` (MIT-0), `mailparser` (MIT), `sanitize-html` (MIT). Geprüft am 2026-12-24 samt allem, was sie mitbringen: MIT, ISC, BSD-2/3, MIT-0; `@zone-eu/mailsplit` steht unter „MIT OR EUPL-1.1+“ (wir nehmen MIT). `build/notices.cjs` nimmt sie beim Build von selbst in `THIRD_PARTY_NOTICES.txt` auf. Nur für Tests: `hoodiecrow-imap` (MIT), `smtp-server` (MIT-0).
 - **Verdrahtung:** `createCore.ts` baut `new MailService({ dir: join(paths.dataDir, 'mail'), cipher, publish, notify, push, onResume })`. Dazu `electron/ipc/mail.ipc.ts`.
 - **Läuft überall:** Das ist reines Node, also geht es auch im Docker-Core und auf Windows und Linux.
 
@@ -203,6 +203,17 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - Router-Rechte, Snapshot, Renderer (Liste, Lesen, Tastatur, sandboxed iframe).
 - E2E mit einem lokalen Test-Mailserver: `smtp-server` aus dem Nodemailer-Projekt plus eine kleine IMAP-Attrappe, oder Dovecot im Docker nur für Tests.
 - Coverage bleibt bei 100 %.
+
+**Stand Phase 1 (2026-12-24):**
+- Gebaut wie oben, Core in `electron/main/services/mail/`, Modul in `src/features/mail/`.
+- Tests: Unit mit einem IMAP-Server im Speicher (`tests/unit/main/mail/fakeServer.ts`), dazu ein Live-Test gegen `hoodiecrow-imap` (wie Gmail eingerichtet, mit IDLE, MOVE, CONDSTORE, X-GM-EXT-1) und `smtp-server`, beide über TLS. Coverage 100 %.
+- Echte App (Build mit Wegwerf-Profil, Konto über das Formular gegen den lokalen Server): neue Mail per IDLE nach 1,8 s, Gelesen und Archivieren (nach „Alle Nachrichten“) kommen auf dem Server an, kein Script und kein Tracking-Pixel im Newsletter, kein Passwort im Klartext in den Dateien.
+- Beim Testen gefunden und behoben:
+  - imapflow geht erst nach 15 s Ruhe wieder in IDLE, Mindeck stellt 1 s ein.
+  - Die Ungelesen-Zähler folgen jetzt auch neuer Mail.
+  - Eine `accounts.json`, die kurz nicht lesbar ist, wird nie überschrieben.
+- Offen: die Prüfung mit echten Test-Postfächern bei Gmail, web.de und webgo (Phase 0), auch „stimmt mit Apple Mail und dem Webmail überein“ und der WLAN-Wechsel.
+- `npm audit`: `domutils` 3.x (über `mailparser`) hat einen Befund ohne behobene Version. Abgefangen durch `skipHtmlToText` und die Verschachtelungsgrenze von mailparser. Beobachten.
 
 ## Phase 2 – Schreiben
 

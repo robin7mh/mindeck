@@ -41,9 +41,11 @@ import { SassService } from '../services/live/SassService'
 import { registerAgentsIpc } from '../../ipc/agents.ipc'
 import { registerBrowserIpc } from '../../ipc/browser.ipc'
 import { registerPasswordsIpc } from '../../ipc/passwords.ipc'
+import { registerMailIpc } from '../../ipc/mail.ipc'
 import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
 import { PasswordService } from '../services/passwords/PasswordService'
+import { MailService } from '../services/mail/MailService'
 import { tunnelTarget } from '../services/browser/devServers'
 import { FinderService, spotlightFor } from '../services/finder/FinderService'
 import { BROWSER_TOOLS, browserTools } from '../services/ai/tools/browser'
@@ -117,8 +119,8 @@ export interface CoreOptions {
    * `npm run dev` run unpackaged; the server entry doesn't set this, its environment is its admin's.
    */
   released?: boolean
-  /** Tell the user an agent needs them (desktop: a notification while the window is in the background). */
-  notify?: (title: string, body: string) => void
+  /** Tell the user something (an agent needs them, new mail) — desktop: a notification while the window is in the background; clicked, `onClick`. */
+  notify?: (title: string, body: string, onClick?: () => void) => void
   /** Mindeck Cloud: address, entitlement key, whether a license is required. Default: dev settings. */
   cloud?: CloudConfig & { fetch?: typeof fetch }
   /** Someone looks at Mindeck (desktop: its window has focus) — then no push goes to the phone. */
@@ -144,6 +146,8 @@ export interface Core {
   cloud: CloudService
   /** The browser's core; the desktop app attaches its web views (`browser.attach`). */
   browser: BrowserService
+  /** E-mail: the desktop tells it when the machine wakes up (`resume`). */
+  mail: MailService
   info(): AppInfo
   dispose(): Promise<void>
 }
@@ -431,7 +435,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     // only a desktop core offers them to agents. Their write tools pass Mindeck's own approval, whatever the agent's settings.
     mcp: createMcpHandler(tools, opts.version, opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS, permissions),
     journal: vaultJournal(vault),
-    notify: opts.notify,
+    notify: opts.notify && ((title: string, body: string) => opts.notify?.(title, body)),
     push: (notice) => push.send(notice),
     vaultRoot: async () => (await vault.status()).root,
     // npx in a folder of Mindeck's: never the adapter (or registry) a cloned repository brings.
@@ -586,6 +590,18 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerNotebookIpc(router, notebooks)
   registerTestsIpc(router, new TestService({ resolveRoot: (id) => projects.getProjectPath(id), publish: hub.publish.bind(hub, 'tests:changed'), debug: debug.start.bind(debug) }))
 
+  // E-mail (docs/MAIL_PLAN.md): the user's accounts over IMAP, cached in files; passwords with the other secrets.
+  const mail = new MailService({
+    dir: join(paths.dataDir, 'mail'),
+    secrets,
+    publish: hub.publish.bind(hub),
+    notify: opts.notify,
+    locale: browser.hostEvents().locale,
+    openPath: platform.openPath
+  })
+  await mail.init()
+  registerMailIpc(router, mail)
+
   events.emit('app.started', { payload: { version: opts.version, mode: opts.mode } })
 
   return {
@@ -602,8 +618,10 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     agents,
     cloud,
     browser,
+    mail,
     info,
     async dispose() {
+      await mail.dispose()
       wallpaper.dispose()
       cloud.dispose()
       await assistant.dispose()

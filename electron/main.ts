@@ -315,12 +315,13 @@ ipcMain.on('files:start-drag', (event, paths: unknown) => {
     .then((icon) => event.sender.startDrag({ file: files[0], files, icon }))
 })
 
-/** An agent needs the user: tell them — unless they are looking at Mindeck already. */
-function notify(title: string, body: string): void {
+/** Something for the user (an agent needs them, new mail): told — unless they are looking at Mindeck already. A click shows the window (and what `onClick` opens). */
+function notify(title: string, body: string, onClick?: () => void): void {
   if (!Notification.isSupported() || BrowserWindow.getFocusedWindow()) return
   const n = new Notification({ title, body })
   n.on('click', () => {
     if (mainWindow) lifecycle.reveal(mainWindow)
+    onClick?.()
   })
   n.show()
 }
@@ -407,7 +408,10 @@ let awakeBlocker: number | undefined
  */
 function watchPower(c: Core): void {
   powerMonitor.on('suspend', () => c.server.relaySleep())
-  powerMonitor.on('resume', () => c.server.relayWake())
+  powerMonitor.on('resume', () => {
+    c.server.relayWake()
+    c.mail.resume()
+  })
   const check = () => {
     const status = c.server.status()
     const relay = status.relay?.state

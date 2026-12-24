@@ -22,6 +22,8 @@ import { useSettings } from '@/features/settings/store'
 import { SystemView } from '@/features/system/components/SystemView'
 import { LogsView } from '@/features/logs/components/LogsView'
 import { PasswordsView } from '@/features/passwords/components/PasswordsView'
+import { MailView } from '@/features/mail/components/MailView'
+import { useMail } from '@/features/mail/store'
 import { AccountView } from '@/features/account/components/AccountView'
 import { BrowserView } from '@/features/browser/components/BrowserView'
 import { useBrowser } from '@/features/browser/store'
@@ -131,11 +133,17 @@ export function AppShell() {
       void useTerminals.getState().reveal(info)
       useWorkspace.getState().reveal('terminal')
     })
+    // A new-mail notification clicked: that message, in Mail.
+    const offMail = onEvent('mail:open', ({ id }) => {
+      useMail.getState().select(id)
+      show('mail')
+    })
     return () => {
       offAssistant()
       offAgents()
       offBrowser()
       offTerminal()
+      offMail()
     }
   }, [])
   // The browser's pages follow Mindeck's light/dark mode, its menus and what it names (an import's Reading List) speak
@@ -173,6 +181,7 @@ export function AppShell() {
     if (id === 'system') return <SystemView />
     if (id === 'logs') return <LogsView />
     if (id === 'passwords') return <PasswordsView />
+    if (id === 'mail') return <MailView />
     if (id === 'settings') return <SettingsView onOpenAccount={() => show('account')} />
     if (id === 'account') return <AccountView />
     if (id === 'files') return <FilesView onNavigate={show} />
