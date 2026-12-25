@@ -7,7 +7,8 @@ import { app, desktopCapturer, systemPreferences, type DownloadItem, type Sessio
 import type { BrowserDownload, BrowserPermissionKind } from '@shared/types/browser'
 import type { BrowserHostEvents } from '../../services/browser/types'
 import { isLoopbackHost, originOf } from '../../services/browser/url'
-import { configureClientHints, uaPlatform } from './clientHints'
+import { configureClientHints, signsInAsItself, uaPlatform } from './clientHints'
+import { refusePasskeys } from './passkeys'
 
 /** Web pages' own profile: cookies, cache and logins, apart from the Mindeck UI's. */
 export const BROWSER_PARTITION = 'persist:mindeck-browser'
@@ -24,7 +25,8 @@ export interface SessionTarget {
 /**
  * Chrome's user agent: Electron's minus its own and the app's token, the
  * Chrome version reduced the way Chrome itself does. Some sites refuse
- * anything that says "Electron" — Google's sign-in among them.
+ * anything that says "Electron". Google's sign-in is the other way round:
+ * there Mindeck is itself (signsInAsItself, followSignIn).
  */
 export function chromeUserAgent(ua: string): string {
   return ua.replace(/ (?!(?:Mozilla|AppleWebKit|Chrome|Safari|Version|Mobile)\/)[A-Za-z][\w.-]*\/\S+/g, '').replace(/Chrome\/(\d+)[\d.]*/, 'Chrome/$1.0.0.0')
@@ -106,6 +108,40 @@ async function osAllows(kind: BrowserPermissionKind): Promise<boolean> {
   return true
 }
 
+/** Electron's own user agent of each profile Mindeck set up (before it became Chrome's). */
+const ownAgents = new WeakMap<Session, string>()
+
+/**
+ * A tab or popup takes Electron's own user agent on Google's sign-in and Chrome's again once
+ * it leaves — so navigator.userAgent there says what the requests' headers say. Contents of
+ * a profile Mindeck did not set up are left alone.
+ *
+ * The agent changes only where Chromium allows it: as a navigation starts. Changed during a
+ * redirect, the whole app crashes (Electron 45: SIGTRAP — Google's sign-in redirects into
+ * and out of accounts.google.com); changed later in the same navigation, Chromium drops it.
+ * So a page that a redirect carried across the sign-in's border takes its agent once it has
+ * arrived, outside Chromium's navigation callbacks — Chromium then loads it once more with it.
+ */
+export function followSignIn(contents: WebContents): void {
+  const own = ownAgents.get(contents.session)
+  if (!own) return
+  const chrome = chromeUserAgent(own)
+  const wanted = (url: string) => (signsInAsItself(url) ? own : chrome)
+  contents.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return
+    const ua = wanted(details.url)
+    if (contents.getUserAgent() !== ua) contents.setUserAgent(ua)
+  })
+  contents.on('did-navigate', (_event, url) => {
+    if (contents.getUserAgent() === wanted(url)) return
+    setImmediate(() => {
+      if (contents.isDestroyed() || contents.getURL() !== url) return
+      const ua = wanted(url)
+      if (contents.getUserAgent() !== ua) contents.setUserAgent(ua)
+    })
+  })
+}
+
 const configured = new WeakSet<Session>()
 
 /**
@@ -118,9 +154,14 @@ const configured = new WeakSet<Session>()
 export function configureBrowserSession(ses: Session, current: () => SessionTarget | null): void {
   if (configured.has(ses)) return
   configured.add(ses)
-  ses.setUserAgent(chromeUserAgent(ses.getUserAgent()))
-  // Google, Microsoft, Apple and GitHub sign-ins check that the client hints and navigator.userAgentData agree with it.
-  configureClientHints(ses, process.versions.chrome, uaPlatform(process.platform))
+  const own = ses.getUserAgent()
+  ownAgents.set(ses, own)
+  ses.setUserAgent(chromeUserAgent(own))
+  // Microsoft, Apple and GitHub sign-ins check that the client hints and navigator.userAgentData agree with it;
+  // Google's sees Electron as it is.
+  configureClientHints(ses, process.versions.chrome, uaPlatform(process.platform), own)
+  // Passkey requests fail at once instead of hanging (Electron answers none): the sites offer the password instead.
+  refusePasskeys(ses)
   ses.registerPreloadScript({ id: 'mindeck-browser-page', type: 'frame', filePath: join(__dirname, '../preload/browserPage.js') })
 
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {

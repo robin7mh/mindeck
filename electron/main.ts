@@ -19,6 +19,7 @@ import { createBrowserHost } from './main/platform/browser/host'
 import { isFullScreenKey } from './main/platform/browser/shortcuts'
 import { FILE_SCHEME, serveFile } from './main/platform/fileProtocol'
 import { appMenuTemplate } from './main/platform/menu'
+import { applySeeThrough, seeThroughSupported, seeThroughWindowOptions } from './main/lib/seeThrough'
 import { guardSession } from './main/platform/sessionGuard'
 import { TRIAL_IDLE_MS } from '@shared/types/cloud'
 
@@ -170,6 +171,11 @@ function broadcast(channel: string, payload: unknown): void {
   }
 }
 
+/** The window's own ground — the --bg-void the renderer picks by default (OS appearance). */
+function solidBackground(): string {
+  return nativeTheme.shouldUseDarkColors ? '#04060b' : '#eef2f7'
+}
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1440,
@@ -182,8 +188,9 @@ function createWindow(): void {
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 17 } }
       : { frame: false }),
-    // Matches --bg-void of the theme the renderer will pick by default (OS appearance).
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#04060b' : '#eef2f7',
+    // Matches --bg-void of the theme the renderer will pick by default (OS appearance) — on macOS
+    // a transparent window whose page paints the ground, for the Transparent background (lib/seeThrough.ts).
+    ...seeThroughWindowOptions(process.platform, solidBackground()),
     // Windows and Linux: the taskbar's icon, in the system's appearance (macOS takes the Dock's).
     ...(process.platform === 'darwin' ? {} : { icon: appIcon('window') }),
     autoHideMenuBar: true,
@@ -289,6 +296,12 @@ ipcMain.on('window:close', () => mainWindow?.close())
 ipcMain.on('window:toggle-fullscreen', () => mainWindow?.setFullScreen(!mainWindow.isFullScreen()))
 ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false)
 ipcMain.handle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false)
+// The Transparent background (Settings → Appearance): the desktop through the window.
+ipcMain.handle('window:see-through-supported', () => seeThroughSupported(process.platform, release()))
+ipcMain.handle('window:set-see-through', (event, on: unknown) => {
+  if (!mainWindow || !isAppUrl(event.senderFrame?.url ?? '')) return false
+  return applySeeThrough(mainWindow, on === true, { platform: process.platform, release: release(), solid: solidBackground() })
+})
 
 // Files dragged out of the Files module: an OS drag, so Finder, mail or chat apps take them.
 ipcMain.on('files:start-drag', (event, paths: unknown) => {
@@ -302,12 +315,13 @@ ipcMain.on('files:start-drag', (event, paths: unknown) => {
     .then((icon) => event.sender.startDrag({ file: files[0], files, icon }))
 })
 
-/** An agent needs the user: tell them — unless they are looking at Mindeck already. */
-function notify(title: string, body: string): void {
+/** Something for the user (an agent needs them, new mail): told — unless they are looking at Mindeck already. A click shows the window (and what `onClick` opens). */
+function notify(title: string, body: string, onClick?: () => void): void {
   if (!Notification.isSupported() || BrowserWindow.getFocusedWindow()) return
   const n = new Notification({ title, body })
   n.on('click', () => {
     if (mainWindow) lifecycle.reveal(mainWindow)
+    onClick?.()
   })
   n.show()
 }
@@ -394,7 +408,10 @@ let awakeBlocker: number | undefined
  */
 function watchPower(c: Core): void {
   powerMonitor.on('suspend', () => c.server.relaySleep())
-  powerMonitor.on('resume', () => c.server.relayWake())
+  powerMonitor.on('resume', () => {
+    c.server.relayWake()
+    c.mail.resume()
+  })
   const check = () => {
     const status = c.server.status()
     const relay = status.relay?.state

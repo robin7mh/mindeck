@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AppInfo, CoreMode, ServerConfig } from '@shared/types/server'
@@ -40,8 +40,12 @@ import { LiveServerService } from '../services/live/LiveServerService'
 import { SassService } from '../services/live/SassService'
 import { registerAgentsIpc } from '../../ipc/agents.ipc'
 import { registerBrowserIpc } from '../../ipc/browser.ipc'
+import { registerPasswordsIpc } from '../../ipc/passwords.ipc'
+import { registerMailIpc } from '../../ipc/mail.ipc'
 import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
+import { PasswordService } from '../services/passwords/PasswordService'
+import { MailService } from '../services/mail/MailService'
 import { tunnelTarget } from '../services/browser/devServers'
 import { FinderService, spotlightFor } from '../services/finder/FinderService'
 import { BROWSER_TOOLS, browserTools } from '../services/ai/tools/browser'
@@ -92,6 +96,7 @@ import { CloudService } from '../services/cloud/CloudService'
 import { PushService } from '../services/cloud/PushService'
 import { cloudConfig, type CloudConfig } from '../services/cloud/config'
 import { isLicenseFree } from '@shared/types/cloud'
+import { WallpaperService } from '../services/wallpaper/WallpaperService'
 
 export interface CoreOptions {
   mode: CoreMode
@@ -114,8 +119,8 @@ export interface CoreOptions {
    * `npm run dev` run unpackaged; the server entry doesn't set this, its environment is its admin's.
    */
   released?: boolean
-  /** Tell the user an agent needs them (desktop: a notification while the window is in the background). */
-  notify?: (title: string, body: string) => void
+  /** Tell the user something (an agent needs them, new mail) — desktop: a notification while the window is in the background; clicked, `onClick`. */
+  notify?: (title: string, body: string, onClick?: () => void) => void
   /** Mindeck Cloud: address, entitlement key, whether a license is required. Default: dev settings. */
   cloud?: CloudConfig & { fetch?: typeof fetch }
   /** Someone looks at Mindeck (desktop: its window has focus) — then no push goes to the phone. */
@@ -141,6 +146,8 @@ export interface Core {
   cloud: CloudService
   /** The browser's core; the desktop app attaches its web views (`browser.attach`). */
   browser: BrowserService
+  /** E-mail: the desktop tells it when the machine wakes up (`resume`). */
+  mail: MailService
   info(): AppInfo
   dispose(): Promise<void>
 }
@@ -192,8 +199,20 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     locale: () => browser.hostEvents().locale()
   })
 
+  // Passwords (like Apple's): in the keychain-encrypted store, opened with Touch ID; the browser fills and offers them.
+  const passwords: PasswordService = new PasswordService({
+    file: join(paths.dataDir, 'passwords.json'),
+    cipher: opts.cipher,
+    auth: platform.authenticate,
+    publish: (event, payload) => hub.publish(event, payload),
+    fill: (tabId, login): boolean => browser.fillLogin(tabId, login),
+    reason: () => (browser.hostEvents().locale() === 'de' ? 'deine Passwörter anzeigen' : 'show your passwords'),
+    devices: () => auth.devices()
+  })
+
   // The browser (§12.9): tabs, history and sessions here; the desktop app attaches the web views.
   const browser = new BrowserService({
+    passwords,
     dir: join(paths.dataDir, 'browser'),
     settings,
     publish: (channel, payload) => hub.publish(channel, payload),
@@ -416,8 +435,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     // only a desktop core offers them to agents. Their write tools pass Mindeck's own approval, whatever the agent's settings.
     mcp: createMcpHandler(tools, opts.version, opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS, permissions),
     journal: vaultJournal(vault),
-    notify: opts.notify,
-    push: (notice) => push.send(notice),
+    notify: opts.notify && ((title: string, body: string) => opts.notify?.(title, body)),
+    push: push.send.bind(push),
     vaultRoot: async () => (await vault.status()).root,
     // npx in a folder of Mindeck's: never the adapter (or registry) a cloned repository brings.
     spawnAcp: acpSpawner(join(paths.agentsDir, 'npm')),
@@ -456,6 +475,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerLiveIpc(router, liveServer, new SassService((id) => projects.getProjectPath(id), () => editorSettings()?.sass))
   registerAgentsIpc(router, agents, push)
   registerBrowserIpc(router, browser)
+  registerPasswordsIpc(router, passwords)
   registerFinderIpc(
     router,
     new FinderService({
@@ -528,13 +548,18 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   router.register('cloud:syncPush', ({ force, ...ui }) => sync.push(ui, force))
   router.register('cloud:syncPull', () => sync.pull())
   // The look the desktop, its web UI and the paired phones share: who changes it, changes it everywhere.
+  // Transparent on the phones: the desktop's wallpaper behind their panels — watched while it is the shared look.
+  const wallpaper = new WallpaperService({ source: opts.platform.wallpaper, publish: (id) => hub.publish('wallpaper:changed', { id }), stat: (path) => stat(path) })
+  wallpaper.watch(settings.get().appearance?.surface === 'clear')
   router.register('appearance:get', () => settings.get().appearance ?? null)
   router.register('appearance:set', async ({ accent, surface }) => {
     const appearance = { accent, surface }
     await settings.update({ appearance })
     hub.publish('appearance:changed', appearance)
+    wallpaper.watch(surface === 'clear')
     return appearance
   })
+  router.register('wallpaper:get', ({ have }) => wallpaper.get(have))
   // Remote-SSH and Dev Containers: this core starts Mindeck elsewhere and opens a window on it.
   const remote = new RemoteService({
     version: opts.version,
@@ -565,6 +590,21 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerNotebookIpc(router, notebooks)
   registerTestsIpc(router, new TestService({ resolveRoot: (id) => projects.getProjectPath(id), publish: hub.publish.bind(hub, 'tests:changed'), debug: debug.start.bind(debug) }))
 
+  // E-mail (docs/MAIL_PLAN.md): the user's accounts over IMAP, cached in files; passwords with the other secrets.
+  const mail = new MailService({
+    dir: join(paths.dataDir, 'mail'),
+    secrets,
+    publish: hub.publish.bind(hub),
+    notify: opts.notify,
+    locale: browser.hostEvents().locale,
+    openPath: platform.openPath,
+    // New mail on the phone: through the same pushes as the agents' (off with them, quiet while Mindeck is in front).
+    push: push.send.bind(push),
+    signedIn: async () => !!(await cloud.sessionToken())
+  })
+  await mail.init()
+  registerMailIpc(router, mail)
+
   events.emit('app.started', { payload: { version: opts.version, mode: opts.mode } })
 
   return {
@@ -581,8 +621,11 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     agents,
     cloud,
     browser,
+    mail,
     info,
     async dispose() {
+      await mail.dispose()
+      wallpaper.dispose()
       cloud.dispose()
       await assistant.dispose()
       await agents.dispose()

@@ -38,6 +38,10 @@ class FakeWindow {
   isFullScreen = () => this.fullScreen
   setFullScreen = vi.fn((v: boolean) => (this.fullScreen = v))
   setIcon = vi.fn()
+  setBackgroundColor = vi.fn()
+  setBackgroundMaterial = vi.fn()
+  setHasShadow = vi.fn()
+  invalidateShadow = vi.fn()
   isVisible = () => this.visible
   isMinimized = () => this.minimized
   isFocused = () => this.focused
@@ -138,6 +142,7 @@ const h = vi.hoisted(() => ({
       relayWake: vi.fn(),
       status: () => ({ config: { keepAwake: h.relay.keepAwake }, relay: { state: h.relay.state } })
     },
+    mail: { resume: vi.fn() },
     dispose: vi.fn(async () => {}),
     router: { id: 'router', register: vi.fn() },
     browser: { hostEvents: vi.fn(() => ({ events: true, locale: () => 'en' as const })), attach: vi.fn(), detach: vi.fn(), openFromApp: vi.fn((): boolean => true) }
@@ -374,6 +379,7 @@ beforeEach(() => {
   h.relay = { state: 'online', keepAwake: false }
   h.core.server.relaySleep.mockClear()
   h.core.server.relayWake.mockClear()
+  h.core.mail.resume.mockClear()
 })
 afterEach(() => {
   Object.defineProperty(process, 'platform', { value: realPlatform })
@@ -388,6 +394,8 @@ describe('main process boot', () => {
     expect(h.core.server.relaySleep).toHaveBeenCalledTimes(1)
     fire('resume')
     expect(h.core.server.relayWake).toHaveBeenCalledTimes(1)
+    // Mail connects again at once, too (not after its backoff).
+    expect(h.core.mail.resume).toHaveBeenCalledTimes(1)
     // Off by default: no blocker.
     expect(h.blockers.start).not.toHaveBeenCalled()
     h.relay.keepAwake = true
@@ -425,7 +433,7 @@ describe('main process boot', () => {
     // the browser's web views live in this window
     expect(h.createHost).toHaveBeenCalledWith(win, expect.objectContaining({ events: true }))
     expect(h.core.browser.attach).toHaveBeenCalledWith(h.host)
-    expect(win.opts).toMatchObject({ titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 17 }, backgroundColor: '#04060b' })
+    expect(win.opts).toMatchObject({ titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 17 }, transparent: true, backgroundColor: '#00000000' })
     expect(win.opts).not.toHaveProperty('frame')
     expect(win.loadURL).toHaveBeenCalledWith('http://localhost:5173')
     // its own application menu: no reload on ⌘R, no window closing on ⌘W (development keeps reload and DevTools)
@@ -545,7 +553,7 @@ describe('main process boot', () => {
 
   it('agents needing the user notify only while Mindeck is in the background; a click brings it up', async () => {
     const win = await boot()
-    const notify = h.coreOpts!.notify as (title: string, body: string) => void
+    const notify = h.coreOpts!.notify as (title: string, body: string, onClick?: () => void) => void
     const isFocused = h.coreOpts!.isFocused as () => boolean
     h.notifications.length = 0
     h.focused = win
@@ -564,6 +572,11 @@ describe('main process boot', () => {
     h.notifications[0].click!()
     expect(win.show).toHaveBeenCalled()
     expect(win.focus).toHaveBeenCalled()
+    // New mail: a click shows Mindeck and opens that message.
+    const open = vi.fn()
+    notify('Erika Beispiel', 'Hallo', open)
+    h.notifications[1].click!()
+    expect(open).toHaveBeenCalledTimes(1)
     win.emit('closed')
     h.notifications[0].click!() // no window anymore: harmless
   })
@@ -725,6 +738,46 @@ describe('window wiring', () => {
     drag(['/no/such/file'])
     await flush()
     expect(startDrag).toHaveBeenCalledTimes(2)
+  })
+
+  it('Transparent on macOS: the window is always transparent, so it shows the desktop at once', async () => {
+    await boot({ devUrl: 'http://localhost:5173', ready: false })
+    const app = 'http://localhost:5173/'
+    const set = (on: unknown, url: string | null = app) => h.ipcHandle.get('window:set-see-through')!({ senderFrame: url ? { url } : null }, on)
+    expect(h.ipcHandle.get('window:see-through-supported')!()).toBe(true)
+    expect(set(true)).toBe(false) // no window yet
+    h.ready!()
+    await flush()
+    const win = FakeWindow.all[0]
+    // Transparent from the start, with the system's shadow — the page paints the ground of the other backgrounds.
+    expect(win.opts).toMatchObject({ transparent: true, hasShadow: true, backgroundColor: '#00000000' })
+    vi.useFakeTimers()
+    try {
+      // See-through, the window goes without the system shadow; its ground is never switched.
+      expect(set(true)).toBe(true)
+      expect(win.setHasShadow).toHaveBeenLastCalledWith(false)
+      expect(set('yes')).toBe(false) // only a real `true` turns it on — this is a solid ground again
+      expect(win.setHasShadow).toHaveBeenLastCalledWith(true)
+      expect(set(true, 'https://evil.example/')).toBe(false)
+      expect(set(true, null)).toBe(false)
+      expect(win.setHasShadow).toHaveBeenCalledTimes(2)
+      expect(win.setBackgroundColor).not.toHaveBeenCalled()
+      // The shadow back is drawn from the new ground once the page has painted it.
+      vi.runAllTimers()
+      expect(win.invalidateShadow).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Transparent on Windows: Acrylic switched at once where the system has it, else the window keeps its ground', async () => {
+    await boot({ platform: 'win32', devUrl: 'http://localhost:5173' })
+    const win = FakeWindow.all[0]
+    expect(win.opts.transparent).toBeUndefined() // Windows: never a transparent window
+    // This test's machine reports no Windows 11 build, so Acrylic stays off.
+    expect(h.ipcHandle.get('window:set-see-through')!({ senderFrame: { url: 'http://localhost:5173/' } }, true)).toBe(false)
+    expect(win.setBackgroundMaterial).toHaveBeenLastCalledWith('none')
+    expect(win.setBackgroundColor).toHaveBeenLastCalledWith(win.opts.backgroundColor)
   })
 
   it('window-control IPC acts on the current window, and is safe without one', async () => {

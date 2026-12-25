@@ -86,12 +86,14 @@ export function isLicenseFree(channel: string): boolean {
 
 /** What a push to the user's phone says (Mindeck Cloud delivers it): never file contents or secrets. */
 export interface PushNotice {
-  kind: 'approval' | 'agent_done' | 'agent_error'
+  kind: 'approval' | 'agent_done' | 'agent_error' | 'mail'
   /** ≤ 120 characters. */
   title: string
   /** ≤ 240 characters. */
   body: string
   sessionId?: string
+  /** New mail: the message a tap opens (one message; several open the inbox). An id, never content. */
+  mailId?: string
 }
 
 /** Pushes to the phone while Mindeck is in the background (only with a Mindeck account). */

@@ -1,5 +1,8 @@
+import type { AgentKind } from '@shared/types/agents'
 import type { DeviceActivity, MindeckEvent } from '@shared/types/events'
 import { getT, intlLocale } from '@/lib/i18n'
+
+export const AGENT_NAMES: Record<AgentKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
 
 /** "just now", "5 min ago", "3 h ago", else a short date. */
 export function relativeTime(iso: string, now: number = Date.now()): string {

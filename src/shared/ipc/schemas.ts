@@ -49,6 +49,33 @@ const globs = z.array(z.string().min(1).max(500)).max(100).optional()
 
 /** A model or mode id an agent offers. */
 const optionId = z.string().min(1).max(200)
+
+// E-mail: a server is a host name (or IPv4 address) and a port, never plain text.
+const mailServer = z.object({
+  host: z.string().trim().min(1).max(253).regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i),
+  port: z.number().int().min(1).max(65_535),
+  security: z.enum(['tls', 'starttls'])
+})
+const mailAddress = z.string().trim().min(3).max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+const mailId = z.string().min(1).max(2000)
+const mailIds = z.array(mailId).min(1).max(1000)
+const mailRole = z.enum(['inbox', 'sent', 'drafts', 'archive', 'trash', 'junk', 'all', 'flagged'])
+const mailPerson = z.object({ name: text(200).optional(), address: mailAddress })
+const mailPeople = z.array(mailPerson).max(500)
+/** A draft's changes (MailDraftUpdate): a subject as long as a header line may be, 5 MB of text. */
+const mailDraftUpdate = z.object({
+  id,
+  accountId: id.optional(),
+  to: mailPeople.optional(),
+  cc: mailPeople.optional(),
+  bcc: mailPeople.optional(),
+  subject: text(998).optional(),
+  text: text(5_000_000).optional(),
+  quote: z.null().optional(),
+  attachments: z.array(id).max(100).optional(),
+  close: z.boolean().optional()
+})
+
 /** `@` references and images of a message to an agent (the service checks paths and sizes again). */
 const composerRef = z.object({ kind: z.enum(['file', 'folder', 'note', 'tab']), path, label: text(500).optional() })
 const composerImage = z.object({
@@ -431,8 +458,10 @@ export const REQUEST_SCHEMAS: Schemas = {
     isolated: z.boolean().optional(),
     prompt: text(100_000).optional(),
     model: optionId.optional(),
-    mode: optionId.optional()
+    mode: optionId.optional(),
+    resume: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).optional()
   }),
+  'agents:claudeChats': z.object({ projectId: id }),
   'agents:send': z.object({
     id,
     text: text(100_000),
@@ -482,6 +511,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'cloud:syncPull': none,
   'appearance:get': none,
   'appearance:set': z.object({ accent: z.enum(SHARED_ACCENTS), surface: z.enum(SHARED_SURFACES) }),
+  'wallpaper:get': z.object({ have: z.string().max(64).optional() }),
 
   'update:status': none,
   'update:check': none,
@@ -586,6 +616,99 @@ export const REQUEST_SCHEMAS: Schemas = {
   'browser:split': z.object({ id, with: id.optional(), vertical: z.boolean().optional() }),
   'browser:splitUpdate': z.object({ id, ratio: z.number().min(0).max(1).optional(), vertical: z.boolean().optional(), swap: z.boolean().optional() }),
   'browser:unsplit': z.object({ id }),
+
+  'passwords:status': none,
+  'passwords:unlock': z.object({ password: text(1024).optional(), key: text(128).optional() }),
+  'passwords:enroll': z.object({ password: text(1024) }),
+  'passwords:devices': none,
+  'passwords:forgetDevice': z.object({ id: id.optional() }),
+  'passwords:lock': none,
+  'passwords:list': none,
+  'passwords:get': z.object({ id }),
+  'passwords:save': z.object({
+    id: id.optional(),
+    title,
+    urls: z.array(text(8192)).max(50),
+    username: text(1024),
+    password: text(4096),
+    notes: text(50_000),
+    otp: text(4096).optional()
+  }),
+  'passwords:remove': z.object({ id }),
+  'passwords:restore': z.object({ id }),
+  'passwords:purge': z.object({ id }),
+  'passwords:codes': none,
+  'passwords:import': z.object({ csv: text(20_000_000) }),
+  'passwords:export': none,
+  'passwords:prompts': none,
+  'passwords:fill': z.object({ tabId: id, id }),
+  'passwords:answer': z.object({ id, answer: z.enum(['save', 'never', 'dismiss']) }),
+  'passwords:dismiss': z.object({ tabId: id }),
+
+  'mail:accounts': none,
+  'mail:discover': z.object({ email: mailAddress }),
+  'mail:addAccount': z.object({
+    email: mailAddress,
+    password: z.string().min(1).max(1024),
+    name: text(200).optional(),
+    username: z.string().trim().min(1).max(320).optional(),
+    imap: mailServer.optional(),
+    smtp: mailServer.optional()
+  }),
+  'mail:updateAccount': z.object({
+    id,
+    name: text(200).optional(),
+    signature: text(5000).optional(),
+    password: z.string().min(1).max(1024).optional(),
+    username: z.string().trim().min(1).max(320).optional(),
+    imap: mailServer.optional(),
+    smtp: mailServer.optional()
+  }),
+  'mail:removeAccount': z.object({ id }),
+  'mail:sync': z
+    .object({ accountId: id.optional(), folder: text(1000).optional() })
+    .optional()
+    .transform((v) => v ?? {}),
+  'mail:folders': z.object({ accountId: id }),
+  'mail:list': z.object({
+    accountId: id,
+    folder: z.string().min(1).max(1000).optional(),
+    role: mailRole.optional(),
+    before: epochMs.optional(),
+    limit: z.number().int().min(1).max(200).optional()
+  }),
+  'mail:thread': z.object({ id: mailId }),
+  'mail:message': z.object({ id: mailId, images: z.boolean().optional() }),
+  'mail:flag': z.object({ ids: mailIds, seen: z.boolean().optional(), flagged: z.boolean().optional() }),
+  'mail:move': z.object({
+    ids: mailIds,
+    to: z.union([z.enum(['archive', 'trash', 'junk', 'inbox']), z.object({ folder: z.string().min(1).max(1000) })])
+  }),
+  'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
+  'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
+  'mail:attachmentRead': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }),
+  'mail:allowImages': z.object({ address: mailAddress }),
+  'mail:compose': z.object({
+    accountId: id.optional(),
+    reply: z.object({ id: mailId, kind: z.enum(['reply', 'replyAll', 'forward']) }).optional(),
+    draft: mailId.optional()
+  }),
+  'mail:saveDraft': mailDraftUpdate,
+  // 25 MB as base64 (the core checks the whole mail's size again).
+  'mail:attach': z.object({
+    draftId: id,
+    filename: z.string().trim().min(1).max(255),
+    contentType: z.string().max(200).regex(/^[\w.+-]+\/[\w.+-]+$/).optional(),
+    data: z.string().max(35_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/)
+  }),
+  'mail:attachFile': z.object({ draftId: id, path: z.string().min(1).max(4096) }),
+  'mail:discardDraft': z.object({ id }),
+  'mail:send': mailDraftUpdate,
+  'mail:undoSend': z.object({ id }),
+  'mail:outbox': none,
+  'mail:contacts': z.object({ query: text(200), limit: z.number().int().min(1).max(50).optional() }),
+  'mail:pushSettings': none,
+  'mail:setPushSettings': z.object({ enabled: z.boolean().optional(), content: z.boolean().optional() }),
 
   'finder:places': none,
   'finder:list': z

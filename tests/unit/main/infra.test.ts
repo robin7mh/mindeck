@@ -578,6 +578,7 @@ describe('ipc handler modules bind every channel to its service', () => {
         ['agents:list', undefined, 'list', []],
         ['agents:get', { id: 'i' }, 'get', ['i']],
         ['agents:create', { kind: 'claude-code', projectId: 'p', isolated: true }, 'create', [{ kind: 'claude-code', projectId: 'p', isolated: true }]],
+        ['agents:claudeChats', { projectId: 'p' }, 'claudeChats', ['p']],
         ['agents:send', { id: 'i', text: 'hi' }, 'send', ['i', 'hi', {}]],
         ['agents:send', { id: 'i', text: '', refs: [{ kind: 'file', path: 'a.ts' }] }, 'send', ['i', '', { refs: [{ kind: 'file', path: 'a.ts' }] }]],
         ['agents:configure', { id: 'i', model: 'opus' }, 'configure', ['i', { model: 'opus' }]],
@@ -703,6 +704,10 @@ describe('preload bridge', () => {
     await api.isFullScreen()
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:is-maximized')
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:is-fullscreen')
+    await api.seeThroughSupported()
+    await api.setSeeThrough(true)
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:see-through-supported')
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('window:set-see-through', true)
 
     expect(await api.invoke('projects:list', { x: 1 })).toEqual({ invoked: ['projects:list', { x: 1 }] })
     await expect(api.invoke('evil:channel')).rejects.toThrow('Blocked IPC channel: evil:channel')

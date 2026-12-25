@@ -23,3 +23,8 @@ export type LegalPage = 'imprint' | 'privacy' | 'terms' | 'withdrawal'
 export function legalUrl(page: LegalPage, locale: Locale, webUrl: string = WEBSITE): string {
   return `${webUrl.replace(/\/+$/, '')}${locale === 'en' ? '/en' : ''}/${page}`
 }
+
+/** The account page of the website, where the user signs in to manage account and license. */
+export function accountUrl(locale: Locale, webUrl: string = WEBSITE): string {
+  return `${webUrl.replace(/\/+$/, '')}${locale === 'en' ? '/en' : ''}/account`
+}

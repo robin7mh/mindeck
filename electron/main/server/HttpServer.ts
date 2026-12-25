@@ -8,10 +8,10 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, createWebSocketStream, type WebSocket } from 'ws'
-import { DESKTOP_EVENTS, TERMINAL_EVENTS, type IpcEvent } from '@shared/ipc/contract'
+import { ADMIN_EVENTS, DESKTOP_EVENTS, TERMINAL_EVENTS, type IpcEvent } from '@shared/ipc/contract'
 import { EVENTS_PROTOCOL, FORWARD_PROTOCOL, TOKEN_PROTOCOL_PREFIX } from '@shared/ipc/transport'
 import type { PermissionRequest } from '@shared/types/ai'
-import type { CoreMode, Device } from '@shared/types/server'
+import type { CoreMode, Device, DeviceRole } from '@shared/types/server'
 import type { Router } from '../../ipc/router'
 import type { EventHub } from '../core/EventHub'
 import type { AuthService } from '../services/auth/AuthService'
@@ -376,6 +376,8 @@ export class HttpServer {
     handleProtocols: (offered) => (offered.has(EVENTS_PROTOCOL) ? EVENTS_PROTOCOL : false)
   })
   private readonly clients = new Set<Client>()
+  /** Each connected (or recently connected) device's role: admin-only events go to admins only — also into the replay of one that is away. */
+  private readonly roles = new Map<string, DeviceRole>()
   /** Dev-server tunnels: raw bytes, so a larger message size than events. */
   private readonly forwardWss = new WebSocketServer({
     noServer: true,
@@ -546,10 +548,16 @@ export class HttpServer {
     this.streams.clear()
   }
 
+  /** A device's role changed: admin-only events follow it from now on. */
+  setRole(deviceId: string, role: DeviceRole): void {
+    if (this.roles.has(deviceId)) this.roles.set(deviceId, role)
+  }
+
   /** Drop every live connection of a revoked device. */
   disconnectDevice(deviceId: string): void {
     this.limiter.forget(deviceId)
     this.streams.drop(deviceId)
+    this.roles.delete(deviceId)
     for (const client of [...this.clients]) {
       if (client.deviceId === deviceId) client.ws.close(4401, 'revoked')
     }
@@ -791,6 +799,7 @@ export class HttpServer {
     const resume = resumeOf(url)
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       const stream = this.streams.open(device.id, this.now())
+      this.roles.set(device.id, device.role)
       const client: Client = { ws, deviceId: device.id, alive: true }
       this.clients.add(client)
       this.opts.onClients?.(this.clients.size)
@@ -963,11 +972,13 @@ export class HttpServer {
     const shown = channel === 'permission:request' ? { ...(payload as PermissionRequest), allowAlways: false } : payload
     // Search results (file contents) and inline edits go only to the device that asked (the desktop's to none).
     const only = TARGETED.includes(channel) ? ((payload as { device?: string }).device ?? null) : undefined
+    const admins = ADMIN_EVENTS.includes(channel)
     const body = JSON.stringify({ channel, payload: shown })
     const now = this.now()
     // Each device numbers (and keeps) its own events — also while it is away, for its reconnect.
     for (const [deviceId, stream] of this.streams.entries()) {
       if (only !== undefined && deviceId !== only) continue
+      if (admins && this.roles.get(deviceId) !== 'admin') continue
       const message = VOLATILE.includes(channel) ? body : stream.record(body, now)
       for (const client of this.clients) {
         if (client.deviceId !== deviceId || client.ws.readyState !== client.ws.OPEN) continue

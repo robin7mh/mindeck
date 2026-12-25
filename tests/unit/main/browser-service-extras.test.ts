@@ -35,7 +35,8 @@ function fakeHost() {
     clearPrivate: vi.fn(),
     loadExtension: vi.fn(async (path: string) => ({ id: `id-${path.length}` })),
     unloadExtension: vi.fn(),
-    openPopup: vi.fn()
+    openPopup: vi.fn(),
+    fillLogin: vi.fn(() => true)
   } satisfies BrowserHost
 }
 
@@ -113,6 +114,45 @@ describe('BrowserService · private tabs and the agents’ container', () => {
     b.tool(b.state().tabs[0].id, 'pageMenu')
     item(menu(host), 'New Private Tab').run()
     expect(b.state().tabs.filter((t) => t.profile === 'private')).toHaveLength(2)
+  })
+
+  it('tells the password manager of the pages’ login forms — never an agents’ tab’s — and has its logins typed in', async () => {
+    const passwords = { pageForm: vi.fn(async () => {}), pageIdentifier: vi.fn(), pageSubmit: vi.fn(async () => {}), dismissLogin: vi.fn(), forgetTab: vi.fn() }
+    const { b, host, events } = await setup({ deps: { passwords } })
+    const login = { site: 'github.com', username: 'u', password: 'p' }
+    expect(b.fillLogin('t', login)).toBe(false) // no web views yet
+    b.attach(host)
+    const id = b.state().tabs[0].id
+    events.loginPage(id, { kind: 'form', url: 'https://github.com/login' })
+    events.loginPage(id, { kind: 'identifier', url: 'https://github.com/login', username: 'robin' })
+    events.loginPage(id, { kind: 'identifier', url: 'https://github.com/login' })
+    events.loginPage(id, { kind: 'submit', url: 'https://github.com/login', username: 'robin', password: 'pw' })
+    events.loginPage(id, { kind: 'submit', url: 'https://github.com/login' })
+    expect(passwords.pageForm).toHaveBeenCalledWith(id, 'https://github.com/login')
+    expect(passwords.pageIdentifier.mock.calls).toEqual([[id, 'https://github.com/login', 'robin'], [id, 'https://github.com/login', '']])
+    expect(passwords.pageSubmit.mock.calls).toEqual([[id, 'https://github.com/login', 'robin', 'pw'], [id, 'https://github.com/login', '', '']])
+    expect(b.fillLogin(id, login)).toBe(true)
+    expect(host.fillLogin).toHaveBeenCalledWith(id, login)
+    // the form taken off by a script; another page in the tab (an in-page step is not one)
+    events.loginPage(id, { kind: 'gone', url: 'https://github.com/login' })
+    events.navigated(id, { url: 'https://example.com/', canGoBack: true, canGoForward: false })
+    events.navigated(id, { url: 'https://example.com/#a', canGoBack: true, canGoForward: false, inPage: true })
+    expect(passwords.dismissLogin.mock.calls).toEqual([[id], [id]])
+    // an agents' tab, or one that is gone: none of the password manager's business
+    const opening = b.agentOpen('https://vercel.com/', 'Claude Code')
+    const agent = b.state().tabs.at(-1)!
+    events.loading(agent.id, false)
+    await opening
+    events.loginPage(agent.id, { kind: 'submit', url: 'https://vercel.com/', username: 'a', password: 'b' })
+    events.loginPage('gone', { kind: 'form', url: 'https://vercel.com/' })
+    expect(passwords.pageForm).toHaveBeenCalledTimes(1)
+    expect(passwords.pageSubmit).toHaveBeenCalledTimes(2)
+    b.close(id)
+    expect(passwords.forgetTab).toHaveBeenCalledWith(id)
+    // without a password manager the pages' forms go nowhere
+    const plain = await setup()
+    plain.b.attach(plain.host)
+    plain.events.loginPage(plain.b.state().tabs[0].id, { kind: 'form', url: 'https://github.com/' })
   })
 
   it('opens agents’ tabs in their container — unless the user lets agents use the logins — and remembers it', async () => {

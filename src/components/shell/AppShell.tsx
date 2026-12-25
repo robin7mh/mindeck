@@ -21,6 +21,9 @@ import { SettingsView } from '@/features/settings/components/SettingsView'
 import { useSettings } from '@/features/settings/store'
 import { SystemView } from '@/features/system/components/SystemView'
 import { LogsView } from '@/features/logs/components/LogsView'
+import { PasswordsView } from '@/features/passwords/components/PasswordsView'
+import { MailView } from '@/features/mail/components/MailView'
+import { useMail } from '@/features/mail/store'
 import { AccountView } from '@/features/account/components/AccountView'
 import { BrowserView } from '@/features/browser/components/BrowserView'
 import { useBrowser } from '@/features/browser/store'
@@ -34,6 +37,7 @@ import { useBoot } from '@/hooks/useBoot'
 import type { ModuleId } from '@/types'
 import { Workspace } from '@/features/workspace/components/Workspace'
 import { ZenBar } from '@/features/workspace/components/ZenBar'
+import { followProjects } from '@/features/workspace/resume'
 import { useWorkspace } from '@/features/workspace/store'
 import { visiblePanes, focusedPane } from '@/features/workspace/layout'
 import { relayout } from '@/lib/relayout'
@@ -90,6 +94,9 @@ export function AppShell() {
   // Accent and background, the same on every device of this core (phones, web UI).
   useEffect(() => syncAppearance(), [])
 
+  // Each project is remembered as it is left, for Core's "Continue".
+  useEffect(() => followProjects(), [])
+
   const zen = useWorkspace((s) => s.zen)
   // The module in the focused pane (the side navigation marks it), and every module on screen.
   const focused = useWorkspace((s) => focusedPane(s.layout).module)
@@ -126,11 +133,17 @@ export function AppShell() {
       void useTerminals.getState().reveal(info)
       useWorkspace.getState().reveal('terminal')
     })
+    // A new-mail notification clicked: that message, in Mail.
+    const offMail = onEvent('mail:open', ({ id }) => {
+      useMail.getState().select(id)
+      show('mail')
+    })
     return () => {
       offAssistant()
       offAgents()
       offBrowser()
       offTerminal()
+      offMail()
     }
   }, [])
   // The browser's pages follow Mindeck's light/dark mode, its menus and what it names (an import's Reading List) speak
@@ -167,6 +180,8 @@ export function AppShell() {
       )
     if (id === 'system') return <SystemView />
     if (id === 'logs') return <LogsView />
+    if (id === 'passwords') return <PasswordsView />
+    if (id === 'mail') return <MailView />
     if (id === 'settings') return <SettingsView onOpenAccount={() => show('account')} />
     if (id === 'account') return <AccountView />
     if (id === 'files') return <FilesView onNavigate={show} />

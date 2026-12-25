@@ -40,8 +40,11 @@ const CHANGE: Record<string, ScmChange> = { M: 'modified', T: 'modified', A: 'ad
  * an editor: a credential git can't find fails with git's message instead.
  * `input` is written to git's stdin (`blame --contents -`). In a repository
  * that isn't trusted, the repository's config runs nothing (see untrustedOverrides).
+ * `english`: git's messages in English, for a call whose message is read here —
+ * git otherwise writes them in the system's language (on a German Mac even
+ * without LANG). LANGUAGE changes only the messages, never how paths are read.
  */
-async function git(cwd: string, args: string[], opts: { timeout?: number; input?: string; trusted?: boolean } = {}): Promise<string> {
+async function git(cwd: string, args: string[], opts: { timeout?: number; input?: string; trusted?: boolean; english?: boolean } = {}): Promise<string> {
   const guard = await gitGuard(cwd, !!opts.trusted).catch((err: Error & { stderr?: string }) => {
     throw failure(cwd, err, err.stderr ?? '')
   })
@@ -54,7 +57,7 @@ async function git(cwd: string, args: string[], opts: { timeout?: number; input?
         timeout: opts.timeout ?? LOCAL_MS,
         maxBuffer: 64 * 1024 * 1024,
         windowsHide: true,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'true', GIT_MERGE_AUTOEDIT: 'no' }
+        env: { ...process.env, ...(opts.english ? { LANGUAGE: 'en' } : {}), GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'true', GIT_MERGE_AUTOEDIT: 'no' }
       },
       (err, stdout, stderr) => (err ? reject(failure(cwd, err, stderr)) : resolve(stdout))
     )
@@ -208,7 +211,7 @@ export class ScmService {
   ) {}
 
   /** git in a project's folder, the way its trust allows. */
-  private git(root: string, args: string[], opts: { timeout?: number; input?: string } = {}): Promise<string> {
+  private git(root: string, args: string[], opts: { timeout?: number; input?: string; english?: boolean } = {}): Promise<string> {
     return git(root, args, { ...opts, trusted: this.trusted(root) })
   }
 
@@ -217,7 +220,9 @@ export class ScmService {
     let raw: string
     try {
       // Restricted: no recursing into submodules, whose own config would run unchecked.
-      raw = await this.git(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', ...(this.trusted(root) ? [] : ['--ignore-submodules=all'])])
+      // In English: "no repository" is read from git's message.
+      const args = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', ...(this.trusted(root) ? [] : ['--ignore-submodules=all'])]
+      raw = await this.git(root, args, { english: true })
     } catch (err) {
       if (/not a git repository/i.test((err as Error).message)) return { repo: false, ahead: 0, behind: 0, merging: false, files: [] }
       throw err

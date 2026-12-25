@@ -143,7 +143,7 @@ test('projects: adds a git folder through the (stubbed) native picker', async ({
   await page.getByRole('button', { name: 'Add project' }).click()
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('mindeck') // package.json name
   await expect(page.getByText(repo).first()).toBeVisible()
-  if (branch !== 'HEAD') await expect(page.getByText(branch).first()).toBeVisible()
+  if (branch !== 'HEAD') await expect(page.getByText(branch).filter({ visible: true }).first()).toBeVisible() // (Core, kept in the background, lists it too)
   await expect(page.getByText('TypeScript').first()).toBeVisible()
 })
 
@@ -254,8 +254,8 @@ test('agents: a coding agent session — chat, approval in Mindeck, the change a
   await expect(name).toHaveValue('Claude Code')
   await name.fill('Output writer')
   await name.press('Enter')
-  await expect(page.getByText('Output writer', { exact: true })).toBeVisible() // the list follows
-  await expect(page.getByText(/^Claude Code · agent-demo/)).toBeVisible()
+  await expect(page.getByText('Output writer', { exact: true }).filter({ visible: true })).toBeVisible() // the list follows
+  await expect(page.getByText(/^Claude Code · agent-demo/).filter({ visible: true })).toBeVisible()
 
   // what changed, as a diff
   await page.getByRole('button', { name: /^A fake-output\.txt/ }).click()

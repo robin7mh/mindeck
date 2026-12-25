@@ -268,8 +268,10 @@ export class ServerController {
     return this.opts.auth.devices()
   }
 
-  setDeviceRole(id: string, role: DeviceRole): Promise<Device[]> {
-    return this.opts.auth.setRole(id, role)
+  async setDeviceRole(id: string, role: DeviceRole): Promise<Device[]> {
+    const devices = await this.opts.auth.setRole(id, role)
+    this.http?.setRole(id, role)
+    return devices
   }
 
   async revoke(id: string): Promise<void> {

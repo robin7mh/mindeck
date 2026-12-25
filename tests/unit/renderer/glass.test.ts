@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { backdropAt, backdropColors, backdropCss, contrast, GLASS, GLASS_FLOAT, GLASS_PROPERTIES, glassTokens, hsl, SPOTS, worstContrast } from '@shared/types/glass'
+import { backdropAt, backdropColors, backdropCss, CLEAR, CLEAR_PROPERTIES, clearTokens, contrast, GLASS, GLASS_FLOAT, GLASS_PROPERTIES, glassTokens, hsl, SPOTS, TRANSPARENCY, worstContrast } from '@shared/types/glass'
 import { ACCENTS, surfaceTokens, type Accent } from '@/lib/theme'
 
 const THEMES = ['dark', 'light'] as const
@@ -85,6 +85,31 @@ describe('Glass', () => {
     expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5)
     expect(contrast([118, 118, 118], [255, 255, 255])).toBeCloseTo(4.54, 2)
     expect(contrast([5, 5, 5], [5, 5, 5])).toBe(1)
+  })
+})
+
+describe('Transparent', () => {
+  const OPACITIES = ['--fill-surface-a', '--fill-panel-a', '--clear-solid-a', '--clear-veil'] as const
+  const opacities = (t: Record<string, string>) => OPACITIES.map((name) => Number(/([\d.]+)\)?$/.exec(t[name])![1]))
+
+  it('at the default it is the look as designed; 0 % is solid; the more, the thinner everything is', () => {
+    for (const theme of THEMES) {
+      expect(clearTokens(theme, TRANSPARENCY.default)).toEqual(CLEAR[theme])
+      expect(opacities(clearTokens(theme, TRANSPARENCY.min))).toEqual([1, 1, 1, 1])
+      let before = [Infinity, Infinity, Infinity, Infinity]
+      for (let v = TRANSPARENCY.min; v <= TRANSPARENCY.max; v += TRANSPARENCY.step) {
+        const tokens = clearTokens(theme, v)
+        const now = opacities(tokens)
+        now.forEach((a, i) => expect(a).toBeLessThan(before[i]))
+        before = now
+        // Nothing but the opacities moves: colors, lines and text stay.
+        expect(Object.keys(tokens)).toEqual(CLEAR_PROPERTIES)
+        expect(CLEAR_PROPERTIES.filter((name) => tokens[name] !== CLEAR[theme][name]).every((name) => (OPACITIES as readonly string[]).includes(name))).toBe(true)
+      }
+      // At the end the veil is gone, and the panels still tell themselves apart.
+      expect(before[3]).toBe(0)
+      expect(Math.min(...before.slice(0, 3))).toBeGreaterThan(0.09)
+    }
   })
 })
 

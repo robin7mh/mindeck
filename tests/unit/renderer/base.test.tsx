@@ -13,7 +13,7 @@ import { NAV_ITEMS } from '@/data/navigation'
 import { errorMessage, ipc, IpcError, onEvent, setTransport } from '@shared/ipc/client'
 import { useLocale } from '@/lib/i18n'
 import { blameHover } from '@/features/editor/blame'
-import { CHANNEL_ACCESS, DESKTOP_EVENTS, IPC_CHANNELS, IPC_EVENTS, TERMINAL_EVENTS } from '@shared/ipc/contract'
+import { ADMIN_EVENTS, CHANNEL_ACCESS, DESKTOP_EVENTS, IPC_CHANNELS, IPC_EVENTS, TERMINAL_EVENTS } from '@shared/ipc/contract'
 import { DEFAULT_GRAPH_STYLE, GRAPH_COLORS } from '@shared/types/memory'
 import { EVENT_CATALOG } from '@shared/types/events'
 import { renderMarkdown } from '@/features/memory/markdown'
@@ -49,7 +49,14 @@ describe('lib', () => {
 
     const saved = { mode: 'dark', accent: 'pink', surface: 'graphite' }
     localStorage.setItem('mindeck.appearance', JSON.stringify(saved))
-    expect(loadAppearance()).toEqual(saved)
+    expect(loadAppearance()).toEqual({ ...DEFAULT_APPEARANCE, ...saved }) // from before the transparency: its default
+    localStorage.setItem('mindeck.appearance', JSON.stringify({ ...saved, transparency: 80 }))
+    expect(loadAppearance()).toEqual({ ...saved, transparency: 80 })
+    // Out of its bounds: the nearest; no number: the default.
+    for (const [stored, read] of [[-20, 0], [400, 100], ['80', 50], [null, 50]]) {
+      localStorage.setItem('mindeck.appearance', JSON.stringify({ ...saved, transparency: stored }))
+      expect(loadAppearance().transparency).toBe(read)
+    }
     // Unknown values (and fields of older versions) fall back field by field.
     localStorage.setItem('mindeck.appearance', JSON.stringify({ mode: 'neon', accent: 'violet', surface: 'midnight', effects: 'off' }))
     expect(loadAppearance()).toEqual({ ...DEFAULT_APPEARANCE, accent: 'violet' })
@@ -71,31 +78,31 @@ describe('lib', () => {
     expect(resolveTheme('system')).toBe('dark')
     expect(resolveTheme('light')).toBe('light')
 
-    expect(applyAppearance({ mode: 'dark', accent: 'green', surface: 'black' })).toBe('dark')
+    expect(applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'black' })).toBe('dark')
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'green', surface: 'black' })
     expect([css('--accent-cyan'), css('--accent-2'), css('--accent-3')]).toEqual(ACCENTS.green.dark)
     expect(css('--bg-void')).toBe('0 0 0')
 
     // Cyber: surfaces, lines and text in the accent's hue.
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'cyber' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'cyber' })
     expect([css('--bg-void'), css('--border-hud')]).toEqual(['4 11 8', '42 84 64'])
     expect(css('--fill-panel')).toBe('')
 
     // Glass: its fills, the text tokens and the gradient in the accent's colors — and gone again with another background.
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'glass' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'glass' })
     expect(root.dataset.surface).toBe('glass')
     expect([css('--fill-panel'), css('--fill-panel-a'), css('--text-muted')]).toEqual([GLASS.dark['--fill-panel'], GLASS.dark['--fill-panel-a'], GLASS.dark['--text-muted']])
     expect(css('--bg-void')).toBe(backdropColors('dark', { colors: ACCENTS.green.dark, hue: ACCENTS.green.hue }).base)
     expect(css('--glass-backdrop')).toContain(`rgb(${ACCENTS.green.dark[0]} / `)
-    applyAppearance({ mode: 'dark', accent: 'green', surface: 'black' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'dark', accent: 'green', surface: 'black' })
     expect([css('--fill-panel'), css('--glass-backdrop'), css('--bg-void')]).toEqual(['', '', '0 0 0'])
 
     ;(globalThis as { matchMediaMatches: Record<string, boolean> }).matchMediaMatches['(prefers-color-scheme: light)'] = true
-    expect(applyAppearance({ mode: 'system', accent: 'green', surface: 'graphite' })).toBe('light')
+    expect(applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'system', accent: 'green', surface: 'graphite' })).toBe('light')
     expect(css('--accent-cyan')).toBe(ACCENTS.green.light[0])
     expect(css('--bg-void')).toBe('') // light keeps its own surfaces…
     // …but Glass has a light one of its own.
-    applyAppearance({ mode: 'system', accent: 'green', surface: 'glass' })
+    applyAppearance({ ...DEFAULT_APPEARANCE, mode: 'system', accent: 'green', surface: 'glass' })
     expect([css('--fill-panel-a'), css('--text-primary')]).toEqual([GLASS.light['--fill-panel-a'], GLASS.light['--text-primary']])
     expect(glassFor('light', 'green')['--glass-backdrop']).toBe(css('--glass-backdrop'))
   })
@@ -156,7 +163,7 @@ describe('lib', () => {
     const s = () => useAppearance.getState()
 
     const off = syncAppearance()
-    await vi.waitFor(() => expect(s().appearance).toEqual({ mode: 'system', accent: 'green', surface: 'black' }))
+    await vi.waitFor(() => expect(s().appearance).toEqual({ ...DEFAULT_APPEARANCE, accent: 'green', surface: 'black' }))
     expect(JSON.parse(localStorage.getItem('mindeck.appearance')!)).toMatchObject({ accent: 'green', surface: 'black' })
     // Another device's change arrives: taken over, not sent back.
     bridge.emit('appearance:changed', { accent: 'pink', surface: 'glass' })
@@ -168,8 +175,9 @@ describe('lib', () => {
     const before = s().appearance
     bridge.emit('appearance:changed', { accent: 'pink', surface: 'cyber' })
     expect(s().appearance).toBe(before)
-    // Light or dark stays this device's; a new accent goes to every device.
+    // Light or dark and the transparency stay this device's; a new accent goes to every device.
     s().update({ mode: 'light' })
+    s().update({ transparency: 80 })
     expect(sent).toEqual([])
     s().update({ accent: 'amber' })
     await vi.waitFor(() => expect(sent).toEqual([{ accent: 'amber', surface: 'cyber' }]))
@@ -182,6 +190,39 @@ describe('lib', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]).toEqual({ accent: 'amber', surface: 'cyber' })
     again()
+  })
+
+  it('syncAppearance with Transparent: it goes out as it is — the phones show the wallpaper — and comes back as it is', async () => {
+    useAppearance.setState({ appearance: DEFAULT_APPEARANCE })
+    const sent: SharedAppearance[] = []
+    const bridge = installBridge({
+      'appearance:get': () => ({ accent: 'cyan', surface: 'cyber' }),
+      'appearance:set': (look: SharedAppearance) => {
+        sent.push(look)
+        return look
+      }
+    })
+    const s = () => useAppearance.getState()
+    const off = syncAppearance()
+    await settle()
+    s().update({ surface: 'clear' })
+    await vi.waitFor(() => expect(sent).toEqual([{ accent: 'cyan', surface: 'clear' }]))
+    // The phone changes the accent: taken over, and this desktop stays Transparent.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'clear' })
+    expect([s().appearance.accent, s().appearance.surface]).toEqual(['green', 'clear'])
+    // Glass from elsewhere is Glass here too.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'glass' })
+    expect(s().appearance.surface).toBe('glass')
+    // Transparent chosen on a phone: this desktop goes Transparent as well.
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'clear' })
+    expect(s().appearance.surface).toBe('clear')
+    expect(document.documentElement.style.getPropertyValue('--glass-backdrop')).toContain('radial-gradient')
+    expect(sent).toHaveLength(1)
+    // Another background from elsewhere replaces it.
+    s().update({ transparency: 20 })
+    bridge.emit('appearance:changed', { accent: 'green', surface: 'black' })
+    expect([s().appearance.surface, s().appearance.transparency]).toEqual(['black', 20])
+    off()
   })
 
   it('syncAppearance in the web UI: an older core leaves the look alone; after a reconnect the core is asked again', async () => {
@@ -282,7 +323,7 @@ describe('hooks', () => {
 
 describe('data & shared constants', () => {
   it('navigation', () => {
-    expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
+    expect(NAV_ITEMS.map((n) => n.id)).toEqual(['core', 'editor', 'terminal', 'browser', 'passwords', 'mail', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings'])
   })
 
   it('contract allowlists, graph palette and event catalog', async () => {
@@ -326,18 +367,36 @@ describe('data & shared constants', () => {
       'browser:bookmarks',
       'browser:import',
       'finder:progress',
-      'appearance:changed'
+      'appearance:changed',
+      'wallpaper:changed',
+      'passwords:changed',
+      'passwords:prompts',
+      'mail:changed',
+      'mail:status',
+      'mail:open',
+      'mail:outbox'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
-    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed'])
+    // A clicked mail notification is the desktop's; the owner's mail reaches admin devices only.
+    expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open'])
+    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox'])
+    for (const channel of ADMIN_EVENTS) expect(DESKTOP_EVENTS).not.toContain(channel)
+    // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
+    // this machine's files by path: the desktop.
+    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
+    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('mail:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopMail.includes(channel) ? 'desktop' : 'admin')
+    // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
+    // the device list and the desktop browser's bars never leave the desktop — nor do their events.
+    const desktopPasswords = ['passwords:devices', 'passwords:import', 'passwords:export', 'passwords:prompts', 'passwords:fill', 'passwords:answer', 'passwords:dismiss']
+    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('passwords:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopPasswords.includes(channel) ? 'desktop' : 'admin')
     expect(TERMINAL_EVENTS).toContain('finder:progress')
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('browser:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('desktop')
     const shared = (prefix: string) => IPC_CHANNELS.filter((c) => c.startsWith(prefix) && CHANNEL_ACCESS[c] !== 'desktop')
     expect(shared('finder:').every((c) => CHANNEL_ACCESS[c] === 'terminal')).toBe(true)
     for (const channel of ['finder:open', 'finder:reveal', 'finder:clipboardRead', 'finder:clipboardWrite', 'finder:privacySettings', 'browser:freeze', 'browser:extensions'] as const) expect(CHANNEL_ACCESS[channel]).toBe('desktop')
     expect(GRAPH_COLORS).toHaveLength(8)
-    expect(DEFAULT_GRAPH_STYLE).toEqual({ mode: 'colorful', color: 'cyan' })
+    expect(DEFAULT_GRAPH_STYLE).toEqual({ mode: 'single', color: 'cyan' })
     expect(EVENT_CATALOG['app.started']).toBe('activity')
     // type-only modules: loading them proves they compile to side-effect-free modules
     for (const mod of await Promise.all([
@@ -351,6 +410,8 @@ describe('data & shared constants', () => {
     ])) {
       expect(Object.keys(mod)).toEqual([])
     }
+    // the mail types come with how much of an attachment one piece for the phone holds
+    expect(Object.keys(await import('@shared/types/mail'))).toEqual(['MAIL_CHUNK'])
     // the agents' types come with where a plan stands
     expect(Object.keys(await import('@shared/types/agents'))).toEqual(['planPhase'])
     // the Terminal's types come with its defaults and bounds
