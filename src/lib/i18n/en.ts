@@ -433,6 +433,7 @@ export const en = {
     forgotSent: 'If an account exists for this address, a link is on its way.',
     signOut: 'Sign out',
     checkAgain: 'Check again',
+    webAccount: 'Account',
     offlineTitle: 'Mindeck Cloud unreachable',
     offlineIntro: 'Checking your license needs an internet connection. Check it and try again.',
     followerTitle: 'Waiting for your computer',

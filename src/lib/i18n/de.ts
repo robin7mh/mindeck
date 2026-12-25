@@ -423,6 +423,7 @@ export const de: Dict = {
     forgotSent: 'Falls es ein Konto mit dieser Adresse gibt, ist der Link unterwegs.',
     signOut: 'Abmelden',
     checkAgain: 'Erneut prüfen',
+    webAccount: 'Konto',
     offlineTitle: 'Mindeck Cloud nicht erreichbar',
     offlineIntro: 'Für die Lizenzprüfung braucht Mindeck eine Internetverbindung. Prüfe sie und versuch es noch einmal.',
     followerTitle: 'Wartet auf deinen Computer',

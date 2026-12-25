@@ -501,3 +501,17 @@ describe('SideNavigation profile tab', () => {
     expect(screen.getByText('Profile')).toBeInTheDocument()
   })
 })
+
+describe('AccountView website link', () => {
+  it('leads to the account page the cloud names, signed out', () => {
+    act(() => useCloud.setState({ status: locked('signed_out', { webUrl: 'https://mindeck.test/' }) }))
+    render(<AccountView />)
+    expect(screen.getByRole('link', { name: /^(Account|Konto)$/ })).toHaveAttribute('href', expect.stringMatching(/^https:\/\/mindeck\.test(\/en)?\/account$/))
+  })
+
+  it('falls back to mindeck.de', () => {
+    act(() => useCloud.setState({ status: locked('signed_out', { webUrl: null }) }))
+    render(<AccountView />)
+    expect(screen.getByRole('link', { name: /^(Account|Konto)$/ })).toHaveAttribute('href', expect.stringMatching(/^https:\/\/mindeck\.de(\/en)?\/account$/))
+  })
+})
