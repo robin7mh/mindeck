@@ -13,6 +13,7 @@ import { folderColors } from '@/features/memory/store'
 import { slotColor } from '@/features/memory/components/GraphView'
 import { useT } from '@/lib/i18n'
 import { greeting, isoWeek, longDate } from '../i18n'
+import { MusicPanel } from '@/features/music/components/MusicPanel'
 import { Continue } from './Continue'
 import { HudClock } from './HudClock'
 
@@ -60,6 +61,10 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
 
           <div>
             <HudClock now={now} />
+          </div>
+
+          <div className="w-full empty:hidden">
+            <MusicPanel />
           </div>
 
           <div className="w-full">

@@ -3,11 +3,14 @@ import { errorMessage, ipc } from '@shared/ipc/client'
 import type { FileDiff } from '@shared/types/agents'
 import type { ScmBranch, ScmCommit, ScmCommitDetail, ScmCommitFile, ScmDiffTarget, ScmFile, ScmStash, ScmStatus } from '@shared/types/scm'
 import { useEditor } from './store'
+import { readOpen, writeOpen } from '@/hooks/useFold'
 
 /** A repository with no `origin` to push to: it goes to GitHub first ("Publish to GitHub"). */
 export const needsPublish = (status?: ScmStatus): boolean => !!status?.repo && !status.upstream && !!status.remotes && !status.remotes.includes('origin')
 
 /** The editor's sidebar views — VS Code's activity bar. */
+const SIDE_KEY = 'mindeck.editor.side'
+
 export type EditorPane = 'files' | 'outline' | 'search' | 'scm' | 'graph' | 'debug' | 'remote' | 'prs' | 'mongo' | 'tests'
 
 /** A git operation in flight (one at a time — git locks the repo anyway). */
@@ -20,6 +23,8 @@ export interface OpenDiff extends FileDiff {
 
 interface ScmState {
   pane: EditorPane
+  /** The panel beside the activity bar is folded away (remembered on this device). */
+  sideHidden: boolean
   status?: ScmStatus
   branches: ScmBranch[]
   busy?: ScmOp
@@ -42,7 +47,9 @@ interface ScmState {
   /** The files of stashes opened in the list, by stash hash. */
   stashFiles: Record<string, ScmCommitFile[]>
 
+  /** Choosing a view brings a folded panel back. */
   setPane: (pane: EditorPane) => void
+  toggleSide: () => void
   /** Status and branches of the editor's project. */
   refresh: () => Promise<void>
   stage: (paths: string[]) => Promise<void>
@@ -124,6 +131,7 @@ export const useScm = create<ScmState>((set, get) => {
 
   return {
     pane: 'files',
+    sideHidden: !readOpen(SIDE_KEY),
     branches: [],
     message: '',
     amend: false,
@@ -135,9 +143,16 @@ export const useScm = create<ScmState>((set, get) => {
     stashFiles: {},
 
     setPane: (pane) => {
-      set({ pane })
+      writeOpen(SIDE_KEY, true)
+      set({ pane, sideHidden: false })
       if (pane === 'graph') void get().loadLog()
       else if (pane === 'scm') void get().refresh()
+    },
+
+    toggleSide: () => {
+      const hidden = !get().sideHidden
+      writeOpen(SIDE_KEY, !hidden)
+      set({ sideHidden: hidden })
     },
 
     refresh: async () => {

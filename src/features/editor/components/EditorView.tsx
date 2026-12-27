@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowUpFromLine, Bug, CircleX, CloudUpload, Code2, Database, FlaskConical, Radio, Paintbrush, Server, Files, FolderGit2, GitBranch, GitGraph as GraphIcon, GitPullRequest, ListTree, Lock, RefreshCcw, RefreshCw, Search, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowUpFromLine, Bug, CircleX, CloudUpload, Code2, Database, FlaskConical, Radio, Paintbrush, Server, Files, FolderGit2, GitBranch, GitGraph as GraphIcon, GitPullRequest, ListTree, Lock, PanelLeftClose, PanelLeftOpen, RefreshCcw, RefreshCw, Search, X, type LucideIcon } from 'lucide-react'
 import { create } from 'zustand'
 import { isDesktop } from '@shared/ipc/client'
 import { Panel } from '@/components/ui/Panel'
@@ -74,6 +74,8 @@ const PANES: { id: EditorPane; icon: LucideIcon }[] = [
 function ActivityBar() {
   const t = useT()
   const pane = useScm((s) => s.pane)
+  const hidden = useScm((s) => s.sideHidden)
+  const toggle = useScm((s) => s.toggleSide)
   const changes = useScm((s) => s.status?.files.length ?? 0)
   const sftp = useSftp((s) => s.targets.length > 0)
   const repo = useScm((s) => !!s.status?.repo)
@@ -87,7 +89,8 @@ function ActivityBar() {
           aria-label={t.scm.panes[id]}
           title={t.scm.panes[id]}
           aria-pressed={pane === id}
-          onClick={() => useScm.getState().setPane(id)}
+          // As in VS Code: the open view's own icon folds the panel away.
+          onClick={() => (pane === id && !hidden ? toggle() : useScm.getState().setPane(id))}
           className={cn(
             'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
             pane === id ? 'bg-cyan/[0.1] text-cyan' : 'text-text-muted hover:bg-elevated/60 hover:text-text-primary'
@@ -101,6 +104,15 @@ function ActivityBar() {
           )}
         </button>
       ))}
+      <button
+        type="button"
+        aria-label={hidden ? t.common.showSidebar : t.common.hideSidebar}
+        title={hidden ? t.common.showSidebar : t.common.hideSidebar}
+        onClick={toggle}
+        className="mt-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-elevated/60 hover:text-text-primary"
+      >
+        {hidden ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+      </button>
     </nav>
   )
 }
@@ -281,6 +293,7 @@ export function EditorView({ active, onNavigate }: { active: boolean; onNavigate
   const ghError = useGitHub((s) => s.error)
   const blameShown = useBlame((s) => s.shown)
   // A pull request takes the editor area while its pane is open.
+  const sideHidden = useScm((s) => s.sideHidden)
   const pullOpen = useGitHub((s) => !!s.detail) && pane === 'prs'
   // So does a MongoDB collection while the databases pane is open.
   const mongoOpen = useMongo((s) => !!s.open) && pane === 'mongo'
@@ -513,7 +526,7 @@ export function EditorView({ active, onNavigate }: { active: boolean; onNavigate
       <ActivityBar />
 
       {/* Sidebar: explorer, outline, search or source control */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-hud/60">
+      <aside hidden={sideHidden} className="flex w-64 shrink-0 flex-col border-r border-hud/60">
         <div className="flex items-center gap-1.5 p-2">
           <Select
             label={t.editor.project}

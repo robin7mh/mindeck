@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
 import {
   AlertTriangle,
   Archive,
+  ChevronRight,
   Flag,
   FileText,
   Folder,
@@ -104,45 +105,62 @@ function BoxButton({ box, icon: Icon, label, count, depth = 0 }: { box: Mailbox;
   )
 }
 
-/** The mailboxes: All Inboxes, then each account with its folders (special ones first) and how it is doing. */
+/** The mailboxes: All Inboxes, then each account — folding open to its folders (special ones first) — and how it is doing. */
 function Sidebar() {
   const m = useT().mail
   const accounts = useMail((s) => s.accounts)
   const folders = useMail((s) => s.folders)
-  const unreadInboxes = accounts.reduce((n, a) => n + (folders[a.id]?.find((f) => f.role === 'inbox')?.unread ?? 0), 0)
+  const unfolded = useMail((s) => s.unfolded)
+  const unreadOf = (id: string) => folders[id]?.find((f) => f.role === 'inbox')?.unread ?? 0
+  const unreadInboxes = accounts.reduce((n, a) => n + unreadOf(a.id), 0)
   return (
     <nav aria-label={m.accounts} className="flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-hud/40 p-2">
       {accounts.length > 1 && <BoxButton box={ALL_INBOXES} icon={Inbox} label={m.allInboxes} count={unreadInboxes} />}
-      {accounts.map((account) => (
-        <section key={account.id} className="mt-2 flex flex-col gap-0.5">
-          <div className="group flex items-center gap-1.5 px-2 pb-0.5">
-            <span className={cn('h-2 w-2 shrink-0 rounded-full', accountColor(accounts, account.id))} />
-            <span className="min-w-0 flex-1 truncate font-sans text-[10.5px] font-semibold uppercase tracking-wide text-text-muted" title={account.email}>
-              {account.email}
-            </span>
-            <button
-              type="button"
-              aria-label={`${m.editAccount}: ${account.email}`}
-              title={m.editAccount}
-              onClick={() => useMail.setState({ setup: account.id, selected: undefined })}
-              className="text-text-muted opacity-0 transition-opacity hover:text-text-primary focus:opacity-100 group-hover:opacity-100"
-            >
-              <Settings2 size={12} />
-            </button>
-          </div>
-          <StatusLine account={account} />
-          {(folders[account.id] ?? []).map((f) => (
-            <BoxButton
-              key={f.path}
-              box={{ accountId: account.id, folder: f.path }}
-              icon={f.role ? ROLE_ICONS[f.role] : Folder}
-              label={f.role ? m.roles[f.role] : f.name}
-              count={f.role === 'inbox' || f.role === 'junk' || !f.role ? f.unread : undefined}
-              depth={f.role ? 0 : f.depth}
-            />
-          ))}
-        </section>
-      ))}
+      {accounts.map((account, at) => {
+        // Until folded by hand: the first account open, the others closed.
+        const open = unfolded[account.id] ?? at === 0
+        const unread = unreadOf(account.id)
+        return (
+          <section key={account.id} className="mt-2 flex flex-col gap-0.5">
+            <div className="group flex items-center gap-1.5 px-2 pb-0.5">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => useMail.setState((s) => ({ unfolded: { ...s.unfolded, [account.id]: !open } }))}
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-text-muted transition-colors hover:text-text-primary"
+              >
+                <span className={cn('h-2 w-2 shrink-0 rounded-full', accountColor(accounts, account.id))} />
+                <span className="min-w-0 flex-1 truncate font-sans text-[10.5px] font-semibold uppercase tracking-wide" title={account.email}>
+                  {account.email}
+                </span>
+                {!open && unread > 0 && <span className="font-mono text-[11px]">{unread}</span>}
+                <ChevronRight size={12} className={cn('shrink-0 transition-transform', open && 'rotate-90')} />
+              </button>
+              <button
+                type="button"
+                aria-label={`${m.editAccount}: ${account.email}`}
+                title={m.editAccount}
+                onClick={() => useMail.setState({ setup: account.id, selected: undefined })}
+                className="text-text-muted opacity-0 transition-opacity hover:text-text-primary focus:opacity-100 group-hover:opacity-100"
+              >
+                <Settings2 size={12} />
+              </button>
+            </div>
+            <StatusLine account={account} />
+            {open &&
+              (folders[account.id] ?? []).map((f) => (
+                <BoxButton
+                  key={f.path}
+                  box={{ accountId: account.id, folder: f.path }}
+                  icon={f.role ? ROLE_ICONS[f.role] : Folder}
+                  label={f.role ? m.roles[f.role] : f.name}
+                  count={f.role === 'inbox' || f.role === 'junk' || !f.role ? f.unread : undefined}
+                  depth={f.role ? 0 : f.depth}
+                />
+              ))}
+          </section>
+        )
+      })}
       <button type="button" onClick={() => useMail.setState({ setup: 'new', selected: undefined })} className={cn(quiet, 'mt-3 justify-center')}>
         <Plus size={12} /> {m.addAccount}
       </button>

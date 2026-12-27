@@ -75,6 +75,31 @@ describe('MailView', () => {
     view.unmount()
   })
 
+  it('unfolds only the first account, folds by a click and remembers that', async () => {
+    const accounts = [account({ id: 'a' }), account({ id: 'b' })]
+    const folders = { a: [inboxOf('a', 3)], b: [inboxOf('b')] }
+    mailbox(accounts, folders, [env({ id: '1' })])
+    const view = render(<MailView />)
+    await settle()
+    const head = (email: string) => sectionOf(email).getByRole('button', { name: new RegExp(`^${email}`) })
+    expect(head('a@example.com')).toHaveAttribute('aria-expanded', 'true')
+    expect(head('b@example.com')).toHaveAttribute('aria-expanded', 'false')
+    expect(sectionOf('b@example.com').queryByRole('button', { name: 'Inbox' })).toBeNull()
+
+    fireEvent.click(head('a@example.com'))
+    fireEvent.click(head('b@example.com'))
+    expect(sectionOf('a@example.com').queryByRole('button', { name: 'Inbox 3' })).toBeNull()
+    expect(head('a@example.com')).toHaveAccessibleName('a@example.com 3')
+    expect(sectionOf('b@example.com').getByRole('button', { name: 'Inbox' })).toBeInTheDocument()
+
+    // Away from Mail and back: as it was left.
+    view.unmount()
+    render(<MailView />)
+    await settle()
+    expect(head('a@example.com')).toHaveAttribute('aria-expanded', 'false')
+    expect(head('b@example.com')).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('shows All Inboxes, each account’s folders and how it is doing', async () => {
     const accounts = [
       account({ id: 'a', hint: 'gmail-app-password' }),
@@ -107,6 +132,10 @@ describe('MailView', () => {
     expect(a.getByRole('button', { name: 'Projekte' })).toHaveStyle({ paddingLeft: '8px' })
     expect(a.getByRole('button', { name: 'Kunde 1' })).toHaveStyle({ paddingLeft: '20px' })
     expect(a.queryByRole('button', { name: 'Try again' })).toBeNull() // up to date: nothing to say
+
+    // Only the first account is unfolded; a closed one still says how many are unread in its inbox.
+    fireEvent.click(sectionOf('b@example.com').getByRole('button', { name: 'b@example.com 4' }))
+    expect(sectionOf('b@example.com').getByRole('button', { name: 'Inbox 4' })).toBeInTheDocument()
 
     // How each account is doing: why it can't sign in, with what the provider needs; connecting; offline.
     const b = sectionOf('b@example.com')

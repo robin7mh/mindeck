@@ -2,6 +2,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const execFile = vi.hoisted(() => vi.fn((_file: string, _args: string[], done: (err: Error | null) => void) => done(null)))
+vi.mock('node:child_process', async (original) => ({ ...(await original<typeof import('node:child_process')>()), execFile }))
+
 // --- electron double -----------------------------------------------------------
 type Handler = (...a: unknown[]) => unknown
 class FakeWindow {
@@ -473,8 +476,10 @@ describe('main process boot', () => {
 
     h.core.router.register.mockClear()
     h.packaged = true
+    Object.defineProperty(process, 'resourcesPath', { value: '/app/Resources', configurable: true })
     const win = await boot()
     h.packaged = false
+    delete (process as { resourcesPath?: string }).resourcesPath
     const on = handlers()
     expect(on.get('update:status')!()).toMatchObject({ state: 'idle' })
     await on.get('update:check')!()
@@ -521,6 +526,29 @@ describe('main process boot', () => {
     delete (process as { resourcesPath?: string }).resourcesPath
   })
 
+  it('on the Mac: hands the core the music adapter and brings the playing app up', async () => {
+    type Music = { adapterDir: string; openApp: (bundle: string) => Promise<void> }
+    await boot()
+    const music = h.coreOpts!.music as Music
+    expect(music.adapterDir).toMatch(/music$/)
+    await music.openApp('com.spotify.client')
+    expect(execFile).toHaveBeenCalledWith('/usr/bin/open', ['-b', 'com.spotify.client'], expect.any(Function))
+    execFile.mockImplementationOnce((_f, _a, done) => done(new Error('no such app')))
+    await expect(music.openApp('org.gone')).rejects.toThrow('no such app')
+    execFile.mockClear()
+    const focus = ((await import('electron')).app as unknown as { focus?: unknown }).focus
+    const app = (await import('electron')).app as unknown as { focus: () => void }
+    app.focus = vi.fn()
+    await music.openApp('de.mindeck.desktop')
+    await music.openApp('com.github.Electron')
+    expect(app.focus).toHaveBeenCalledTimes(2)
+    expect(execFile).not.toHaveBeenCalled()
+    app.focus = focus as () => void
+
+    await boot({ platform: 'linux' })
+    expect(h.coreOpts!.music).toBeUndefined()
+  })
+
   it('needs a license only when packaged, and counts the trial only while someone is at the computer, looking at Mindeck', async () => {
     const win = await boot()
     expect(h.coreOpts!.cloud).toMatchObject({ enforced: false })
@@ -546,9 +574,11 @@ describe('main process boot', () => {
     expect(away()).toBe(false)
     h.idleSeconds = 0
     h.packaged = true
+    Object.defineProperty(process, 'resourcesPath', { value: '/app/Resources', configurable: true })
     await boot()
     expect(h.coreOpts!.cloud).toMatchObject({ enforced: true })
     h.packaged = false
+    delete (process as { resourcesPath?: string }).resourcesPath
   })
 
   it('agents needing the user notify only while Mindeck is in the background; a click brings it up', async () => {

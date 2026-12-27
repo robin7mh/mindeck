@@ -7,7 +7,10 @@
   "license": "SEE LICENSE IN LICENSE",
   "main": "out/main/index.js",
   "scripts": {
+    "music:build": "node scripts/build-music-adapter.mjs",
+    "predev": "npm run music:build",
     "dev": "electron-vite dev",
+    "prebuild": "npm run music:build",
     "build": "node --max-old-space-size=4096 node_modules/electron-vite/bin/electron-vite.js build",
     "preview": "electron-vite preview",
     "start": "electron-vite preview",

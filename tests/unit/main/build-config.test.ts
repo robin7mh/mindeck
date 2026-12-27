@@ -38,8 +38,9 @@ describe('packaging', () => {
     expect(builder.mac?.entitlements).toBe('build/entitlements.mac.plist')
     expect(builder.mac?.entitlementsInherit).toBe('build/entitlements.mac.inherit.plist')
     // No debugger, no injected or foreign libraries, no unsigned executable memory (V8 uses MAP_JIT). Camera and
-    // microphone for websites in Mindeck's browser (its permission handler decides per site).
-    expect(granted(builder.mac!.entitlements!)).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.device.camera', 'com.apple.security.device.audio-input'])
+    // microphone for websites in Mindeck's browser (its permission handler decides per site). Apple events to start
+    // playlists and set the volume in Spotify and Apple Music (macOS asks once per app).
+    expect(granted(builder.mac!.entitlements!)).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.automation.apple-events', 'com.apple.security.device.camera', 'com.apple.security.device.audio-input'])
     expect(granted(builder.mac!.entitlementsInherit!)).toEqual(['com.apple.security.cs.allow-jit'])
     // Library validation is off only in the plugin helper: utility processes with the project's ESLint/Prettier
     // and tsconfig plugins (allowLoadingUnsignedLibraries), whose native addons aren't signed by Mindeck.

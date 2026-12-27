@@ -82,6 +82,9 @@ mac:
   extraResources:
     - from: build/Assets.car
       to: Assets.car
+    # What plays on the Mac (scripts/build-music-adapter.mjs; docs/MUSIC_PLAN.md).
+    - from: out/music
+      to: music
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
@@ -96,6 +99,8 @@ mac:
     CFBundleIconName: AppIcon
     NSHumanReadableCopyright: © 2026 Robin Hinkelmann
     # Asked once, when a website in Mindeck's browser wants them (and the user allowed that site).
+    # Asked once per app, when Mindeck first starts a playlist or sets a volume.
+    NSAppleEventsUsageDescription: Mindeck starts your playlists and sets the volume in Spotify and Apple Music.
     NSCameraUsageDescription: A website open in Mindeck's browser wants to use the camera.
     NSMicrophoneUsageDescription: A website open in Mindeck's browser wants to use the microphone.
 

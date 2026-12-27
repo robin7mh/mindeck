@@ -1,4 +1,5 @@
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, protocol, session, shell, systemPreferences, Tray } from 'electron'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { release, type } from 'node:os'
@@ -326,6 +327,15 @@ function notify(title: string, body: string, onClick?: () => void): void {
   n.show()
 }
 
+/** The app with this bundle id comes to the front (the player's cover was clicked); Mindeck itself shows its window. */
+function openMacApp(bundle: string): Promise<void> {
+  if (bundle === 'de.mindeck.desktop' || bundle === 'com.github.Electron') {
+    app.focus({ steal: true })
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => execFile('/usr/bin/open', ['-b', bundle], (err) => (err ? reject(err) : resolve())))
+}
+
 async function startCore(): Promise<void> {
   const legacyDir = join(app.getPath('userData'), 'mindeck')
   try {
@@ -342,6 +352,11 @@ async function startCore(): Promise<void> {
     paths,
     platform: electronPlatform,
     cipher,
+    // What plays on this Mac (scripts/build-music-adapter.mjs builds the adapter).
+    music:
+      process.platform === 'darwin'
+        ? { adapterDir: app.isPackaged ? join(process.resourcesPath, 'music') : join(__dirname, '../music'), openApp: openMacApp }
+        : undefined,
     // The embedded network API (opt-in) serves the packaged renderer as web UI.
     webRoot: join(__dirname, '../renderer'),
     notify,
