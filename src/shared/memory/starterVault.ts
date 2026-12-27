@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import { TEMPLATES_FOLDER } from '@shared/types/memory'
+import { newId } from './id'
 
 /** Frontmatter `type` for notes created inside these top folders (German and English names). */
 export const FOLDER_TYPES: Record<string, string> = {
@@ -14,7 +14,7 @@ export const FOLDER_TYPES: Record<string, string> = {
 }
 
 export function frontmatter(fields: { type?: string; tags?: string[] }, created = new Date()): string {
-  const lines = ['---', `id: ${randomUUID()}`]
+  const lines = ['---', `id: ${newId()}`]
   if (fields.type) lines.push(`type: ${fields.type}`)
   lines.push(`created: ${created.toISOString()}`)
   lines.push(`tags: [${(fields.tags ?? []).join(', ')}]`)

@@ -88,6 +88,7 @@ export function linkKey(target: string): string {
 /** Filename-safe note title (Obsidian forbids these in names). */
 export function sanitizeTitle(title: string): string {
   const clean = title
+    // eslint-disable-next-line no-control-regex -- control characters are what must go
     .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

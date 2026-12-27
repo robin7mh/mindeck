@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import { stringify as toYaml } from 'yaml'
+import { newId } from './id'
 import { splitFrontmatter } from './parse'
 
 /**
@@ -69,7 +69,7 @@ export function noteFromTemplate(template: string, vars: { title: string; now: D
   const { frontmatter, body } = splitFrontmatter(filled)
   const { id: _id, created: _created, ...own } = frontmatter
   const fields: Record<string, unknown> = {
-    id: randomUUID(),
+    id: newId(),
     ...(vars.type ? { type: vars.type } : {}),
     created: vars.now.toISOString(),
     tags: [],

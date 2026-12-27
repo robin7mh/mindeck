@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
-import { fold, parseQuery, rangesIn, SearchIndex, words } from '../../../electron/main/services/memory/search'
-import { fillTemplate, formatDate, localTime, noteFromTemplate, templateBody } from '../../../electron/main/services/memory/template'
+import { fold, parseQuery, rangesIn, SearchIndex, words } from '../../../src/shared/memory/search'
+import { fillTemplate, formatDate, localTime, noteFromTemplate, templateBody } from '../../../src/shared/memory/template'
 
 describe('search · folding and words', () => {
   it('folds case and accents without changing the length', () => {

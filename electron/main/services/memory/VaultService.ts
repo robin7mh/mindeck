@@ -15,16 +15,20 @@ import {
   type Note,
   type NoteMeta,
   type NotePath,
+  type NoteText,
+  type NoteVersion,
   type SearchHit,
   type VaultAttachment,
   type VaultStatus
 } from '@shared/types/memory'
 import type { SettingsService } from '../settings/SettingsService'
-import { MemoryIndex } from './MemoryIndex'
-import { frontmatterBlock, sanitizeTitle } from './parse'
-import { appendLink, removeLinks, rewriteLinks } from './linkEdit'
-import { FOLDER_TYPES, frontmatter, starterNotes } from './starterVault'
-import { formatDate, localTime, noteFromTemplate, templateBody } from './template'
+import { MemoryIndex } from '@shared/memory/MemoryIndex'
+import { frontmatterBlock, sanitizeTitle } from '@shared/memory/parse'
+import { appendLink, removeLinks } from '@shared/memory/linkEdit'
+import { linkRewrites } from '@shared/memory/moves'
+import { FOLDER_TYPES, frontmatter, starterNotes } from '@shared/memory/starterVault'
+import { formatDate, localTime, noteFromTemplate, templateBody } from '@shared/memory/template'
+import { textVersion } from '@shared/memory/version'
 import { desktopOnly, type Platform } from '../../platform/types'
 
 const MAX_NOTES = 20_000
@@ -46,6 +50,8 @@ const imageExt = (name: string) => {
   return (IMAGE_EXTS as readonly string[]).includes(ext) ? ext : null
 }
 const FLUSH_DELAY_MS = 200
+/** What one `memory:readMany` answers at most, in characters (a first note always comes, whatever its size). */
+const MAX_BATCH_CHARS = 2 * 1024 * 1024
 
 /** `.obsidian`, `.trash`, `.git`, our temp files … and dependency folders. */
 const ignoredSegment = (s: string) => s.startsWith('.') || s === 'node_modules'
@@ -211,13 +217,48 @@ export class VaultService {
     }
   }
 
-  async write(path: string, raw: string): Promise<NoteMeta> {
+  /** Every note's version, for a phone that keeps a copy of the vault. */
+  async versions(): Promise<NoteVersion[]> {
+    await this.ensureIndexed()
+    return this.index.list().map(({ path, modifiedAt }) => ({ path, modifiedAt, version: textVersion(this.index.rawOf(path)!) }))
+  }
+
+  /** The files of these notes, as many as fit into one answer; `rest`: ask again for these. */
+  async readMany(paths: string[]): Promise<{ notes: NoteText[]; rest: string[] }> {
+    await this.ensureIndexed()
+    const notes: NoteText[] = []
+    let chars = 0
+    for (const [i, path] of paths.entries()) {
+      const rel = this.normalize(path)
+      const raw = this.index.rawOf(rel)
+      if (raw === undefined) continue
+      chars += raw.length
+      if (notes.length && chars > MAX_BATCH_CHARS) return { notes, rest: paths.slice(i) }
+      notes.push({ path: rel, raw, version: textVersion(raw), modifiedAt: this.index.get(rel)!.meta.modifiedAt })
+    }
+    return { notes, rest: [] }
+  }
+
+  /** Fails with `conflict` unless the note on disk is `expected` (null: there is none). */
+  private async expectVersion(rel: NotePath, expected: string | null): Promise<void> {
+    // The disk decides, not the index, which follows it a moment later.
+    if (await this.load(this.root(), rel)) this.opts.onChange({ paths: [rel] })
+    const raw = this.index.rawOf(rel)
+    // Something there the index leaves out (too large, a name in another case): never written over as a "new" note.
+    const hidden = raw === undefined && (await stat(join(this.root(), ...rel.split('/'))).catch(() => null))
+    const found = raw === undefined ? null : textVersion(raw)
+    if (hidden || found !== expected) throw coded('conflict', `${rel} changed since`)
+  }
+
+  /** `expectedVersion`: from a phone's copy of the vault — see the contract. */
+  async write(path: string, raw: string, expectedVersion?: string | null): Promise<NoteMeta> {
     await this.ensureIndexed()
     if (typeof raw !== 'string' || Buffer.byteLength(raw) > MAX_NOTE_BYTES) {
       throw coded('too-large', 'Note exceeds 5 MB')
     }
     const rel = this.normalize(path)
-    const abs = await this.confine(rel)
+    if (expectedVersion !== undefined) await this.expectVersion(rel, expectedVersion)
+    const abs = await this.confine(rel, expectedVersion !== undefined)
     await this.atomicWrite(abs, raw)
     // The file's own time, as a later scan finds it: one clock for what a client holds and what the core compares.
     this.index.upsert(rel, raw, (await stat(abs)).mtime)
@@ -268,9 +309,10 @@ export class VaultService {
   }
 
   /** Moves the note to the OS trash (recoverable), never a hard delete. */
-  async trash(path: string): Promise<void> {
+  async trash(path: string, expectedVersion?: string): Promise<void> {
     await this.ensureIndexed()
     const rel = this.normalize(path)
+    if (expectedVersion !== undefined) await this.expectVersion(rel, expectedVersion)
     await this.opts.platform.trashItem(await this.confine(rel), this.root())
     this.index.remove(rel)
     this.opts.onChange({ paths: [rel] })
@@ -517,8 +559,7 @@ export class VaultService {
 
   /**
    * Rename/move notes (or one folder) on disk and keep links intact: rewrites
-   * are planned first, while the old names still resolve. Name-style links
-   * only change when the name does; path-style links follow the new path.
+   * are planned first, while the old names still resolve (`linkRewrites`).
    */
   private async relocate(moves: [NotePath, NotePath][], dir?: { from: string; to: string }): Promise<void> {
     const root = this.root()
@@ -532,22 +573,7 @@ export class VaultService {
       throw coded('exists', `"${dstRel.replace(/\.md$/i, '')}" already exists`)
     }
 
-    const rewrites = new Map<NotePath, string>()
-    for (const { path } of this.index.list()) {
-      const raw = this.index.rawOf(path)!
-      const next = rewriteLinks(raw, (target) => {
-        const hit = this.index.resolve(target)
-        const moved = hit ? map.get(hit) : undefined
-        if (!hit || !moved) return null
-        const movedNoExt = moved.replace(/\.md$/i, '')
-        if (target.includes('/') || /\.md$/i.test(target)) return movedNoExt
-        const oldName = hit.slice(hit.lastIndexOf('/') + 1).replace(/\.md$/i, '')
-        const newName = movedNoExt.slice(movedNoExt.lastIndexOf('/') + 1)
-        return oldName === newName ? null : newName
-      })
-      if (next !== raw) rewrites.set(map.get(path) ?? path, next)
-    }
-
+    const rewrites = linkRewrites(this.index, map)
     await rename(fromAbs, toAbs)
     for (const [from] of moves) this.index.remove(from)
     for (const [, to] of moves) await this.load(root, to)

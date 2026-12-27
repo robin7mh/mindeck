@@ -54,6 +54,18 @@ export interface NoteMeta {
   linkCount: number
 }
 
+/** Which version of a note there is, for a phone that keeps a copy of the vault (`textVersion`). */
+export interface NoteVersion {
+  path: NotePath
+  version: string
+  modifiedAt: string
+}
+
+/** A note's file as it is, for that copy. */
+export interface NoteText extends NoteVersion {
+  raw: string
+}
+
 export interface Note extends NoteMeta {
   /** Full file text, frontmatter included — what the editor edits. */
   raw: string

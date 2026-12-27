@@ -47,6 +47,8 @@ import type {
   MemoryGraph,
   Note,
   NoteMeta,
+  NoteText,
+  NoteVersion,
   SearchHit,
   VaultAttachment,
   VaultStatus
@@ -211,10 +213,18 @@ export interface IpcChannels {
   'memory:pickVault': { request: void; response: VaultStatus | null }
   'memory:list': { request: void; response: NoteMeta[] }
   'memory:read': { request: { path: string }; response: Note }
-  'memory:write': { request: { path: string; raw: string }; response: NoteMeta }
+  /**
+   * `expectedVersion`: the version the text was changed on (`textVersion`; null: a new note) — a note that is
+   * another one by now fails with `conflict`. Missing folders are created then.
+   */
+  'memory:write': { request: { path: string; raw: string; expectedVersion?: string | null }; response: NoteMeta }
+  /** Every note's version, for a phone that keeps a copy of the vault. */
+  'memory:versions': { request: void; response: NoteVersion[] }
+  /** The files of these notes, as many as fit into one answer (ask again for the rest); a note that is gone is left out. */
+  'memory:readMany': { request: { paths: string[] }; response: { notes: NoteText[]; rest: string[] } }
   /** `template`: a template note to start from; `now`: the UI's local time ("2026-10-15T09:30:00") for its dates. */
   'memory:create': { request: { title: string; folder?: string; template?: string; now?: string }; response: NoteMeta }
-  'memory:trash': { request: { path: string }; response: void }
+  'memory:trash': { request: { path: string; expectedVersion?: string }; response: void }
   'memory:graph': { request: void; response: MemoryGraph }
   'memory:search': { request: { query: string }; response: SearchHit[] }
   'memory:setGraphStyle': { request: GraphStyle; response: GraphStyle }
@@ -826,6 +836,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'memory:list': 'any',
   'memory:read': 'any',
   'memory:write': 'any',
+  'memory:versions': 'any',
+  'memory:readMany': 'any',
   'memory:create': 'any',
   'memory:trash': 'any',
   'memory:graph': 'any',
