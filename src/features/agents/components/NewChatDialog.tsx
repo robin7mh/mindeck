@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Check, Cpu, FolderGit2, GitBranch, Loader2, SlidersHorizontal, Sparkles, TerminalSquare, X } from 'lucide-react'
 import type { AgentAvailability, AgentKind } from '@shared/types/agents'
 import { CLAUDE_MODELS, CLAUDE_MODES } from '@shared/types/claude'
+import { Modal } from '@/components/ui/Modal'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { Select } from '@/components/ui/Select'
@@ -86,8 +87,8 @@ export function NewChatDialog({ prompt: initialPrompt = '', onOpenSettings }: { 
   }
 
   return (
-    <div role="dialog" aria-label={t.agents.newChat} className="fixed inset-0 z-50 flex items-center justify-center bg-void/70 p-4 backdrop-blur-xs" onKeyDown={(e) => e.key === 'Escape' && closeDialog()}>
-      <form onSubmit={(e) => void submit(e)} className="panel flex w-full max-w-xl flex-col gap-4 p-4">
+    <Modal open onClose={closeDialog} label={t.agents.newChat} className="max-w-xl">
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 p-4">
         <div className="flex items-center justify-between">
           <TechLabel className="text-text-secondary">{t.agents.newChat}</TechLabel>
           <button type="button" aria-label={t.common.close} onClick={closeDialog} className="text-text-muted hover:text-text-primary">
@@ -183,6 +184,7 @@ export function NewChatDialog({ prompt: initialPrompt = '', onOpenSettings }: { 
 
         <textarea
           aria-label={t.agents.firstMessage}
+          data-autofocus
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           rows={3}
@@ -205,6 +207,6 @@ export function NewChatDialog({ prompt: initialPrompt = '', onOpenSettings }: { 
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }

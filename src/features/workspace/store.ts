@@ -41,6 +41,8 @@ interface WorkspaceState {
   remove(id: string): void
   /** Switch to a saved workspace by id or by its place in the list (⌘⌥1…9). */
   apply(target: string | number): void
+  /** Put a layout on screen as it was left (a project's, see resume.ts). */
+  restore(layout: L.Layout): void
 }
 
 /** The saved workspaces of this device. */
@@ -161,7 +163,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       const { saved } = get()
       const w = typeof target === 'number' ? saved[target] : saved.find((x) => x.id === target)
       if (w) set({ layout: snapshot(w.layout), current: w.id })
-    }
+    },
+    restore: (layout) => set({ layout: snapshot(layout), current: undefined })
   }
 })
 

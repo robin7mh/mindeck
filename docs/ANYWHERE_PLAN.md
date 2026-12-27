@@ -1,6 +1,6 @@
 # Plan: Mindeck Anywhere – die App lebt auch ohne Mac
 
-**Stand:** 2026-11-06 · freigegeben von Robin am 2026-10-27 · **Phase 1 (Relay) umgesetzt**, dazu Dev-Server am Handy öffnen (siehe „Umsetzung Phase 1“ unten), noch nicht committet
+**Stand:** 2026-12-27 (Phase 2 neu gefasst, Phasen 3–5 zurückgestellt) · freigegeben von Robin am 2026-10-27 · **Phase 1 (Relay) umgesetzt**, dazu Dev-Server am Handy öffnen (siehe „Umsetzung Phase 1“ unten)
 **Gegenstück:** `mindeck-cloud` (Relay, Inbox, Cloud-Cores), `mindeck-mobile` (Wegwahl, Pocket). Alle Repos auf `develop`.
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2, §2.1, §9, §12.4, §12.7, dazu [`API.md`](API.md) (Encryption, Pairing) und [`MOBILE-REMOTE-2026-10.md`](MOBILE-REMOTE-2026-10.md) (Stand der App, M1–M5).
 **Regeln:** Neue Fähigkeiten werden **einmal** in `src/shared/ipc/contract.ts` und `schemas.ts` angelegt. Jeder neue Weg zum Core läuft durch den Router, eine eigene Policy gibt es nicht.
@@ -33,7 +33,7 @@ Das sind **zwei verschiedene Probleme**:
 | Mac an, gleiches WLAN | **Direkt** (wie heute) | alles |
 | Mac an, Handy unterwegs (5G, fremdes WLAN) | **Relay** über Mindeck Cloud, Ende-zu-Ende verschlüsselt | alles, wie im WLAN |
 | Mac aus oder zugeklappt | **Cloud-Core**: dein eigener Mindeck in der Cloud (Abo) | Agents, Terminal, Git, Notizen: echt weiterarbeiten |
-| kein Core erreichbar (kein Abo, kein Netz) | **Pocket** auf dem Handy | letzten Stand lesen, Notizen schreiben, Aufträge in die Warteschlange, Assistent über die Cloud-KI |
+| kein Core erreichbar | **Pocket**: ein Core im Handy | Notizen, GitHub-Projekte, Agents über GitHub Actions, Assistent, später SSH und Mail |
 
 Die App wählt selbst: direkt vor Relay, Mac vor Cloud-Core. Ein Chip zeigt den Weg: „Mac · WLAN“, „Mac · unterwegs“, „Mac schläft seit 23:14“, „Cloud“, „Offline · Stand 14:32“.
 
@@ -210,62 +210,103 @@ Die App wählt selbst: direkt vor Relay, Mac vor Cloud-Core. Ein Chip zeigt den 
 
 ---
 
-## Phase 2 – „Pocket“: Die App ist nie tot (kein Core erreichbar)
+## Phase 2 – „Pocket“: die App, die ohne Core arbeitet
 
-### 2a Letzter Stand, offline lesbar
-- **Neu `src/lib/offline/` (Mobile, `expo-sqlite`):** speichert pro Core die Antworten ausgewählter Lesekanäle.
-  - `projects:list`, `scm:status`, `scm:log`
-  - `agents:list`, `agents:get`, `agents:changes`, `agents:diff`
-  - `memory:list`, `memory:read`, `memory:folders`
-  - `events:recent`, `system:snapshot`
+**Neu gefasst 2026-12-27.** Robin: Wer die Lizenz gekauft hat, soll mit der Mobile-App unabhängig vom Core sein. Vorher hieß das Ziel „die App ist nie tot“ (lesen, notieren, Aufträge sammeln). Jetzt heißt es: **Die App kann selbst arbeiten.** Der Core macht sie stärker, ist aber keine Voraussetzung mehr.
 
-  Die Liste steht in `src/lib/offline/channels.ts`.
-- **`invoke` in `src/lib/core.ts`:** online wird die Antwort gespeichert. Offline kommt sie aus dem Cache, zusammen mit `stale: { at }`.
-- **UI:** Banner „Offline · Stand 14:32“. Schreibaktionen sind ausgegraut, mit Hinweis; Ausnahmen sind 2b und 2c.
-- **Einstellung „Offline-Kopie“:** standardmäßig an, mit Größengrenze. Sie umfasst Notizen und die letzten 20 Sessions; dazu der Knopf „Offline-Kopie löschen“.
+### Regeln
+1. **Alles läuft auf dem Handy oder über Konten, die der User schon hat** (GitHub, KI-Zugang, eigene Server). Keine Rechenzeit auf unserer Seite, damit 79 € Lifetime nicht jeden Monat kostet. Einzige Ausnahme: kleiner, verschlüsselter Speicher für Notizen und das Melden von Push.
+2. **Lokal zuerst.** Jeder Screen zeigt sofort, was auf dem Handy liegt, und gleicht danach ab. Kein Screen endet in „Core nicht erreichbar“.
+3. **Nie still überschreiben, nie still verlieren.** Konflikte ergeben Konfliktkopien, wartende Änderungen sind sichtbar.
+4. **Ehrlich anzeigen, wo etwas läuft:** „auf dem Handy“, „auf dem Mac“, „bei GitHub“.
 
-### 2b Notizen offline schreiben
-- **Neu `src/lib/offline/outbox.ts`:** `memory:write` und `memory:create` gehen offline in eine Warteschlange, mit dem Hash der zuletzt gelesenen Version.
-- Beim Wiederverbinden werden sie angewendet. Hat sich die Notiz am Mac inzwischen geändert, wird nie still überschrieben: Es entsteht eine Konfliktkopie `Name (iPhone 2026-10-27).md`, und die App zeigt einen Hinweis.
-- **Core:** `memory:write` bekommt `expectedHash?` und antwortet `conflict`. Das Muster ist `expectedMtime` beim Editor (`src/shared/ipc/contract.ts:225`).
+### Entscheidungen
+- **D4 (Robin, 2026-12-27):** In der Testphase gibt es nur die Test-App (Demo). Mit gekaufter Lizenz gibt es alles.
+- **Risiko Apple, vor der Einreichung klären:** Guideline 3.1.3(b) erlaubt, außerhalb Gekauftes in der App freizuschalten, verlangt aber, dass es **auch als In-App-Kauf** angeboten wird. D4 allein löst das nicht. Vorschlag: Lifetime zusätzlich als IAP (StoreKit), die Cloud prüft den Beleg und schaltet dasselbe Konto frei. Für die EU gibt es Alternativen mit eigenem Entitlement. Maßgeblich ist der aktuelle Text bei Apple.
 
-### 2c Aufträge: „Erledigen, sobald der Mac da ist“ (das Herzstück)
-- **Mobile:** Ist der Core offline, heißt der Knopf im Composer (`src/components/agent-composer.tsx`, `src/app/new-chat.tsx`) „Wenn der Mac aufwacht“ statt „Senden“. Ein Auftrag hat die Form `{ id, kind: 'agent.start' | 'memory.append', projectId, agent, model?, mode?, prompt, images?, createdAt }`.
-- **Ende-zu-Ende:** Das Handy verschlüsselt den Auftrag mit `Noise_X` an den statischen Schlüssel des Cores aus Phase 1. Nur dieser Core kann ihn lesen, und er weiß sicher, von welchem Gerät er kommt.
-- **Cloud, neu `src/modules/inbox/`:** speichert nur Chiffretext.
-  - `POST /v1/inbox` vom Handy: höchstens 1 MB, höchstens 100 offen, 14 Tage aufbewahrt
-  - `GET /v1/inbox?core=` vom Core
-  - `DELETE /v1/inbox/:id`
+### Architektur: ein Core im Handy
+Die Demo (`mindeck-mobile/src/lib/demo/transport.ts`) zeigt, dass die Screens mit einem `Transport` laufen, der in der App selbst sitzt. Darauf baut Pocket auf:
 
-  Ist der Core verbunden, meldet ihm die Steuerverbindung des Relays einen neuen Auftrag sofort.
-- **Core, neu `electron/main/services/inbox/InboxService.ts`:**
-  - Beim Online-Werden und beim Aufwachen holt er die Aufträge ab, entschlüsselt sie und prüft den Absender gegen `devices.json`.
-  - Danach führt er sie **über den Router als dieses Gerät** aus (`agents:create` + `agents:send`), also mit denselben Rechten wie live. Ohne Remote-Shells gibt es keinen Agent.
-  - Er bestätigt den Start per Push. Dafür bekommt `mindeck-cloud/src/modules/push/routes.ts` die neuen Arten `task_started` und `task_failed`.
-  - Ins Aktivitätslog kommt `device.inbox` (Klasse `audit`). Die `id` macht die Ausführung idempotent.
-- **Am Mac:** Das Command Deck zeigt „3 Aufträge vom iPhone“. Eine Einstellung „Vor dem Start fragen“ ist standardmäßig aus; bei Projekten ohne Trust fragt der Mac immer.
+- **Neu `src/lib/pocket/transport.ts`:** beantwortet dieselben Kanäle wie ein Core (`projects:*`, `memory:*`, `scm:*`, `agents:*` …), aus der lokalen Datenbank und von GitHub.
+- **Neu `src/lib/pocket/router.ts`:** entscheidet pro Kanal und Projekt: Core erreichbar → Core, sonst Pocket. Ein Kanal, den Pocket nicht kann, wird im UI gar nicht erst angeboten (`capabilities`).
+- **Neu `src/lib/pocket/db.ts`** (`expo-sqlite`): Projekte, Dateien, Notizen, Sessions, Outbox. Ein Schema mit Migrationen.
+- **Einstieg:** `src/app/_layout.tsx` verlangt keinen gekoppelten Core mehr, nur Konto und Lizenz. „Mac koppeln“ wird eine Karte im Core-Screen.
+- **Lizenz offline:** Das Handy speichert ein von der Cloud signiertes Lizenz-Token mit Ablauf (Vorschlag 30 Tage) und prüft es selbst. Zu prüfen: was `mindeck-cloud/src/modules/license` heute für `client: mobile` ausstellt.
+- **Geheimnisse** (GitHub-Token, API-Keys, SSH-Schlüssel) nur in Keychain/Keystore, wie `src/lib/storage.ts`, optional hinter Face ID.
 
-### 2d Assistent ohne Mac
-- Ist kein Core erreichbar, läuft „Ask Mindeck“ (`src/components/assistant-view.tsx`) auf dem Handy selbst, gegen `POST /ai/v1/messages`. Es gilt das Guthaben wie bisher.
-- **Neu `src/lib/pocket-assistant.ts`:** eine kleine Werkzeugschleife mit Werkzeugen auf dem Handy: Offline-Notizen suchen und lesen, eine Notiz anlegen (geht in die Outbox), einen Auftrag anlegen (2c).
-- Die Antworten sind gekennzeichnet: „läuft auf dem Handy“.
+### 2a Fundament und letzter Stand
+- `db.ts`, `router.ts`, neuer Einstieg, Lizenz offline.
+- Antworten des Cores werden beim Lesen gespeichert: `projects:list`, `scm:status`, `scm:log`, `agents:list/get/changes/diff`, `memory:list/read/folders`, `events:recent`, `system:snapshot`.
+- Ohne Core: Anzeige „Stand 14:32“, Schreibaktionen nur dort, wo sie wirklich gehen.
+- **Fertig, wenn:** Im Flugmodus öffnet die App in unter 2 s, Projekte, Sessions und Notizen sind lesbar.
 
-### Fertig, wenn
-- Im Flugmodus: Die App öffnet, Projekte, Sessions und Notizen sind mit „Stand“-Banner lesbar, eine Notiz lässt sich schreiben und ein Auftrag anlegen.
-- Mac aufklappen: Die Notiz ist am Mac, der Auftrag startet von selbst, der Push kommt.
-- Mac aus, Handy im WLAN: Der Assistent antwortet über die Cloud-KI.
+### 2b Gedächtnis vollständig auf dem Handy
+- Ganzer Vault als Kopie (nicht nur Cache): lesen, suchen, anlegen, bearbeiten, Bilder, Schnellerfassung (Text, Foto, Sprache), Teilen-Ziel aus anderen Apps.
+- **Outbox** mit Hash der gelesenen Version; `memory:write` bekommt `expectedHash?` und antwortet `conflict` (Muster: `expectedMtime`, `src/shared/ipc/contract.ts`). Konfliktkopie `Name (iPhone JJJJ-MM-TT).md`.
+- **Sync ohne gleichzeitiges Online:** neues Cloud-Modul `vault`, Ende-zu-Ende verschlüsselt, Schlüssel per QR vom Mac oder per Wiederherstellungsschlüssel, Kontingent (Vorschlag 200 MB). `/v1/me/sync` reicht dafür nicht (ein Dokument, 2 MB, unverschlüsselt).
+- **Fertig, wenn:** Eine am Handy offline geschriebene Notiz erscheint am Mac, auch wenn beide nie gleichzeitig online waren.
+
+### 2c Projekte direkt von GitHub
+- Anmeldung am Handy per GitHub Device Flow (braucht eine GitHub-App bzw. OAuth-App von Mindeck), Rechte so klein wie möglich.
+- Repos wählen, **offline herunterladen** (Snapshot eines Branches), Dateien lesen, suchen, im vorhandenen Editor bearbeiten.
+- Änderungen lokal sammeln, Commit auf einen Branch über die GitHub-API (kein Git auf dem Handy), PR anlegen, Diff ansehen, CI-Status, mergen.
+- Grenzen offen zeigen: kein Build, kein Terminal, Größenlimit pro Repo.
+- **Fertig, wenn:** Ohne Mac: Repo laden, im Flugmodus ändern, wieder online committen, PR mergen.
+
+### 2d Agents ohne Mac (das Verkaufsargument)
+Claude Code läuft nicht auf dem iPhone. Es läuft in **GitHub Actions im Repo des Users**.
+- Einmal pro Repo: Die App legt per PR die Datei `.github/workflows/mindeck-agent.yml` an (`workflow_dispatch`, `anthropics/claude-code-action`) und speichert den Zugang als Repo-Secret: API-Key oder Token aus `claude setup-token`.
+- Auftrag am Handy → `workflow_dispatch` → Branch `mindeck/<auftrag>` → PR. Verlauf und Status erscheinen als Session in der Agents-Liste; Nachfragen starten einen Folgelauf auf demselben Branch.
+- Push „fertig“ / „fehlgeschlagen“ über `/v1/push/notify`, mit einem eigenen, eng begrenzten Token.
+- **Vor dem Bau als Spike prüfen:** (1) dürfen Abo-Tokens so genutzt werden (Anthropic-Bedingungen lesen; sonst nur API-Key), (2) lässt sich die Einrichtung komplett am Handy machen, (3) Actions-Minuten: kosten den User, das steht in der App.
+- Sicherheit: nur manuell ausgelöst, nie durch fremde Issues oder Forks; Rechte des Workflows auf Inhalt und PRs begrenzt.
+- **Fertig, wenn:** Mac aus, Auftrag am Handy, PR kommt, Diff prüfen, mergen.
+
+### 2e Aufträge an den Mac
+Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken).
+- Knopf im Composer: „Wenn der Mac aufwacht“. Form `{ id, kind: 'agent.start' | 'memory.append', projectId, agent, model?, mode?, prompt, images?, createdAt }`.
+- Ende-zu-Ende an den Schlüssel des Cores verschlüsselt. Phase 1 wurde mit gepinntem TLS statt Noise gebaut, die Verschlüsselung für ruhende Aufträge ist also neu zu wählen (Vorschlag: HPKE bzw. sealed box, Schlüsselaustausch beim Koppeln, Absender signiert).
+- Cloud-Modul `inbox`: nur Chiffretext, höchstens 1 MB, 100 offen, 14 Tage.
+- Core `InboxService`: prüft den Absender gegen `devices.json`, führt **über den Router als dieses Gerät** aus, idempotent über `id`, Push „gestartet“ / „fehlgeschlagen“, Eintrag `device.inbox`. Projekte ohne Trust fragen am Mac.
+
+### 2f Assistent
+- Läuft auf dem Handy mit Werkzeugen über die lokale Datenbank und GitHub: Notizen suchen und anlegen, Code erklären, Auftrag starten (2d oder 2e).
+- Zugang: eigener API-Key, oder das vorhandene KI-Guthaben über `POST /ai/v1/messages`.
+
+### 2g Eigene Server per SSH
+- Natives Modul (iOS und Android), Terminal mit dem vorhandenen `xterm.dom`, Dateien per SFTP, gespeicherte Hosts, Schlüssel in der Keychain, Host-Key-Prüfung.
+- Daraus folgt „Mindeck auf deinem Server einrichten“: Der headless Core wird per SSH installiert und gekoppelt. Always-on ohne Hosting auf unserer Seite.
+
+### 2h Mail und Passwörter ohne Mac
+- Passwörter: verschlüsselte Kopie auf dem Handy, offline nutzbar, Änderungen über die Outbox.
+- Mail direkt vom Handy (IMAP/SMTP als natives Modul, Zugangsdaten in der Keychain). Größter Brocken mit dem kleinsten Abstand zu Apple Mail, deshalb zuletzt.
+
+### Reihenfolge
+
+| Schritt | Was der Käufer merkt | Aufwand |
+|---|---|---|
+| 2a Fundament | App ist immer da | mittel |
+| 2b Gedächtnis | Notizen immer und überall | mittel bis groß |
+| 2c GitHub | echte Arbeit ohne Rechner | groß |
+| 2d Agents | „Mein Agent arbeitet, Mac ist aus“ | mittel, nach Spike |
+| 2e Aufträge | nahtlos zum Mac | mittel |
+| 2f Assistent | Fragen zum eigenen Stand | klein bis mittel |
+| 2g SSH | Server in der Tasche | groß |
+| 2h Mail, Passwörter | Alltag | groß |
+
+**Version 1 für den Launch:** 2a, 2b, 2c, 2d. Den Spike zu 2d zuerst, er entscheidet über die Werbebotschaft.
 
 ### Tests
-- **Core unit:**
-  - `InboxService`: entschlüsseln, falsches Gerät, entzogenes Gerät, Ablehnung ohne Remote-Shells, doppelte Zustellung.
-  - `memory:write` mit `expectedHash`.
-- **Cloud:** Grenzen, fremdes Konto, Ablauf nach 14 Tagen.
-- **E2E `app-inbox.spec.ts`:** Auftrag in die Cloud, Core startet, Session existiert.
-- **Mobile:** tsc und lint, dazu ein Handtest im Flugmodus.
+- **Mobile:** `router.ts`, `db.ts`-Migrationen, Outbox und Konflikte, Pocket-Transport gegen dieselben Schemas wie der Core; GitHub gegen einen Fake; Handtest im Flugmodus auf dem iPhone.
+- **Core:** `expectedHash`, `InboxService` (falsches und entzogenes Gerät, doppelte Zustellung, ohne Remote-Shells).
+- **Cloud:** `vault` und `inbox` (fremdes Konto, Grenzen, Ablauf), Lizenz-Token.
+- Die Demo bleibt für Testphase und App-Review.
 
 ---
 
 ## Phase 3 – Cloud-Core „Always-On“ (Mac aus, trotzdem arbeiten) · Abo
+
+**Zurückgestellt** (Stand 2026-12-27): Erst, wenn zahlende Nutzer danach fragen. Bis dahin decken 2d (GitHub Actions) und 2g (eigener Server) „Mac aus“ ab. Phase 5 hängt daran und wartet mit; das Ziel von Phase 4 (Notizen überall) übernimmt 2b.
 
 **Prinzip:** Jeder Abo-Kunde bekommt einen eigenen Mindeck-Core in der Cloud. Es ist derselbe headless Core, mit eigener MicroVM und eigenem Volume. Er hat **keinen offenen Port** und verbindet sich wie jeder Core nur ausgehend mit dem Relay. Für die App ist er einfach ein zweiter Core namens „Cloud“. Neuer Code auf dem Handy entsteht kaum.
 
@@ -351,7 +392,7 @@ Zuerst nur für Claude Code; Codex und Gemini, sobald deren Resume das hergibt.
 
 ## Geschäft
 
-- **79 € Lifetime bleibt** und enthält Relay (Unterwegs), Pocket und Aufträge. Damit ist die App für jeden Käufer sofort mehr wert.
+- **79 € Lifetime bleibt** und enthält Relay (Unterwegs), Pocket (alles aus Phase 2) und Aufträge. Laufende Kosten pro Käufer: nur verschlüsselter Speicher und Push. Damit ist die App für jeden Käufer sofort mehr wert.
 - **Neues Abo „Mindeck Cloud“** (Vorschlag: 12 €/Monat oder 120 €/Jahr): Cloud-Core plus mehr KI-Guthaben.
   - Erste wiederkehrende Einnahme.
   - Neue Zielgruppen: Leute ohne Rechner, der immer läuft, nur mit iPad, Windows auf der Arbeit.
@@ -361,18 +402,11 @@ Zuerst nur für Claude Code; Codex und Gemini, sobald deren Resume das hergibt.
 
 ## Reihenfolge und Aufwand (grob)
 
-| Phase | Wert | Aufwand |
-|---|---|---|
-| 0 Voraussetzungen | Pflicht | klein bis mittel (Konten, Deploy) |
-| 1 Relay | sehr hoch | mittel bis groß (Teilung von HttpServer, Noise, Relay) |
-| 2 Pocket und Aufträge | hoch | mittel |
-| 3 Cloud-Core | sehr hoch, bringt Umsatz | groß |
-| 4 Vault-Sync | mittel | mittel |
-| 5 Übergabe | großer Demo-Effekt | mittel |
+0 → 1 (gebaut) → **2a–2d** → 2e, 2f → 2g, 2h. Die Phasen 3–5 sind zurückgestellt. Aufwand je Schritt steht in Phase 2.
 
 ## Arbeitsweise
 
-- In allen Repos auf `develop`, keine neuen Branches. Vor Commit und Push fragen.
+- Auf dem jeweils ausgecheckten Branch, keine neuen Branches von selbst. Vor Commit und Push fragen.
 - **Erster Schritt der Umsetzung:** diesen Plan als `mindeck/docs/ANYWHERE_PLAN.md` ablegen.
 - **Nach jeder Phase die Doku nachziehen:**
   - `Mindeck_ARCHITECTURE.md` um einen Abschnitt §12.x ergänzen. Die Doktrin „der Core bleibt lokal“ in §12.4 und §12.7 um den Cloud-Core erweitern.

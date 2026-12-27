@@ -28,7 +28,11 @@ const DEFAULT_ROUTES: Record<string, Route> = {
   // The Terminal: default settings, no shells found, nothing saved from a last run.
   'terminal:settings': () => DEFAULT_TERMINAL_SETTINGS,
   'terminal:shells': () => [],
-  'terminal:restore': () => null
+  'terminal:restore': () => null,
+  // The password manager: locked, nothing for the browser's bars.
+  'passwords:status': () => ({ available: true, locked: true, touchId: true, count: 0 }),
+  'passwords:prompts': () => ({ logins: [], offers: [] }),
+  'passwords:devices': () => []
 }
 
 /**

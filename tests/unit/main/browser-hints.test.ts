@@ -1,8 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { brandHeader, chromeBrands, configureClientHints, patchUserAgentData, uaPlatform, withClientHints } from '../../../electron/main/platform/browser/clientHints'
+import { brandHeader, chromeBrands, configureClientHints, patchUserAgentData, signsInAsItself, uaPlatform, withClientHints } from '../../../electron/main/platform/browser/clientHints'
 
-const h = vi.hoisted(() => ({ executeInMainWorld: vi.fn() }))
-vi.mock('electron', () => ({ contextBridge: { executeInMainWorld: h.executeInMainWorld } }))
+const h = vi.hoisted(() => ({
+  executeInMainWorld: vi.fn(),
+  ipcRenderer: { send: vi.fn(), on: vi.fn() },
+  watchLogins: vi.fn((_doc: unknown, _send: (msg: unknown) => void) => () => {}),
+  fillLogin: vi.fn(() => true)
+}))
+vi.mock('electron', () => ({ contextBridge: { executeInMainWorld: h.executeInMainWorld }, ipcRenderer: h.ipcRenderer }))
+vi.mock('../../../electron/main/platform/browser/loginForms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../electron/main/platform/browser/loginForms')>()),
+  watchLogins: h.watchLogins,
+  fillLogin: h.fillLogin
+}))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -50,6 +60,34 @@ describe('client hints like Chrome’s', () => {
     listener!({ url: 'https://a.dev/', requestHeaders: {} }, cb)
     expect(cb).toHaveBeenCalledWith({ requestHeaders: expect.objectContaining({ 'sec-ch-ua-platform': '"Windows"' }) })
   })
+
+  it('Google’s sign-in turns a browser away that says it is Chrome without being it — there Mindeck is itself', () => {
+    for (const url of ['https://accounts.google.com/v3/signin/identifier?x=1', 'https://ACCOUNTS.GOOGLE.COM/', 'https://accounts.youtube.com/accounts/SetSID', 'https://u@accounts.google.com/'])
+      expect(signsInAsItself(url), url).toBe(true)
+    for (const url of ['https://mail.google.com/', 'https://accounts.google.com.evil.dev/', 'https://login.microsoftonline.com/', 'not a url', ''])
+      expect(signsInAsItself(url), url).toBe(false)
+
+    type Listener = (d: { url: string; referrer: string; resourceType: string; requestHeaders: Record<string, string> }, cb: (r: { requestHeaders: Record<string, string> }) => void) => void
+    let listener: Listener | undefined
+    const ses = { webRequest: { onBeforeSendHeaders: vi.fn((_f: unknown, fn: Listener) => (listener = fn)) } }
+    const own = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.1.2 Electron/44.0.0 Safari/537.36'
+    configureClientHints(ses as never, '140.0.1.2', 'macOS', own)
+    const send = (url: string, referrer = '', resourceType = 'mainFrame') => {
+      let out: Record<string, string> = {}
+      listener!({ url, referrer, resourceType, requestHeaders: { 'User-Agent': 'Chrome/140.0.0.0', 'sec-ch-ua': '"Chromium";v="140", "Not=A?Brand";v="24"' } }, (r) => (out = r.requestHeaders))
+      return out
+    }
+    // The sign-in page and what it loads (its scripts, its calls): Electron's own user agent, Chromium's own hints.
+    const google = { 'User-Agent': own, 'sec-ch-ua': '"Chromium";v="140", "Not=A?Brand";v="24"' }
+    expect(send('https://accounts.google.com/v3/signin/identifier')).toEqual(google)
+    expect(send('https://www.gstatic.com/_/signin.js', 'https://accounts.google.com/', 'script')).toEqual(google)
+    // Everywhere else Chrome — also a page that was opened from the sign-in.
+    expect(send('https://myaccount.google.com/', 'https://accounts.google.com/')['sec-ch-ua']).toContain('"Google Chrome"')
+    expect(send('https://www.gstatic.com/a.js', 'https://example.com/', 'script')['sec-ch-ua']).toContain('"Google Chrome"')
+    // Without Electron's own user agent (none known) every request passes as Chrome.
+    configureClientHints(ses as never, '140.0.1.2', 'macOS')
+    expect(send('https://accounts.google.com/')['sec-ch-ua']).toContain('"Google Chrome"')
+  })
 })
 
 describe('navigator.userAgentData in the page', () => {
@@ -96,9 +134,35 @@ describe('navigator.userAgentData in the page', () => {
   it('is what the browser tabs’ own preload runs in the page’s world', async () => {
     ;(process.versions as Record<string, string>).chrome = '140.0.1.2'
     try {
+      vi.stubGlobal('location', { href: 'https://example.com/' })
+      vi.stubGlobal('document', { title: 'the page' })
+      const page = { top: undefined as unknown }
+      page.top = page
+      vi.stubGlobal('window', page)
       await import('../../../electron/browserPage')
+      // The page's login forms go to Mindeck; a saved login comes back to be typed in.
+      expect(h.watchLogins).toHaveBeenCalledWith(document, expect.any(Function))
+      h.watchLogins.mock.calls[0][1]({ kind: 'form' })
+      expect(h.ipcRenderer.send).toHaveBeenCalledWith('mindeck-page:login', { kind: 'form' })
+      expect(h.ipcRenderer.on).toHaveBeenCalledWith('mindeck-page:fill', expect.any(Function))
+      h.ipcRenderer.on.mock.calls[0][1]({}, { username: 'u', password: 'p' })
+      expect(h.fillLogin).toHaveBeenCalledWith(document, { username: 'u', password: 'p' })
       expect(h.executeInMainWorld).toHaveBeenCalledWith({ func: expect.any(Function), args: [chromeBrands('140.0.1.2', false), chromeBrands('140.0.1.2', true), '140.0.1.2'] })
       expect(h.executeInMainWorld.mock.calls[0][0].func.name).toBe('patchUserAgentData')
+      // Google's sign-in sees Chromium's own answers: the page is left as it is.
+      h.executeInMainWorld.mockClear()
+      vi.resetModules()
+      vi.stubGlobal('location', { href: 'https://accounts.google.com/v3/signin' })
+      await import('../../../electron/browserPage')
+      expect(h.executeInMainWorld).not.toHaveBeenCalled()
+      // A frame keeps its own answers (the headers follow the page) — its login forms still count.
+      h.watchLogins.mockClear()
+      vi.resetModules()
+      vi.stubGlobal('location', { href: 'https://example.com/frame' })
+      vi.stubGlobal('window', { top: page })
+      await import('../../../electron/browserPage')
+      expect(h.executeInMainWorld).not.toHaveBeenCalled()
+      expect(h.watchLogins).toHaveBeenCalled()
     } finally {
       delete (process.versions as Record<string, string | undefined>).chrome
     }

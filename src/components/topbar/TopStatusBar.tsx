@@ -46,13 +46,14 @@ export function TopStatusBar({ since, showClock = true }: { since?: number; show
   return (
     <header
       className={cn(
-        'drag-region relative z-20 flex h-[52px] shrink-0 items-center gap-3 border-b border-hud/40 bg-surface px-3 pl-4',
+        // `shell-titlebar`: the bar is part of the window's ground, in every look (index.css).
+        'shell-titlebar drag-region relative z-20 flex h-[52px] shrink-0 items-center gap-3 border-b border-hud/40 bg-surface px-3 pl-4',
         isMac && !fullScreen && 'pl-[88px]' // clear the native traffic lights (hidden in fullscreen)
       )}
     >
       {/* Brand */}
       <div className="flex shrink-0 items-center gap-2.5 lg:w-[200px]">
-        <MindeckMark size={32} className="rounded-[9px]" />
+        <MindeckMark size={32} />
         <span className="font-sans text-[14px] font-semibold tracking-[-0.01em] text-text-primary">Mindeck</span>
         <span className="hidden rounded-full border border-hud/45 px-2 py-0.5 font-mono text-[11px] text-text-muted md:inline">v{info?.version ?? '0.1.0'}</span>
       </div>

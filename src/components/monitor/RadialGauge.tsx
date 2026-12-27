@@ -17,7 +17,7 @@ export function RadialGauge({ value, size = 68, label }: { value: number; size?:
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="rgb(var(--border-hud) / 0.6)"
+          stroke="rgb(var(--border-hud) / calc(0.6 * var(--border-hud-a, 1)))"
           strokeWidth={stroke}
         />
         <circle

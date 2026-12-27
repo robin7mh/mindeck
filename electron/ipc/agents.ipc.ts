@@ -8,6 +8,7 @@ export function registerAgentsIpc(router: Router, service: AgentSessionService, 
   router.register('agents:list', () => service.list())
   router.register('agents:get', ({ id }) => service.get(id))
   router.register('agents:create', (req) => service.create(req))
+  router.register('agents:claudeChats', ({ projectId }) => service.claudeChats(projectId))
   router.register('agents:send', ({ id, text, refs, images }) => service.send(id, text, { refs, images }))
   router.register('agents:configure', ({ id, ...patch }) => service.configure(id, patch))
   router.register('agents:pushSettings', () => push.settings())

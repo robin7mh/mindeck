@@ -1,4 +1,4 @@
-/** The app's backdrop: the plain background color, behind everything — no glow, grid or texture. */
+/** The app's backdrop behind everything: the plain background color, or Glass's gradient (index.css, `.app-backdrop`). */
 export function GlowBackground() {
-  return <div className="pointer-events-none fixed inset-0 -z-10 bg-void" aria-hidden />
+  return <div className="app-backdrop pointer-events-none fixed inset-0 -z-10 bg-void" aria-hidden />
 }

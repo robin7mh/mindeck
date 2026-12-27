@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, CloudCog, Languages, Loader2, LogOut, RefreshCw, Server, UserRound } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CloudCog, ExternalLink, Languages, Loader2, LogOut, RefreshCw, Server, UserRound } from 'lucide-react'
 import { offlineDaysLeft, type CloudLicense, type CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { Card } from '@/components/ui/Card'
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch'
 import { cn } from '@/lib/cn'
-import { intlLocale, useT } from '@/lib/i18n'
+import { intlLocale, useLocale, useT } from '@/lib/i18n'
+import { accountUrl } from '@/lib/legal'
 import { useSession } from '@/features/session/store'
 import { formatDuration, useCloud } from '@/features/cloud/store'
 import { useUpdate } from '@/features/update/store'
@@ -25,6 +26,17 @@ function TrialMeter({ license }: { license: CloudLicense }) {
   )
 }
 
+/** To the account on the website (the cloud names it; mindeck.de before that). */
+function WebAccountLink({ webUrl, className }: { webUrl: string | null; className?: string }) {
+  const t = useT()
+  const locale = useLocale((s) => s.locale)
+  return (
+    <a href={accountUrl(locale, webUrl ?? undefined)} target="_blank" rel="noreferrer" className={cn(quietButton, className)}>
+      <ExternalLink size={13} /> {t.cloud.webAccount}
+    </a>
+  )
+}
+
 /** The Mindeck account on this core: who is signed in, the license, and what to do next. */
 function AccountCard({ status }: { status: CloudStatus }) {
   const t = useT()
@@ -34,6 +46,7 @@ function AccountCard({ status }: { status: CloudStatus }) {
     return (
       <div className="flex flex-col gap-3">
         <SignInForm />
+        <WebAccountLink webUrl={status.webUrl} className="self-start" />
         {!status.enforced && <p className="font-sans text-[11.5px] text-text-muted">{t.cloud.devBuild}</p>}
       </div>
     )
@@ -80,6 +93,7 @@ function AccountCard({ status }: { status: CloudStatus }) {
       <CloudNotice />
       {!lifetime && <BuyAction className="max-w-md" />}
       <div className="flex flex-wrap gap-2">
+        <WebAccountLink webUrl={status.webUrl} />
         <button type="button" disabled={busy} onClick={() => void cloud.refresh()} className={quietButton}>
           <RefreshCw size={13} /> {t.cloud.checkAgain}
         </button>

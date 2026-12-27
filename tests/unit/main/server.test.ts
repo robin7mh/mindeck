@@ -852,6 +852,42 @@ describe('HttpServer — events socket', () => {
     expect(onClients).toHaveBeenLastCalledWith(0)
   })
 
+  it('sends the owner’s mail events to admin devices only — following a role change, also into the replay of one away', async () => {
+    const { http, hub, auth, base, token, device } = await startHttp()
+    const wsBase = base.replace('http', 'ws')
+    const { ws, messages } = await openSocket(`${wsBase}/api/events`, eventsProtocols(token))
+    await tick(20)
+    const mail = () => messages.filter((m) => (m as { channel: string }).channel.startsWith('mail:'))
+    hub.publish('mail:changed', { accountId: 'a', folder: 'INBOX' })
+    hub.publish('mail:open', { id: 'x' }) // the desktop's notification: never
+    await tick(20)
+    expect(mail()).toEqual([])
+
+    await auth.setRole(device.id, 'admin')
+    http.setRole(device.id, 'admin')
+    http.setRole('never-connected', 'admin')
+    hub.publish('mail:status', { accountId: 'a', status: { state: 'online' } } as never)
+    hub.publish('mail:open', { id: 'x' })
+    await tick(20)
+    expect(mail()).toEqual([{ channel: 'mail:status', payload: { accountId: 'a', status: { state: 'online' } }, seq: expect.any(Number) }])
+
+    // Away and made a member meanwhile: what came after is not kept for it.
+    const closed = new Promise((r) => ws.once('close', r))
+    ws.close()
+    await closed
+    await tick(20)
+    await auth.setRole(device.id, 'member')
+    http.setRole(device.id, 'member')
+    hub.publish('mail:outbox', { id: 'd', accountId: 'a', subject: 'Geheim', to: [], state: 'sent' })
+    hub.publish('memory:changed', { paths: ['b.md'] })
+    await tick(20)
+    const hello = messages.find((m) => (m as { channel: string }).channel === 'hello') as { payload: { stream: string } }
+    const seq = Math.max(...messages.map((m) => (m as { seq?: number }).seq ?? 0))
+    const again = await openSocket(`${wsBase}/api/events?stream=${hello.payload.stream}&since=${seq}`, eventsProtocols(token))
+    await tick(30)
+    expect(again.messages.map((m) => (m as { channel: string }).channel)).toEqual(['hello', 'memory:changed'])
+  })
+
   it('sends devices only what their projects allow, in order; what can’t be checked is not sent', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const scope = vi.fn(async (channel: string, payload: unknown) => {
@@ -1163,13 +1199,13 @@ describe('ServerController', () => {
 
   it('desktop: off by default, configurable, restarts on network changes only', async () => {
     const { settings, deps } = await base()
-    const created: { listen: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; disconnectDevice: ReturnType<typeof vi.fn>; resetReplay: ReturnType<typeof vi.fn>; closeForwards: ReturnType<typeof vi.fn> }[] = []
+    const created: { listen: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; disconnectDevice: ReturnType<typeof vi.fn>; resetReplay: ReturnType<typeof vi.fn>; closeForwards: ReturnType<typeof vi.fn>; setRole: ReturnType<typeof vi.fn> }[] = []
     const controller = new ServerController({
       ...deps,
       settings,
       addresses: () => ['192.168.1.5'],
       createServer: () => {
-        const fake = { listen: vi.fn(async () => {}), close: vi.fn(async () => {}), disconnectDevice: vi.fn(), setTls: vi.fn(), resetReplay: vi.fn(), closeForwards: vi.fn() }
+        const fake = { listen: vi.fn(async () => {}), close: vi.fn(async () => {}), disconnectDevice: vi.fn(), setTls: vi.fn(), resetReplay: vi.fn(), closeForwards: vi.fn(), setRole: vi.fn() }
         created.push(fake)
         return fake as never
       }
@@ -1212,6 +1248,8 @@ describe('ServerController', () => {
     const paired = await deps.auth.pair(code.code, 'p')
     expect(await controller.devices()).toHaveLength(1)
     expect(await controller.setDeviceRole(paired.device.id, 'admin')).toEqual([expect.objectContaining({ id: paired.device.id, role: 'admin' })])
+    // The running server's events follow (the owner's mail goes to admins only).
+    expect(created[0].setRole).toHaveBeenCalledWith(paired.device.id, 'admin')
     expect((await controller.createPairingCode('admin')).role).toBe('admin')
     await controller.revoke(paired.device.id)
     expect(created[0].disconnectDevice).toHaveBeenCalledWith(paired.device.id)

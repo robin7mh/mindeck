@@ -506,6 +506,7 @@ export function EditorView({ active, onNavigate }: { active: boolean; onNavigate
       title={t.editor.title}
       corners
       flush
+      solid
       className="min-h-0 flex-1"
       bodyClassName="flex"
     >

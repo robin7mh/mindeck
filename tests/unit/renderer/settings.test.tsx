@@ -16,7 +16,7 @@ import { useSession } from '@/features/session/store'
 import { linkFromHash, PairScreen } from '@/features/session/components/PairScreen'
 import { formatFingerprint, normalizeFingerprint, pairingLink, parsePairingLink } from '@shared/ipc/transport'
 import { AppearanceCard } from '@/features/settings/components/AppearanceCard'
-import { surfaceTokens, useAppearance } from '@/lib/theme'
+import { glassFor, surfaceTokens, useAppearance } from '@/lib/theme'
 import { en } from '@/lib/i18n/en'
 import { useBrowser } from '@/features/browser/store'
 import { DEFAULT_BROWSER_SETTINGS, type BrowserSettings } from '@shared/types/browser'
@@ -309,6 +309,20 @@ describe('Settings navigation', () => {
     await renderSettings()
     expect(openTitle()).toBe('Memory')
     expect(screen.getByText('Changes are saved right away.')).toBeInTheDocument() // no version known: none named
+  })
+
+  it('across the top it scrolls sideways without a bar — with the wheel too — and keeps the open section in sight', async () => {
+    installBridge(settingsCore())
+    const scroll = vi.mocked(Element.prototype.scrollIntoView)
+    await renderSettings('general')
+    const strip = screen.getByRole('navigation', { name: S.navLabel })
+    expect(strip).toHaveClass('no-scrollbar')
+    fireEvent.wheel(strip, { deltaY: 120 })
+    expect(strip.scrollLeft).toBe(120)
+    act(() => useSettings.getState().setSection('about')) // opened from elsewhere, e.g. the command palette
+    await act(settle)
+    expect(scroll.mock.contexts.at(-1)).toBe(navButton('about'))
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' })
   })
 
   it('every section opens from its button, under its own title', async () => {
@@ -1302,13 +1316,21 @@ describe('Appearance', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
     expect(root.dataset.theme).toBe('light')
     expect(screen.getByText('Applies to dark mode.')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Graphite' })).toBeDisabled()
+    expect(screen.queryByRole('radiogroup', { name: 'Gradient' })).toBeNull()
+
+    // Glass, in light mode too, over a gradient in the accent's colors; back to a dark-only background from here.
+    fireEvent.click(screen.getByRole('radio', { name: 'Glass' }))
+    expect(root.dataset.surface).toBe('glass')
+    expect(screen.getByText('Floating glass panels over a gradient in your accent color, in light and dark mode.')).toBeInTheDocument()
+    expect(root.style.getPropertyValue('--glass-backdrop')).toBe(glassFor('light', 'pink')['--glass-backdrop'])
+    fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }))
+    expect(root.dataset.surface).toBe('graphite')
 
     fireEvent.click(reset)
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber' })
   })
 
-  it('in the settings: mode, accent and background at once — the background only in dark mode — and back to the defaults', async () => {
+  it('in the settings: mode, accent and background at once — Glass in both modes — and back to the defaults', async () => {
     useAppearance.getState().reset()
     installBridge(settingsCore())
     await renderSettings('general')
@@ -1334,7 +1356,12 @@ describe('Appearance', () => {
     fireEvent.click(mode.getByRole('radio', { name: 'Light' }))
     expect(root.dataset.theme).toBe('light')
     expect(mode.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.queryByRole('radiogroup', { name: 'Background' })).toBeNull()
+    // The background stays: Glass applies to light mode too.
+    const background = within(screen.getByRole('radiogroup', { name: 'Background' }))
+    expect(screen.queryByRole('radiogroup', { name: 'Gradient' })).toBeNull()
+    fireEvent.click(background.getByRole('radio', { name: 'Glass' }))
+    expect(screen.getByText('Floating glass panels over a gradient in your accent color, in light and dark mode.')).toBeInTheDocument()
+    expect(root.dataset.surface).toBe('glass')
 
     fireEvent.click(reset)
     expect({ ...root.dataset }).toEqual({ theme: 'dark', accent: 'cyan', surface: 'cyber' })

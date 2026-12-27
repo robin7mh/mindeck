@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { ArrowDownToLine, BookOpen, Check, Circle, CircleCheck, CircleDot, FileDiff, GitMerge, Loader2, PanelRightClose, RefreshCw, Trash2, X } from 'lucide-react'
 import { planPhase, type AgentSession } from '@shared/types/agents'
+import { Modal } from '@/components/ui/Modal'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
@@ -18,23 +19,21 @@ export function DiffModal() {
   const diff = useAgents((s) => s.diff)
   if (!diff) return null
   return (
-    <div role="dialog" aria-label={t.agents.changesIn(diff.path)} className="fixed inset-0 z-50 flex items-center justify-center bg-void/70 p-6 backdrop-blur-xs">
-      <div className="panel flex h-full max-h-[85vh] w-full max-w-6xl flex-col overflow-hidden">
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-hud/60 px-3">
-          <FileDiff size={14} className="text-cyan" />
-          <span className="truncate font-mono text-[12px] text-text-primary">{diff.path}</span>
-          <span className="font-mono text-[10.5px] text-text-muted">{t.agents.beforeAfter}</span>
-          <button type="button" aria-label={t.agents.closeDiff} onClick={() => useAgents.getState().closeDiff()} className="ml-auto text-text-muted hover:text-text-primary">
-            <X size={15} />
-          </button>
-        </div>
-        <div className="relative min-h-0 flex-1">
-          <Suspense fallback={<p className="p-4 font-mono text-[11px] text-text-muted">{t.agents.loadingDiff}</p>}>
-            <DiffView path={diff.path} original={diff.original} modified={diff.modified} />
-          </Suspense>
-        </div>
+    <Modal open onClose={() => useAgents.getState().closeDiff()} label={t.agents.changesIn(diff.path)} className="h-full max-h-[85vh] max-w-6xl overflow-hidden">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-hud/60 px-3">
+        <FileDiff size={14} className="text-cyan" />
+        <span className="truncate font-mono text-[12px] text-text-primary">{diff.path}</span>
+        <span className="font-mono text-[10.5px] text-text-muted">{t.agents.beforeAfter}</span>
+        <button type="button" aria-label={t.agents.closeDiff} onClick={() => useAgents.getState().closeDiff()} className="ml-auto text-text-muted hover:text-text-primary">
+          <X size={15} />
+        </button>
       </div>
-    </div>
+      <div className="relative min-h-0 flex-1">
+        <Suspense fallback={<p className="p-4 font-mono text-[11px] text-text-muted">{t.agents.loadingDiff}</p>}>
+          <DiffView path={diff.path} original={diff.original} modified={diff.modified} />
+        </Suspense>
+      </div>
+    </Modal>
   )
 }
 

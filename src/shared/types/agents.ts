@@ -141,6 +141,21 @@ export interface CreateSessionRequest {
   /** Claude Code: `--model` and `--permission-mode` from the start. */
   model?: string
   mode?: string
+  /**
+   * Claude Code: take up one of its own conversations in the project's folder (`claude --resume`,
+   * one of `agents:claudeChats`) instead of starting a new one — the session gets its id and its last turns.
+   */
+  resume?: string
+}
+
+/** One of Claude Code's own conversations in a project's folder (started with `claude` in a terminal). */
+export interface ClaudeChat {
+  /** Claude Code's session id (a UUID). */
+  id: string
+  /** Its title: given with `/rename`, else Claude Code's own, else what was asked. */
+  title: string
+  /** When it last changed (ISO). */
+  updatedAt: string
 }
 
 /** A message for the agent: its text, what the user referenced with `@`, and images. */

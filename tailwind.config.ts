@@ -12,11 +12,14 @@ export default {
     extend: {
       colors: {
         void: 'rgb(var(--bg-void) / <alpha-value>)',
-        surface: 'rgb(var(--bg-surface) / <alpha-value>)',
-        panel: 'rgb(var(--bg-panel) / <alpha-value>)',
-        elevated: 'rgb(var(--bg-elevated) / <alpha-value>)',
-        hud: 'rgb(var(--border-hud) / <alpha-value>)',
-        'hud-strong': 'rgb(var(--border-hud-strong) / <alpha-value>)',
+        // Surfaces and lines pass through Glass's fill and strength (src/lib/glass.ts): Glass paints a
+        // panel with `--fill-panel` at `--fill-panel-a` times the class's own opacity (`bg-panel/60`).
+        // Every other background sets neither, so they are the plain tokens.
+        surface: 'rgb(var(--fill-surface, var(--bg-surface)) / calc(<alpha-value> * var(--fill-surface-a, 1)))',
+        panel: 'rgb(var(--fill-panel, var(--bg-panel)) / calc(<alpha-value> * var(--fill-panel-a, 1)))',
+        elevated: 'rgb(var(--fill-elevated, var(--bg-elevated)) / calc(<alpha-value> * var(--fill-elevated-a, 1)))',
+        hud: 'rgb(var(--border-hud) / calc(<alpha-value> * var(--border-hud-a, 1)))',
+        'hud-strong': 'rgb(var(--border-hud-strong) / calc(<alpha-value> * var(--border-hud-strong-a, 1)))',
         cyan: 'rgb(var(--accent-cyan) / <alpha-value>)',
         blue: 'rgb(var(--accent-blue) / <alpha-value>)',
         purple: 'rgb(var(--accent-purple) / <alpha-value>)',

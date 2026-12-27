@@ -80,7 +80,8 @@ export function AssistantPane({ onOpenSettings }: { onOpenSettings: () => void }
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* The transcript — long text, so nearly solid in Glass (`data-solid`). */}
+      <div className="min-h-0 flex-1 overflow-y-auto" data-solid>
         {messages.length === 0 ? (
           <div className="mx-auto flex h-full max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
             <Icon size={28} className="text-cyan/70" />

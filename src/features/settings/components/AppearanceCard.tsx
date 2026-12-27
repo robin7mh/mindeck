@@ -4,13 +4,15 @@ import { Card } from '@/components/ui/Card'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, surfaceTokens, useAppearance, type Accent, type Mode } from '@/lib/theme'
+import { useSeeThrough } from '@/lib/seeThrough'
+import { ACCENTS, DEFAULT_APPEARANCE, MODES, SURFACES, useAppearance, type Accent, type Mode } from '@/lib/theme'
+import { surfaceColumns, surfaceHint, swatchLook } from './swatches'
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { dark: Moon, light: SunMedium, system: Monitor }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <TechLabel className="text-text-muted">{label}</TechLabel>
       {children}
       {hint && <p className="font-sans text-[12.5px] text-text-muted">{hint}</p>}
@@ -42,7 +44,7 @@ function Segmented<T extends string>({ label, options, value, onChange }: { labe
   )
 }
 
-/** Theme, accent color and dark background — per device. */
+/** Theme, accent color and background (Glass with its gradient) — per device. */
 export function AppearanceCard() {
   const t = useT()
   const s = t.settings
@@ -51,11 +53,15 @@ export function AppearanceCard() {
   const update = useAppearance((st) => st.update)
   const light = theme === 'light'
   const isDefault = JSON.stringify(appearance) === JSON.stringify(DEFAULT_APPEARANCE)
+  const supported = useSeeThrough((st) => st.supported)
+  // Transparent only where the window can show the desktop (or when it was chosen elsewhere, so it stays visible).
+  const surfaces = SURFACES.filter((id) => id !== 'clear' || supported || appearance.surface === 'clear')
+  const bothModes = appearance.surface === 'glass' || appearance.surface === 'clear'
 
   return (
     // Columns by the card's own width, not the window's: in the setup dialog it is narrower than the screen.
     <Card icon={Palette} title={s.appearanceCard} className="@container pane-lg:col-span-2">
-      <div className="grid gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
+      <div className="grid gap-4 @2xl:grid-cols-2">
         <Field label={s.themeMode}>
           <Segmented label={s.themeMode} value={appearance.mode} onChange={(mode) => update({ mode })} options={MODES.map((id) => ({ id, label: s.themeModes[id], icon: MODE_ICONS[id] }))} />
         </Field>
@@ -87,34 +93,36 @@ export function AppearanceCard() {
           </div>
         </Field>
 
-        <Field label={s.surface} hint={light ? s.surfaceDarkOnly : s.surfaceHints[appearance.surface]}>
-          <div role="radiogroup" aria-label={s.surface} className={cn('grid grid-cols-3 gap-2', light && 'opacity-50')}>
-            {SURFACES.map((id) => {
-              const tokens = surfaceTokens(id, appearance.accent)
-              const on = appearance.surface === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  disabled={light}
-                  onClick={() => update({ surface: id })}
-                  className={cn(
-                    'flex flex-col gap-2 rounded-md border p-1.5 text-left transition-colors',
-                    on ? 'border-cyan/60 shadow-glow' : 'border-hud/50 enabled:hover:border-hud-strong'
-                  )}
-                >
-                  <span className="flex h-12 overflow-hidden rounded-sm" style={{ background: `rgb(${tokens['--bg-void']})` }}>
-                    <span className="block w-1/4" style={{ background: `rgb(${tokens['--bg-surface']})`, borderRight: `1px solid rgb(${tokens['--border-hud']} / 0.6)` }} />
-                    <span className="m-2 flex flex-1 items-end rounded-xs border p-1" style={{ background: `rgb(${tokens['--bg-panel']})`, borderColor: `rgb(${tokens['--border-hud']} / 0.6)` }}>
-                      <span className="block h-1 w-1/2 rounded-full bg-cyan" />
+        {/* The dark backgrounds apply to dark mode; Glass and Transparent to both — so all of them stay choosable in light mode. */}
+        <Field label={s.surface} hint={light && !bothModes ? s.surfaceDarkOnly : surfaceHint(s, appearance.surface, false)} className="@2xl:col-span-2">
+          <div className="@container">
+            <div role="radiogroup" aria-label={s.surface} className={surfaceColumns(surfaces.length)}>
+              {surfaces.map((id) => {
+                const look = swatchLook(id, appearance.accent, theme)
+                const on = appearance.surface === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => update({ surface: id })}
+                    className={cn(
+                      'flex min-w-0 flex-col gap-2 rounded-md border p-1.5 text-left transition-colors',
+                      on ? 'border-cyan/60 shadow-glow' : 'border-hud/50 hover:border-hud-strong'
+                    )}
+                  >
+                    <span className="flex h-12 overflow-hidden rounded-sm" style={{ background: look.ground }}>
+                      <span className="block w-1/4" style={{ background: look.side, borderRight: `1px solid ${look.line}` }} />
+                      <span className="m-2 flex flex-1 items-end rounded-xs border p-1" style={{ background: look.panel, borderColor: look.line }}>
+                        <span className="block h-1 w-1/2 rounded-full bg-cyan" />
+                      </span>
                     </span>
-                  </span>
-                  <span className={cn('px-0.5 font-sans text-[12.5px] font-medium', on ? 'text-text-primary' : 'text-text-secondary')}>{s.surfaces[id]}</span>
-                </button>
-              )
-            })}
+                    <span className={cn('px-0.5 font-sans text-[12.5px] font-medium', on ? 'text-text-primary' : 'text-text-secondary')}>{s.surfaces[id]}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </Field>
       </div>

@@ -201,7 +201,7 @@ describe('MemoryView', () => {
     expect(screen.getByText('EDITOR')).toBeInTheDocument()
     expect(screen.queryByText('Colorful')).toBeNull() // style control only in graph view
     expect((seen.editor as { onAskAgent?: unknown }).onAskAgent).toBeUndefined()
-    expect((seen.list as { style: unknown }).style).toEqual({ mode: 'colorful', color: 'cyan' })
+    expect((seen.list as { style: unknown }).style).toEqual({ mode: 'single', color: 'cyan' })
 
     const e = seen.editor as Record<string, (...args: string[]) => void>
     e.onSave()

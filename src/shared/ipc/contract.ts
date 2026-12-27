@@ -8,6 +8,38 @@ import type { Project } from '@shared/types/project'
 import type { SystemSnapshot } from '@shared/types/system'
 import type { ProjectContext, ContextProgress } from '@shared/types/context'
 import type {
+  PasswordCode,
+  PasswordDevice,
+  PasswordEnrollment,
+  PasswordEntry,
+  PasswordImport,
+  PasswordInput,
+  PasswordOfferAnswer,
+  PasswordPrompts,
+  PasswordStatus,
+  PasswordSummary
+} from '@shared/types/passwords'
+import type {
+  MailAccount,
+  MailAccountInput,
+  MailAccountStatus,
+  MailAccountUpdate,
+  MailAddress,
+  MailAttachmentChunk,
+  MailDiscovery,
+  MailDraft,
+  MailDraftAttachment,
+  MailDraftUpdate,
+  MailEnvelope,
+  MailFolder,
+  MailFolderRole,
+  MailList,
+  MailMessage,
+  MailMoveTarget,
+  MailOutgoing,
+  MailPushSettings
+} from '@shared/types/mail'
+import type {
   DailyNotesSettings,
   GraphStyle,
   MemoryChanged,
@@ -46,7 +78,7 @@ import type { LanguageStatus, RuntimeInfo, ToolProgress } from '@shared/types/la
 import type { LiveServerStatus, SassResult } from '@shared/types/live'
 import type { SftpEntry, SftpProgress, SftpTarget } from '@shared/types/sftp'
 import type { SyncStatus, SyncUi } from '@shared/types/sync'
-import type { SharedAppearance } from '@shared/types/appearance'
+import type { SharedAppearance, WallpaperReply } from '@shared/types/appearance'
 import type { RemoteConnection, SshHost } from '@shared/types/remote'
 import type { LintResult } from '@shared/types/lint'
 import type { TestItem, TestRunState } from '@shared/types/tests'
@@ -61,6 +93,7 @@ import type {
   AgentSession,
   AgentSessionDetail,
   AgentInput,
+  ClaudeChat,
   CreateSessionRequest,
   FileChange,
   SessionBranch,
@@ -428,6 +461,8 @@ export interface IpcChannels {
   'agents:list': { request: void; response: AgentSession[] }
   'agents:get': { request: { id: string }; response: AgentSessionDetail }
   'agents:create': { request: CreateSessionRequest; response: AgentSession }
+  /** Claude Code's own conversations in a project's folder, newest first — to take one up (`agents:create` with `resume`). */
+  'agents:claudeChats': { request: { projectId: string }; response: ClaudeChat[] }
   'agents:send': { request: AgentInput & { id: string }; response: void }
   'agents:configure': { request: SessionConfigure & { id: string }; response: AgentSession }
   'agents:pushSettings': { request: void; response: PushSettings }
@@ -473,6 +508,11 @@ export interface IpcChannels {
   'appearance:get': { request: void; response: SharedAppearance | null }
   /** Change it everywhere: every connected device takes it over at once (`appearance:changed`). */
   'appearance:set': { request: SharedAppearance; response: SharedAppearance }
+  /**
+   * The desktop's wallpaper, for Transparent on the phones. `have`: the id of the picture the
+   * caller keeps — then only `{ id, unchanged }` comes back. A change shows as `wallpaper:changed`.
+   */
+  'wallpaper:get': { request: { have?: string }; response: WallpaperReply }
 
   'update:status': { request: void; response: UpdateStatus }
   'update:check': { request: void; response: UpdateStatus }
@@ -577,6 +617,84 @@ export interface IpcChannels {
   'browser:split': { request: { id: string; with?: string; vertical?: boolean }; response: BrowserSplit }
   'browser:splitUpdate': { request: { id: string; ratio?: number; vertical?: boolean; swap?: boolean }; response: void }
   'browser:unsplit': { request: { id: string }; response: void }
+
+  // Passwords (Apple's Passwords, in Mindeck): the desktop app's own, opened with Touch ID or the Mac's password —
+  // on the owner's phones with the key they were given when set up (`enroll`, Face ID there).
+  'passwords:status': { request: void; response: PasswordStatus }
+  'passwords:unlock': { request: { password?: string; key?: string }; response: PasswordStatus }
+  'passwords:enroll': { request: { password: string }; response: PasswordEnrollment }
+  'passwords:devices': { request: void; response: PasswordDevice[] }
+  'passwords:forgetDevice': { request: { id?: string }; response: void }
+  'passwords:lock': { request: void; response: PasswordStatus }
+  'passwords:list': { request: void; response: PasswordSummary[] }
+  'passwords:get': { request: { id: string }; response: PasswordEntry }
+  'passwords:save': { request: PasswordInput; response: PasswordEntry }
+  'passwords:remove': { request: { id: string }; response: void }
+  'passwords:restore': { request: { id: string }; response: void }
+  'passwords:purge': { request: { id: string }; response: void }
+  'passwords:codes': { request: void; response: PasswordCode[] }
+  'passwords:import': { request: { csv: string }; response: PasswordImport }
+  'passwords:export': { request: void; response: string }
+  /** What the browser's bars ask: saved logins for a tab's form, logins to save. */
+  'passwords:prompts': { request: void; response: PasswordPrompts }
+  'passwords:fill': { request: { tabId: string; id: string }; response: void }
+  'passwords:answer': { request: { id: string; answer: PasswordOfferAnswer }; response: void }
+  'passwords:dismiss': { request: { tabId: string }; response: void }
+
+  // E-mail (docs/MAIL_PLAN.md): the user's accounts, kept by the core — IMAP to read, SMTP to send.
+  /** The accounts with their state — never a password. */
+  'mail:accounts': { request: void; response: MailAccount[] }
+  /** Where an address's servers are, and what its provider needs (an app password, IMAP turned on). */
+  'mail:discover': { request: { email: string }; response: MailDiscovery }
+  /** Signs in once to check (IMAP and SMTP), then keeps the account and starts its sync. */
+  'mail:addAccount': { request: MailAccountInput; response: MailAccount }
+  'mail:updateAccount': { request: MailAccountUpdate; response: MailAccount }
+  /** The account, its password and everything cached of it. */
+  'mail:removeAccount': { request: { id: string }; response: void }
+  /** Sync now (connecting again first, if it was offline) — one account, or all. */
+  'mail:sync': { request: { accountId?: string; folder?: string }; response: void }
+  'mail:folders': { request: { accountId: string }; response: MailFolder[] }
+  /** A folder's messages, newest first, a page at a time; `accountId: 'all'` with a `role`: every account's (All Inboxes). */
+  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }; response: MailList }
+  /** The conversation a message belongs to, oldest first. */
+  'mail:thread': { request: { id: string }; response: MailEnvelope[] }
+  /** One message, its HTML made safe; `images`: its remote images too (fetched by the core). */
+  'mail:message': { request: { id: string; images?: boolean }; response: MailMessage }
+  'mail:flag': { request: { ids: string[]; seen?: boolean; flagged?: boolean }; response: void }
+  'mail:move': { request: { ids: string[]; to: MailMoveTarget }; response: void }
+  /** In what is cached and on the servers; the newest first. */
+  'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
+  /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
+  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
+  /** An attachment for another device (the phone), piece by piece from `offset`. */
+  'mail:attachmentRead': { request: { id: string; part: string; offset?: number }; response: MailAttachmentChunk }
+  /** Remote images from this sender are shown from now on. */
+  'mail:allowImages': { request: { address: string }; response: void }
+  /** Pushes for new mail to the phone (while Mindeck is in the background). */
+  'mail:pushSettings': { request: void; response: MailPushSettings }
+  'mail:setPushSettings': { request: { enabled?: boolean; content?: boolean }; response: MailPushSettings }
+  /**
+   * A new draft: a new mail (from `accountId`, else the first account), a reply, reply to all or a
+   * forward of `reply.id` (recipients, subject, quote, signature and — forwarded — attachments filled
+   * in), or a message in Drafts (`draft`: its mail id) to go on writing.
+   */
+  'mail:compose': { request: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }; response: MailDraft }
+  /** Saved here at once, in the Drafts folder a moment later (at once with `close`). */
+  'mail:saveDraft': { request: MailDraftUpdate; response: MailDraft }
+  /** A file for the draft, its bytes as base64. */
+  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string }; response: MailDraftAttachment }
+  /** A file of this machine for the draft (dropped from Finder, Files or the editor). */
+  'mail:attachFile': { request: { draftId: string; path: string }; response: MailDraftAttachment }
+  /** The draft gone — here and in the Drafts folder. */
+  'mail:discardDraft': { request: { id: string }; response: void }
+  /** The draft saved (as `mail:saveDraft`) and sent once the undo time is over. */
+  'mail:send': { request: MailDraftUpdate; response: MailOutgoing }
+  /** Not sent after all: the draft, to go on writing. Too late once it is on its way. */
+  'mail:undoSend': { request: { id: string }; response: MailDraft }
+  /** Mail waiting to go, going, or not sent (failed). */
+  'mail:outbox': { request: void; response: MailOutgoing[] }
+  /** Addresses for the recipient fields: the people written to most, then the ones mail came from. */
+  'mail:contacts': { request: { query: string; limit?: number }; response: MailAddress[] }
 
   /** Files: the machine's files, like Finder (absolute paths; writes only under Home and /Volumes). */
   'finder:places': { request: void; response: FinderPlaces }
@@ -871,6 +989,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'agents:list': 'any',
   'agents:get': 'any',
   'agents:create': 'terminal',
+  'agents:claudeChats': 'terminal',
   'agents:send': 'terminal',
   'agents:configure': 'terminal',
   'agents:pushSettings': 'any',
@@ -908,6 +1027,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   // Only colors: what the desktop, the web UI and the phones show, nothing they reach.
   'appearance:get': 'any',
   'appearance:set': 'any',
+  // The picture behind Transparent: the user's own wallpaper, to the user's own devices.
+  'wallpaper:get': 'any',
   // The desktop app updates itself; nothing a remote client should trigger.
   'update:status': 'desktop',
   'update:check': 'desktop',
@@ -976,6 +1097,59 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'browser:split': 'desktop',
   'browser:splitUpdate': 'desktop',
   'browser:unsplit': 'desktop',
+  // The passwords: on the desktop, and on the owner's own phones — an admin device that was set up
+  // with the Mac's password once and opens them with its own key (Face ID on the phone), each device
+  // for itself (PasswordService). Import, export, the device list and the desktop browser's bars
+  // stay on the desktop.
+  'passwords:status': 'admin',
+  'passwords:unlock': 'admin',
+  'passwords:enroll': 'admin',
+  'passwords:forgetDevice': 'admin',
+  'passwords:lock': 'admin',
+  'passwords:list': 'admin',
+  'passwords:get': 'admin',
+  'passwords:save': 'admin',
+  'passwords:remove': 'admin',
+  'passwords:restore': 'admin',
+  'passwords:purge': 'admin',
+  'passwords:codes': 'admin',
+  'passwords:devices': 'desktop',
+  'passwords:import': 'desktop',
+  'passwords:export': 'desktop',
+  'passwords:prompts': 'desktop',
+  'passwords:fill': 'desktop',
+  'passwords:answer': 'desktop',
+  'passwords:dismiss': 'desktop',
+  // E-mail: the owner's — the desktop, and admin devices (the phone, phase 3). Adding and changing
+  // accounts (passwords typed in) and opening attachments on this machine stay on the desktop.
+  'mail:accounts': 'admin',
+  'mail:discover': 'desktop',
+  'mail:addAccount': 'desktop',
+  'mail:updateAccount': 'desktop',
+  'mail:removeAccount': 'desktop',
+  'mail:sync': 'admin',
+  'mail:folders': 'admin',
+  'mail:list': 'admin',
+  'mail:thread': 'admin',
+  'mail:message': 'admin',
+  'mail:flag': 'admin',
+  'mail:move': 'admin',
+  'mail:search': 'admin',
+  'mail:attachment': 'desktop',
+  'mail:attachmentRead': 'admin',
+  'mail:allowImages': 'admin',
+  'mail:pushSettings': 'admin',
+  'mail:setPushSettings': 'admin',
+  'mail:compose': 'admin',
+  'mail:saveDraft': 'admin',
+  'mail:attach': 'admin',
+  // A path of this machine: from the desktop only (a phone sends the file's bytes).
+  'mail:attachFile': 'desktop',
+  'mail:discardDraft': 'admin',
+  'mail:send': 'admin',
+  'mail:undoSend': 'admin',
+  'mail:outbox': 'admin',
+  'mail:contacts': 'admin',
   // The whole disk, beyond projects and the vault: the desktop, or a device with remote shells (which
   // could read it with a shell anyway) — inside Home and on drives, never hidden folders, keys or
   // Mindeck's own data (RemoteAccess). The host's own apps, Finder and clipboard: the desktop only.
@@ -1061,6 +1235,20 @@ export interface IpcEvents {
   'finder:progress': FinderProgress
   /** A device changed the shared look: everyone takes it over. */
   'appearance:changed': SharedAppearance
+  /** The desktop's wallpaper changed (null: it has none to show now) — phones on Transparent fetch it (`wallpaper:get`). */
+  'wallpaper:changed': { id: string | null }
+  /** The desktop's passwords were opened, locked or changed (a phone asks for its own status). */
+  'passwords:changed': PasswordStatus
+  /** The browser's password bars changed. */
+  'passwords:prompts': PasswordPrompts
+  /** A mail folder changed (new mail, flags, moved away): lists load it again. */
+  'mail:changed': { accountId: string; folder?: string }
+  /** An account connected, synced, went offline or failed. */
+  'mail:status': { accountId: string; status: MailAccountStatus }
+  /** A new-mail notification was clicked: show that message. */
+  'mail:open': { id: string }
+  /** A mail waiting, going, sent or failed. */
+  'mail:outbox': MailOutgoing
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1104,11 +1292,21 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'browser:bookmarks',
   'browser:import',
   'finder:progress',
-  'appearance:changed'
+  'appearance:changed',
+  'wallpaper:changed',
+  'passwords:changed',
+  'passwords:prompts',
+  'mail:changed',
+  'mail:status',
+  'mail:open',
+  'mail:outbox'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */
 export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:exit', 'terminal:info', 'terminal:reveal', 'terminal:opened', 'debug:session', 'debug:output', 'notebook:event', 'finder:progress', 'devServers:changed']
 
-/** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own). */
-export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed']
+/** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own; a clicked notification is the desktop's). */
+export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open']
+
+/** Push events only devices with the admin role receive: the owner's mail (like the `mail:*` channels). */
+export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox']

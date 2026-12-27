@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, Bot, Download, Eye, EyeOff, Globe, MoreHorizontal, Puzzle, RotateCw, X } from 'lucide-react'
 import { isDesktop } from '@shared/ipc/client'
 import { internalPage } from '@shared/types/browserData'
@@ -16,6 +17,8 @@ import { RestoreBar } from './RestoreBar'
 import { TabSearch } from './TabSearch'
 import { ExtensionButtons, ExtensionsPanel } from './Extensions'
 import { DrmBar } from './Protection'
+import { LoginBar, SaveBar } from '@/features/passwords/components/PasswordBars'
+import { usePasswords } from '@/features/passwords/store'
 import { VerticalTabs } from './VerticalTabs'
 import { GroupEditor } from './GroupEditor'
 import { SplitTools } from './SplitView'
@@ -56,6 +59,8 @@ export function BrowserView({ active }: { active: boolean }) {
   const run = useBrowser((s) => s.run)
   const vertical = useBrowser((s) => s.settings.verticalTabs)
   useDragEnd()
+  // The password bars: saved logins for a tab's form, logins to save.
+  useEffect(() => usePasswords.getState().connect(), [])
 
   if (!isDesktop() || !available) {
     return (
@@ -155,6 +160,8 @@ export function BrowserView({ active }: { active: boolean }) {
         <RestoreBar />
         {findOpen && tab && page && <FindBar tab={tab} />}
         <PermissionBar tabId={tab?.id} />
+        {tab && <LoginBar key={`login-${tab.id}`} tabId={tab.id} />}
+        {tab && <SaveBar key={`save-${tab.id}`} tabId={tab.id} />}
         {active && <ApprovalDock />}
         {tab && <AgentBar tab={tab} />}
         {tab && <DrmBar tab={tab} />}
