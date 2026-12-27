@@ -296,6 +296,22 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 
 **Version 1 für den Launch:** 2a, 2b, 2c, 2d. Den Spike zu 2d zuerst, er entscheidet über die Werbebotschaft.
 
+### Umsetzung Phase 2 (ab 2026-12-28)
+
+**Entschieden (Robin, 2026-12-28):** Umfang ist 2a bis 2h. Käufer nutzen die App auch, ohne je einen Rechner zu koppeln. Lifetime kommt zusätzlich als In-App-Kauf (Apple-Entwicklerkonto ist da). Die GitHub-App wird später registriert, bis dahin läuft 2c gegen ein nachgebautes GitHub.
+
+**2a und der erste Teil von 2b: Handy ↔ Rechner.** So gebaut, mit diesen Abweichungen vom Text oben:
+
+- **Kein Router, ein Transport.** `src/lib/pocket/transport.ts` sitzt vor dem echten Core-Transport und entscheidet je Aufruf: Core da → Core. Sonst antwortet das Handy, aus seinem Gedächtnis (`vault.ts`, lesen und schreiben) oder aus den letzten Antworten des Cores (`cache.ts`, nur lesen).
+- **Dieselbe Logik statt einer zweiten.** Links, Graph, Suche und Vorlagen liegen in `src/shared/memory` und laufen auf beiden Seiten.
+- **Versionen statt Hash.** `memory:versions` nennt je Notiz eine Version des Textes, `memory:readMany` holt Notizen in Paketen, `memory:write` und `memory:trash` nehmen `expectedVersion` und antworten sonst `conflict`.
+- **Abgleich** (`sync.ts`): Ändern schlägt Löschen. Haben beide Seiten geändert, behält der Rechner den Namen, der Handy-Text liegt als `Name (iPhone JJJJ-MM-TT).md` daneben, und die App sagt es. Notizen vom Handy kommen erst nach einem Ja in das Gedächtnis eines anderen Rechners. Fehlen dort plötzlich die meisten Notizen (Rechner neu aufgesetzt), fragt die App, statt ihre Kopien zu löschen.
+- **Lizenz offline ohne neues Token.** Die Cloud stellt Handys bewusst keine signierten Lizenzen aus (CL-SEC-04). Das Handy merkt sich in der Keychain, wann die Cloud die Lizenz zuletzt bestätigt hat; das gilt 30 Tage.
+- **Nicht gespeichert** werden Passwörter, Mail, offene Freigaben, `terminal:list` und `system:snapshot`: geheim oder einen Moment später falsch.
+- Eine Datenbank je Konto. Abmelden löscht sie nur, wenn der gekoppelte Rechner alles hat; Konto löschen löscht sie immer.
+
+**Offen in 2b:** Abgleich über die Cloud, wenn Handy und Rechner nie gleichzeitig online sind (Modul `vault`, Ende-zu-Ende verschlüsselt), Schnellerfassung mit Foto und Sprache, Teilen-Ziel.
+
 ### Tests
 - **Mobile:** `router.ts`, `db.ts`-Migrationen, Outbox und Konflikte, Pocket-Transport gegen dieselben Schemas wie der Core; GitHub gegen einen Fake; Handtest im Flugmodus auf dem iPhone.
 - **Core:** `expectedHash`, `InboxService` (falsches und entzogenes Gerät, doppelte Zustellung, ohne Remote-Shells).
