@@ -66,6 +66,11 @@ async function core(opts: Partial<Parameters<typeof createCore>[0]> = {}) {
 }
 
 describe('createCore', () => {
+  it('the Mac app’s music: the adapter from its folder — unavailable when it does not answer', async () => {
+    const c = await core({ mode: 'desktop', music: { adapterDir: '/nowhere', openApp: async () => {} } })
+    expect(c.music.state()).toMatchObject({ available: false, now: null })
+  })
+
   it('Transparent on the phones: the desktop’s wallpaper, watched while it is the shared look — from the start, too', async () => {
     const source = { probe: vi.fn(async () => 'p'), locate: vi.fn(async () => ({ path: '/w.png' })), render: vi.fn(async () => ({ light: Buffer.from('day') })) }
     const platform = { ...headlessPlatform, kind: 'desktop' as const, wallpaper: source }

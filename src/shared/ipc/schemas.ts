@@ -3,6 +3,7 @@
 // handler runs — over the network the payload is untrusted input.
 // Pure module (no DOM/Node/Electron) so it compiles under every tsconfig.
 
+import { MUSIC_COMMANDS } from '../types/music'
 import { z } from 'zod'
 import { GRAPH_COLORS } from '@shared/types/memory'
 import { EFFORTS } from '@shared/types/ai'
@@ -644,6 +645,20 @@ export const REQUEST_SCHEMAS: Schemas = {
   'passwords:fill': z.object({ tabId: id, id }),
   'passwords:answer': z.object({ id, answer: z.enum(['save', 'never', 'dismiss']) }),
   'passwords:dismiss': z.object({ tabId: id }),
+
+  'music:state': none,
+  'music:artwork': z.object({ id }),
+  'music:command': z.object({ command: z.enum(MUSIC_COMMANDS) }),
+  'music:seek': z.object({ seconds: z.number().min(0).max(1_000_000) }),
+  'music:volume': z.object({ value: z.number().min(0).max(100).optional() }),
+  'music:open': none,
+  'music:playlists': none,
+  'music:play': z.object({ id }),
+  'music:addFavorite': z.object({ app: z.enum(['spotify', 'music']), name: text(200), target: z.string().trim().min(1).max(500) }),
+  'music:removeFavorite': z.object({ id }),
+  'music:setSoundtrack': z.object({ projectId: id, favoriteId: id.nullable() }),
+  'music:startSoundtrack': z.object({ projectId: id }),
+  'music:setOptions': z.object({ single: z.boolean().optional(), duck: z.boolean().optional() }),
 
   'mail:accounts': none,
   'mail:discover': z.object({ email: mailAddress }),

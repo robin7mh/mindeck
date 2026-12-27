@@ -38,6 +38,7 @@ import { NAV_ITEMS } from '@/data/navigation'
 import { macKeys } from '@/features/workspace/keys'
 import { useWorkspace } from '@/features/workspace/store'
 import { workspaceCommands } from '@/features/workspace/commands'
+import { musicSource } from '@/features/music/commands'
 import { useProjects } from '@/features/projects/store'
 import { useEditor } from '@/features/editor/store'
 import { useAgents } from '@/features/agents/sessions'
@@ -334,6 +335,7 @@ export function registerBuiltinCommands(): () => void {
     registerCommands('terminal', terminalSource),
     registerCommands('browser', browserSource),
     registerCommands('notes', notesSource),
+    registerCommands('music', musicSource),
     registerCommands('settings', settingsCommands),
     registerCommands('preferences', { commands: preferenceCommands, subscribe: follow(useAppearance, useLocale) })
   ]

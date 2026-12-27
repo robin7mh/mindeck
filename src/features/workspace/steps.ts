@@ -16,8 +16,9 @@ export const FLAT = 680
 
 /**
  * The `data-pane` value of a pane `width`×`height` pixels large: the widths it
- * reaches, and `short` / `flat` when it is low (`split`: next to other panes —
- * a module alone keeps its layout down to `short`). Not measured yet (0): nothing.
+ * reaches, and `short` / `flat` when it is low — `strip` when it is both (`split`: next
+ * to other panes; a module alone keeps its layout down to `short`). Not measured yet (0):
+ * nothing.
  */
 export function paneSteps(width: number, height = 0, split = false): string {
   const steps: string[] = Object.entries(PANE_STEPS)
@@ -26,5 +27,6 @@ export function paneSteps(width: number, height = 0, split = false): string {
   const short = height > 0 && height < SHORT
   if (short) steps.push('short')
   if (width >= PANE_STEPS.md && (short || (split && height > 0 && height < FLAT))) steps.push('flat')
+  if (short && width >= PANE_STEPS.md) steps.push('strip')
   return steps.join(' ')
 }

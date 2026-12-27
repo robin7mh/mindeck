@@ -13,6 +13,7 @@ import { folderColors } from '@/features/memory/store'
 import { slotColor } from '@/features/memory/components/GraphView'
 import { useT } from '@/lib/i18n'
 import { greeting, isoWeek, longDate } from '../i18n'
+import { MusicPanel } from '@/features/music/components/MusicPanel'
 import { Continue } from './Continue'
 import { HudClock } from './HudClock'
 
@@ -72,11 +73,16 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
             <HudClock now={now} />
           </div>
 
+          {/* In a wide, short pane under the clock, in one row with the tiles: it takes no height of its own. */}
+          <div className="peer w-full min-w-0 empty:hidden pane-short:col-span-2 pane-flat:col-span-2 pane-flat:row-start-3 pane-strip:col-span-1 pane-strip:col-start-1 pane-strip:w-0 pane-strip:min-w-full pane-strip:self-stretch">
+            <MusicPanel />
+          </div>
+
           <div className="w-full min-w-0 pane-short:col-span-2 pane-flat:col-span-1 pane-flat:col-start-2 pane-flat:row-span-2 pane-flat:row-start-1">
             <Continue projects={projects} onNavigate={onNavigate} active={active} />
           </div>
 
-          <div className="grid w-full grid-cols-1 gap-4 pane-md:grid-cols-3 pane-short:col-span-2 pane-short:grid-cols-3 pane-short:gap-2 pane-flat:col-span-2">
+          <div className="grid w-full grid-cols-1 gap-4 pane-md:grid-cols-3 pane-short:col-span-2 pane-short:grid-cols-3 pane-short:gap-2 pane-flat:col-span-2 pane-flat:row-start-4 pane-strip:row-start-3 pane-strip:self-stretch pane-strip:peer-not-empty:col-span-1 pane-strip:peer-not-empty:col-start-2">
             <ProjectsTile projects={projects} onNavigate={onNavigate} />
             <MemoryTile onNavigate={onNavigate} active={active} />
             <SystemTile onNavigate={onNavigate} active={active} />

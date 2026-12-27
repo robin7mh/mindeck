@@ -410,7 +410,7 @@ describe('pane steps', () => {
   it('names low panes: short in any width, flat in wide ones — a module alone only when it is short', () => {
     expect(paneSteps(300, SHORT - 1)).toBe('short')
     expect(paneSteps(300, SHORT)).toBe('')
-    expect(paneSteps(PANE_STEPS.md, SHORT - 1)).toBe('sm md short flat')
+    expect(paneSteps(PANE_STEPS.md, SHORT - 1)).toBe('sm md short flat strip')
     expect(paneSteps(PANE_STEPS.md, FLAT - 1, true)).toBe('sm md flat')
     expect(paneSteps(PANE_STEPS.md, FLAT - 1)).toBe('sm md')
     expect(paneSteps(PANE_STEPS.md, FLAT, true)).toBe('sm md')

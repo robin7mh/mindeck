@@ -392,8 +392,8 @@ describe('NoteEditor', () => {
     expect(screen.getByText('#x')).toBeInTheDocument()
     expect(screen.getByText('saved')).toBeInTheDocument()
     expect(screen.queryByText('id')).toBeNull()
-    expect(screen.getByText(date.toLocaleString())).toBeInTheDocument()
-    expect(screen.getByText(new Date('2026-01-02T10:00:00Z').toLocaleString())).toBeInTheDocument()
+    expect(screen.getByText(date.toLocaleString(intlLocale()))).toBeInTheDocument()
+    expect(screen.getByText(new Date('2026-01-02T10:00:00Z').toLocaleString(intlLocale()))).toBeInTheDocument()
     expect(screen.getByText('2026-99-99T99:99')).toBeInTheDocument()
     // a day reads like one, in the user's format; a day that isn't one stays as written
     expect(screen.getByText('start').nextElementSibling).toHaveTextContent(new Date(2026, 8, 1).toLocaleDateString(intlLocale(), { dateStyle: 'medium' }))

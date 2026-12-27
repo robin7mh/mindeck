@@ -77,8 +77,9 @@ export default {
       for (const step of Object.keys(PANE_STEPS)) addVariant(`pane-${step}`, `[data-pane~="${step}"] &`)
       // `pane-max-sm:hidden`: only in a pane narrower than the step.
       for (const step of ['md', 'sm']) addVariant(`pane-max-${step}`, `[data-pane]:not([data-pane~="${step}"]) &`)
-      // Low panes: `short` in any width, `flat` in wide ones (after `short`, so it wins).
-      for (const step of ['short', 'flat']) addVariant(`pane-${step}`, `[data-pane~="${step}"] &`)
+      // Low panes: `low` is any of them, `short` in any width, `flat` in wide ones, `strip` both (the later one wins).
+      addVariant('pane-low', ':is([data-pane~="short"], [data-pane~="flat"]) &')
+      for (const step of ['short', 'flat', 'strip']) addVariant(`pane-${step}`, `[data-pane~="${step}"] &`)
     })
   ]
 } satisfies Config
