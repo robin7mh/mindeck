@@ -176,8 +176,8 @@ export function AgentsView({ onOpenNote, onOpenSettings }: { onOpenNote: (path: 
       ) : ag.view === 'assistant' ? (
         <AssistantPane onOpenSettings={onOpenSettings} />
       ) : (
-        <section className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <TerminalSquare size={30} className="text-cyan/70" />
+        <section className="flex min-w-0 flex-1 flex-col items-center justify-center-safe gap-3 overflow-y-auto p-6 text-center pane-short:gap-2 pane-short:py-3">
+          <TerminalSquare size={30} className="shrink-0 text-cyan/70 pane-short:hidden" />
           <p className="font-sans text-[15px] font-semibold text-text-primary">{t.agents.emptyTitle}</p>
           <p className="max-w-md font-sans text-[13px] text-text-secondary">
             {t.agents.emptyText}

@@ -18,7 +18,7 @@ const tool =
   'no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-elevated hover:text-text-primary'
 
 /** The module in a pane, and the menu to show another one there. */
-function ModuleSwitcher({ pane, elsewhere }: { pane: Pane; elsewhere: Set<ModuleId> }) {
+function ModuleSwitcher({ pane, focused, elsewhere }: { pane: Pane; focused: boolean; elsewhere: Set<ModuleId> }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -51,7 +51,11 @@ function ModuleSwitcher({ pane, elsewhere }: { pane: Pane; elsewhere: Set<Module
         aria-label={t.workspace.switchModule(t.nav[pane.module])}
         title={t.workspace.switchModule(t.nav[pane.module])}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary"
+        // Every pane has the same calm frame; the focused one is told by its brighter name (and the side navigation).
+        className={cn(
+          'flex min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-text-primary',
+          focused ? 'text-text-primary' : 'text-text-muted'
+        )}
       >
         <Icon size={13} className="shrink-0" />
         <span className="truncate font-sans text-[12px] font-medium">{t.nav[pane.module]}</span>
@@ -120,13 +124,9 @@ export function PaneHeader({
       style={style}
       onPointerDown={() => ws().focus(pane.id)}
       data-testid={`pane-head-${pane.module}`}
-      className={cn(
-        'absolute z-20 flex items-center gap-0.5 rounded-t-lg border border-b-0 px-1 backdrop-blur-xs',
-        focused ? 'border-cyan/50 bg-cyan/[0.07]' : 'border-hud/60 bg-surface/50'
-      )}
+      className="absolute z-20 flex items-center gap-0.5 rounded-t-lg border border-b-0 border-hud/60 bg-surface/50 px-1 backdrop-blur-xs"
     >
-      {focused && <span className="mr-0.5 h-3 w-0.5 shrink-0 rounded-full bg-cyan" aria-hidden />}
-      <ModuleSwitcher pane={pane} elsewhere={elsewhere} />
+      <ModuleSwitcher pane={pane} focused={focused} elsewhere={elsewhere} />
       <span className="min-w-0 flex-1" />
       {count < SLOTS.grid && !maximized && (
         <button

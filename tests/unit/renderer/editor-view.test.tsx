@@ -38,6 +38,7 @@ import { useProjects } from '@/features/projects/store'
 import { useSession } from '@/features/session/store'
 import { useDebug } from '@/features/editor/debug'
 import { PaneContext } from '@/features/workspace/pane'
+import { useScm } from '@/features/editor/scm'
 import { allCommands } from '@/features/palette/registry'
 import { en } from '@/lib/i18n/en'
 
@@ -537,6 +538,27 @@ describe('EditorView', () => {
 })
 
 describe('EditorView sidebar', () => {
+  it('starts folded in a narrow pane — opening it there leaves the choice for wide ones alone', async () => {
+    installBridge()
+    localStorage.clear()
+    useScm.setState({ pane: 'files', sideHidden: false, narrowHidden: true })
+    useProjects.setState({ projects: [project('p')] })
+    const { container } = render(
+      <PaneContext.Provider value={{ focused: true, narrow: true }}>
+        <EditorView active onNavigate={() => {}} />
+      </PaneContext.Provider>
+    )
+    await settle()
+    const side = () => container.querySelector('aside')!
+    expect(side()).not.toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: en.common.showSidebar }))
+    expect(side()).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: en.common.hideSidebar }))
+    expect(side()).not.toBeVisible()
+    expect(useScm.getState().sideHidden).toBe(false)
+    expect(localStorage.getItem('mindeck.editor.side')).toBeNull()
+  })
+
   it('folds by its button or the open view’s icon; choosing a view brings it back', async () => {
     installBridge()
     localStorage.clear()

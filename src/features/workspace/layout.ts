@@ -6,10 +6,10 @@ import type { ModuleId } from '@/types'
  * draw it, and nothing here knows about React or the DOM.
  */
 
-/** The arrangements: one pane, two side by side, two stacked, one big + two, 2×2. */
-export type Preset = 'single' | 'columns' | 'rows' | 'main' | 'grid'
-export const PRESETS: Preset[] = ['single', 'columns', 'rows', 'main', 'grid']
-export const SLOTS: Record<Preset, number> = { single: 1, columns: 2, rows: 2, main: 3, grid: 4 }
+/** The arrangements: one pane, two side by side, two stacked, one big + two, its mirror image (two + one big), 2×2. */
+export type Preset = 'single' | 'columns' | 'rows' | 'main' | 'mainRight' | 'grid'
+export const PRESETS: Preset[] = ['single', 'columns', 'rows', 'main', 'mainRight', 'grid']
+export const SLOTS: Record<Preset, number> = { single: 1, columns: 2, rows: 2, main: 3, mainRight: 3, grid: 4 }
 
 /** Every module a pane can show. Each one appears at most once: they all hang off app-wide stores. */
 export const MODULES: ModuleId[] = ['core', 'editor', 'terminal', 'browser', 'passwords', 'mail', 'files', 'projects', 'memory', 'agents', 'system', 'logs', 'settings', 'account']
@@ -68,6 +68,7 @@ export const DEFAULT_SIZES: Record<Preset, Sizes> = {
   columns: { x: 0.5, y: 0.5 },
   rows: { x: 0.5, y: 0.5 },
   main: { x: 0.6, y: 0.5 },
+  mainRight: { x: 0.4, y: 0.5 },
   grid: { x: 0.5, y: 0.5 }
 }
 
@@ -86,6 +87,11 @@ const RECTS: Record<Preset, (s: Sizes) => Rect[]> = {
     { x0: x, y0: 0, x1: 1, y1: y },
     { x0: x, y0: y, x1: 1, y1: 1 }
   ],
+  mainRight: ({ x, y }) => [
+    { x0: 0, y0: 0, x1: x, y1: y },
+    { x0: 0, y0: y, x1: x, y1: 1 },
+    { x0: x, y0: 0, x1: 1, y1: 1 }
+  ],
   grid: ({ x, y }) => [
     { x0: 0, y0: 0, x1: x, y1: y },
     { x0: x, y0: 0, x1: 1, y1: y },
@@ -101,6 +107,10 @@ const DIVIDERS: Record<Preset, (s: Sizes) => Divider[]> = {
   main: ({ x, y }) => [
     { key: 'x', at: x, from: 0, to: 1 },
     { key: 'y', at: y, from: x, to: 1 }
+  ],
+  mainRight: ({ x, y }) => [
+    { key: 'x', at: x, from: 0, to: 1 },
+    { key: 'y', at: y, from: 0, to: x }
   ],
   grid: ({ x, y }) => [
     { key: 'x', at: x, from: 0, to: 1 },
@@ -189,12 +199,17 @@ export function focus(layout: Layout, paneId: string): Layout {
 }
 
 const GROW: Record<number, Preset> = { 2: 'columns', 3: 'main', 4: 'grid' }
-const SHRINK: Record<Preset, Preset> = { single: 'single', columns: 'single', rows: 'single', main: 'columns', grid: 'main' }
+const SHRINK: Record<Preset, Preset> = { single: 'single', columns: 'single', rows: 'single', main: 'columns', mainRight: 'columns', grid: 'main' }
 
 /** A new pane next to the focused one, with a module not on screen yet; four at most. */
 export function split(layout: Layout): Layout {
   if (layout.panes.length >= SLOTS.grid) return layout
   const pane: Pane = { id: nextId(layout.panes), module: freeModule(layout.panes) }
+  if (layout.preset === 'mainRight') {
+    // The large pane on the right has the room: the new one opens below it, the others stay where they are.
+    const [top, bottom, large] = layout.panes
+    return { preset: 'grid', panes: [top, large, bottom, pane], sizes: { ...DEFAULT_SIZES.grid, x: layout.sizes.x }, focus: pane.id }
+  }
   const at = layout.panes.indexOf(focusedPane(layout)) + 1
   const panes = [...layout.panes.slice(0, at), pane, ...layout.panes.slice(at)]
   const preset = GROW[panes.length]
@@ -206,22 +221,25 @@ export type Side = 'left' | 'right' | 'top' | 'bottom'
 
 /**
  * Where a new pane can open beside pane `paneId` — the edges whose split one
- * of the arrangements draws as it looks: a single pane on any side, the right
- * column of two (or of one large and two small) above or below, the large
- * pane of three above or below. None while a pane is maximized.
+ * of the arrangements draws as it looks: a single pane on any side, either
+ * column of two above or below, the large pane of three above or below. None
+ * while a pane is maximized.
  */
 export function dropSides(layout: Layout, paneId: string): Side[] {
   const index = layout.panes.findIndex((p) => p.id === paneId)
   if (index < 0 || layout.maximized) return []
   if (layout.preset === 'single') return ['left', 'right', 'top', 'bottom']
-  if ((layout.preset === 'columns' && index === 1) || (layout.preset === 'main' && index === 0)) return ['top', 'bottom']
-  return []
+  return BESIDE[layout.preset]?.[index] ? ['top', 'bottom'] : []
 }
 
-/** Slot order of the new layout, by where the new pane `n` goes beside pane `t` (`a`, `b`: the others in their slots). */
-const BESIDE: Record<'columns' | 'main', { preset: Preset; order: Partial<Record<Side, string>> }> = {
-  columns: { preset: 'main', order: { top: 'ant', bottom: 'atn' } },
-  main: { preset: 'grid', order: { top: 'natb', bottom: 'tanb' } }
+/**
+ * By the slot of pane `t` that splits: the new layout and its slot order, with the
+ * new pane `n` above or below `t` (`a`, `b`: the others in their slots).
+ */
+const BESIDE: Partial<Record<Preset, Record<number, { preset: Preset; top: string; bottom: string }>>> = {
+  columns: { 0: { preset: 'mainRight', top: 'nta', bottom: 'tna' }, 1: { preset: 'main', top: 'ant', bottom: 'atn' } },
+  main: { 0: { preset: 'grid', top: 'natb', bottom: 'tanb' } },
+  mainRight: { 2: { preset: 'grid', top: 'anbt', bottom: 'atbn' } }
 }
 
 /** Open `module` in a new pane on `side` of pane `paneId` (see `dropSides`); it gets the focus. */
@@ -234,10 +252,10 @@ export function dropBeside(layout: Layout, paneId: string, side: Side, module: M
     const panes = side === 'left' || side === 'top' ? [pane, target] : [target, pane]
     return { preset, panes, sizes: DEFAULT_SIZES[preset], focus: pane.id }
   }
-  const { preset, order } = BESIDE[layout.preset as keyof typeof BESIDE]
+  const { preset, ...order } = BESIDE[layout.preset]![layout.panes.indexOf(target)]
   const others = layout.panes.filter((p) => p !== target)
   const slot: Record<string, Pane> = { n: pane, t: target, a: others[0], b: others[1] }
-  const panes = [...order[side]!].map((c) => slot[c])
+  const panes = [...order[side as 'top' | 'bottom']].map((c) => slot[c])
   // The left column keeps its width.
   return { preset, panes, sizes: { ...DEFAULT_SIZES[preset], x: layout.sizes.x }, focus: pane.id }
 }
@@ -245,14 +263,17 @@ export function dropBeside(layout: Layout, paneId: string, side: Side, module: M
 /**
  * Open `module` next to the focused pane — on its right where the
  * arrangements allow, else below it, else as a further pane; with four
- * panes, in the focused one. A module already on screen gets the focus.
+ * panes, in the focused one. The left one of two columns keeps its full
+ * height: the further pane goes into the right column. A module already on
+ * screen gets the focus.
  */
 export function openBeside(layout: Layout, module: ModuleId): Layout {
   const base: Layout = layout.maximized ? { ...layout, maximized: undefined } : layout
   const there = base.panes.find((p) => p.module === module)
   if (there) return there.id === base.focus ? base : { ...base, focus: there.id }
   const target = focusedPane(base).id
-  const side = (['right', 'bottom'] as Side[]).find((s) => dropSides(base, target).includes(s))
+  const leftColumn = base.preset === 'columns' && base.panes[0].id === target
+  const side = leftColumn ? undefined : (['right', 'bottom'] as Side[]).find((s) => dropSides(base, target).includes(s))
   if (side) return dropBeside(base, target, side, module)
   const grown = split(base)
   return place(grown, grown.focus, module)
@@ -282,6 +303,17 @@ export function close(layout: Layout, paneId: string = layout.focus): Layout {
   return { preset, panes, sizes: DEFAULT_SIZES[preset], focus: next }
 }
 
+/**
+ * Slot order after a switch of the arrangement, where the plain order would move panes
+ * across the screen: the large pane stays the large one, a column stays on its side.
+ */
+const REORDER: Partial<Record<Preset, Partial<Record<Preset, number[]>>>> = {
+  single: { mainRight: [1, 2, 0] },
+  columns: { mainRight: [0, 2, 1] },
+  main: { mainRight: [1, 2, 0] },
+  mainRight: { main: [2, 0, 1], grid: [0, 2, 1, 3] }
+}
+
 /** Switch the arrangement: extra panes close (never the focused one), missing ones open. */
 export function setPreset(layout: Layout, preset: Preset): Layout {
   const n = SLOTS[preset]
@@ -292,6 +324,8 @@ export function setPreset(layout: Layout, preset: Preset): Layout {
     panes = panes.filter((p) => keep.has(p))
   }
   while (panes.length < n) panes = [...panes, { id: nextId(panes), module: freeModule(panes) }]
+  const order = REORDER[layout.preset]?.[preset]
+  if (order) panes = order.map((i) => panes[i])
   return { preset, panes, sizes: layout.preset === preset ? layout.sizes : DEFAULT_SIZES[preset], focus: current.id }
 }
 

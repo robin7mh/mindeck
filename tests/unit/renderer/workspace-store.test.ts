@@ -267,6 +267,7 @@ describe('workspace actions', () => {
       'Layout: Side by side',
       'Layout: Stacked',
       'Layout: One large, two small',
+      'Layout: Two small, one large',
       'Layout: 2 × 2',
       'Switch to Coding',
       'Switch to Review',

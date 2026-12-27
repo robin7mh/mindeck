@@ -47,7 +47,7 @@ import type { PickItem } from '../scm'
 import { GitGraph } from './GitGraph'
 import { TrustBanner } from './TrustBanner'
 import type { CursorInfo } from './CodeEditor'
-import { usePaneFocused } from '@/features/workspace/pane'
+import { usePaneFocused, usePaneNarrow } from '@/features/workspace/pane'
 import { usePalette } from '@/features/palette/store'
 import { allCommands, registerCommands } from '@/features/palette/registry'
 import { showModule } from '@/features/palette/reveal'
@@ -74,14 +74,15 @@ const PANES: { id: EditorPane; icon: LucideIcon }[] = [
 function ActivityBar() {
   const t = useT()
   const pane = useScm((s) => s.pane)
-  const hidden = useScm((s) => s.sideHidden)
-  const toggle = useScm((s) => s.toggleSide)
+  const narrow = usePaneNarrow()
+  const hidden = useScm((s) => (narrow ? s.narrowHidden : s.sideHidden))
+  const toggle = () => useScm.getState().toggleSide(narrow)
   const changes = useScm((s) => s.status?.files.length ?? 0)
   const sftp = useSftp((s) => s.targets.length > 0)
   const repo = useScm((s) => !!s.status?.repo)
   const shown = (id: EditorPane) => (id === 'remote' ? sftp : id === 'prs' ? repo : true)
   return (
-    <nav aria-label={t.editor.title} className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-hud/60 py-2">
+    <nav aria-label={t.editor.title} className="no-scrollbar flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-hud/60 py-2">
       {PANES.filter((p) => shown(p.id)).map(({ id, icon: Icon }) => (
         <button
           key={id}
@@ -92,7 +93,7 @@ function ActivityBar() {
           // As in VS Code: the open view's own icon folds the panel away.
           onClick={() => (pane === id && !hidden ? toggle() : useScm.getState().setPane(id))}
           className={cn(
-            'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
+            'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors',
             pane === id ? 'bg-cyan/[0.1] text-cyan' : 'text-text-muted hover:bg-elevated/60 hover:text-text-primary'
           )}
         >
@@ -293,7 +294,8 @@ export function EditorView({ active, onNavigate }: { active: boolean; onNavigate
   const ghError = useGitHub((s) => s.error)
   const blameShown = useBlame((s) => s.shown)
   // A pull request takes the editor area while its pane is open.
-  const sideHidden = useScm((s) => s.sideHidden)
+  const narrow = usePaneNarrow()
+  const sideHidden = useScm((s) => (narrow ? s.narrowHidden : s.sideHidden))
   const pullOpen = useGitHub((s) => !!s.detail) && pane === 'prs'
   // So does a MongoDB collection while the databases pane is open.
   const mongoOpen = useMongo((s) => !!s.open) && pane === 'mongo'

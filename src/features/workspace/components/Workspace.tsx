@@ -8,7 +8,7 @@ import { perform, rememberFocus } from '../actions'
 import { isCloseKey, macKeys, matchWorkspaceKey } from '../keys'
 import { MODULES, dividers, fitSizes, focusedPane, slotRects, visiblePanes, type Pane, type Rect } from '../layout'
 import { PaneContext, type PaneInfo } from '../pane'
-import { paneSteps } from '../steps'
+import { PANE_STEPS, paneSteps } from '../steps'
 import { useWorkspace } from '../store'
 import { DividerHandle, GAP } from './DividerHandle'
 import { DropZones } from './DropZones'
@@ -18,8 +18,12 @@ import { PaneHeader } from './PaneHeader'
 export const HEADER = 30
 
 const FULL: Rect = { x0: 0, y0: 0, x1: 1, y1: 1 }
-const FOCUSED: PaneInfo = { focused: true }
 const UNFOCUSED: PaneInfo = { focused: false }
+/** What a pane tells its module — always the same objects, so a resize re-renders nothing inside. */
+const INFO: Record<'wide' | 'narrow', Record<'focused' | 'unfocused', PaneInfo>> = {
+  wide: { focused: { focused: true }, unfocused: UNFOCUSED },
+  narrow: { focused: { focused: true, narrow: true }, unfocused: { focused: false, narrow: true } }
+}
 
 /** A pane's place as CSS: fractions of the workspace, half a gap off every inner edge; `head` px taken off the top. */
 export function boxStyle(r: Rect, head = 0): CSSProperties {
@@ -157,12 +161,13 @@ export function Workspace({ render, keep }: WorkspaceProps) {
           )
         }
         const r = rectOf(pane)
-        const focused = pane.id === layout.focus
+        const width = (r.x1 - r.x0) * size.w
+        const info = INFO[width > 0 && width < PANE_STEPS.sm ? 'narrow' : 'wide'][pane.id === layout.focus ? 'focused' : 'unfocused']
         return (
           <div
             key={id}
             data-pane-id={pane.id}
-            data-pane={paneSteps((r.x1 - r.x0) * size.w)}
+            data-pane={paneSteps(width, (r.y1 - r.y0) * size.h - head, visible.length > 1)}
             tabIndex={-1}
             style={boxStyle(r, head)}
             onPointerDownCapture={() => useWorkspace.getState().focus(pane.id)}
@@ -170,19 +175,14 @@ export function Workspace({ render, keep }: WorkspaceProps) {
               rememberFocus(pane.id, e.target as HTMLElement)
               useWorkspace.getState().focus(pane.id)
             }}
-            className={cn('absolute flex min-h-0 min-w-0 flex-col outline-hidden', chrome && '*:rounded-t-none')}
+            className={cn('absolute flex min-h-0 min-w-0 flex-col outline-hidden', chrome && '*:rounded-t-none [&>*>.panel]:rounded-t-none')}
           >
-            <PaneContext.Provider value={focused ? FOCUSED : UNFOCUSED}>
+            <PaneContext.Provider value={info}>
               <ModuleSlot id={id} visible render={render} />
             </PaneContext.Provider>
           </div>
         )
       })}
-
-      {/* The focused pane's frame (over its module's own border). */}
-      {chrome && visible.length > 1 && (
-        <div className="pointer-events-none absolute z-10 rounded-b-lg ring-1 ring-cyan/40" style={boxStyle(rectOf(focusedPane(layout)), head)} aria-hidden />
-      )}
 
       {!layout.maximized &&
         dividers(layout.preset, fitSizes(layout.sizes, size.w, size.h)).map((d) => (

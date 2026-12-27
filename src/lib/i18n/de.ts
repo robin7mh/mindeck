@@ -577,7 +577,7 @@ export const de: Dict = {
     title: 'Arbeitsbereich',
     menu: 'Layout und Arbeitsbereiche',
     layout: 'Layout',
-    presets: { single: 'Ein Bereich', columns: 'Nebeneinander', rows: 'Übereinander', main: 'Einer groß, zwei klein', grid: '2 × 2' },
+    presets: { single: 'Ein Bereich', columns: 'Nebeneinander', rows: 'Übereinander', main: 'Einer groß, zwei klein', mainRight: 'Zwei klein, einer groß', grid: '2 × 2' },
     saved: 'Gespeicherte Arbeitsbereiche',
     noneSaved: 'Noch keine gespeicherten Arbeitsbereiche',
     name: 'Name des Arbeitsbereichs',

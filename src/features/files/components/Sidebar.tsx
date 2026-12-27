@@ -105,7 +105,7 @@ export function Sidebar() {
   }, [])
 
   return (
-    <nav aria-label={t.files.title} className="flex w-52 shrink-0 flex-col gap-4 overflow-y-auto border-r border-hud/50 p-2">
+    <nav aria-label={t.files.title} className="flex w-52 shrink-0 flex-col pane-max-sm:w-36 gap-4 overflow-y-auto border-r border-hud/50 p-2">
       <div>
         <TechLabel className="mb-1 block px-2 text-text-muted">{t.files.favorites}</TechLabel>
         {places?.places.map((p) => <Place key={p.id} icon={PLACE_ICONS[p.id]} label={t.files.places[p.id]} path={p.path} />)}

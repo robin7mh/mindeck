@@ -36,7 +36,7 @@ export function Omnibox({ tab }: { tab?: BrowserTab }) {
   const iconTitle = { secure: t.browser.secure, insecure: t.browser.insecure, local: t.browser.local, file: t.browser.file, none: t.browser.address }[kind]
 
   return (
-    <div className="relative min-w-0 flex-1">
+    <div className="relative min-w-0 flex-1 pane-max-sm:order-1 pane-max-sm:basis-full">
       <div
         className={cn(
           'flex h-8 items-center gap-2 rounded-md border px-2.5 transition-colors',

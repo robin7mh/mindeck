@@ -25,6 +25,8 @@ interface ScmState {
   pane: EditorPane
   /** The panel beside the activity bar is folded away (remembered on this device). */
   sideHidden: boolean
+  /** The same in a narrow pane, where it starts folded (not remembered). */
+  narrowHidden: boolean
   status?: ScmStatus
   branches: ScmBranch[]
   busy?: ScmOp
@@ -49,7 +51,7 @@ interface ScmState {
 
   /** Choosing a view brings a folded panel back. */
   setPane: (pane: EditorPane) => void
-  toggleSide: () => void
+  toggleSide: (narrow?: boolean) => void
   /** Status and branches of the editor's project. */
   refresh: () => Promise<void>
   stage: (paths: string[]) => Promise<void>
@@ -132,6 +134,7 @@ export const useScm = create<ScmState>((set, get) => {
   return {
     pane: 'files',
     sideHidden: !readOpen(SIDE_KEY),
+    narrowHidden: true,
     branches: [],
     message: '',
     amend: false,
@@ -144,12 +147,13 @@ export const useScm = create<ScmState>((set, get) => {
 
     setPane: (pane) => {
       writeOpen(SIDE_KEY, true)
-      set({ pane, sideHidden: false })
+      set({ pane, sideHidden: false, narrowHidden: false })
       if (pane === 'graph') void get().loadLog()
       else if (pane === 'scm') void get().refresh()
     },
 
-    toggleSide: () => {
+    toggleSide: (narrow) => {
+      if (narrow) return set({ narrowHidden: !get().narrowHidden })
       const hidden = !get().sideHidden
       writeOpen(SIDE_KEY, !hidden)
       set({ sideHidden: hidden })

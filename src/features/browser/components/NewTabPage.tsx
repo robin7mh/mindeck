@@ -39,9 +39,9 @@ export function NewTabPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className={cn('mx-auto flex max-w-3xl flex-col gap-7 px-6 py-10', !suggest && 'min-h-full justify-center')}>
+      <div className={cn('mx-auto flex max-w-3xl flex-col gap-7 px-6 py-10 pane-short:gap-4 pane-short:py-4', !suggest && 'min-h-full justify-center')}>
         <div className="flex flex-col items-center gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-cyan/40 bg-cyan/6 text-cyan shadow-glow-sm">
+          <div className="flex h-12 w-12 items-center pane-short:hidden justify-center rounded-xl border border-cyan/40 bg-cyan/6 text-cyan shadow-glow-sm">
             <Globe size={22} />
           </div>
           <PageSearch />

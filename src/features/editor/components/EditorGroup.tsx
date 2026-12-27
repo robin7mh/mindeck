@@ -37,7 +37,7 @@ export function Banner({ tone, children }: { tone: 'warn' | 'info'; children: Re
 
 export function Centered({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 overflow-hidden p-6 text-center pane-short:gap-1.5 pane-short:p-3">
       {icon}
       <p className="font-sans text-[14px] font-semibold text-text-primary">{title}</p>
       {children}
@@ -57,7 +57,7 @@ function Placeholder({ tab }: { tab?: EditorTab }) {
   if (!tab) {
     return (
       <Centered icon={<Code2 size={28} className="text-text-muted" />} title={t.editor.openFromExplorer}>
-        <p className="font-mono text-[11px] text-text-muted">{t.editor.shortcuts(key)}</p>
+        <p className="max-w-full font-mono text-[11px] text-text-muted pane-short:truncate">{t.editor.shortcuts(key)}</p>
       </Centered>
     )
   }
