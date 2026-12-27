@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <Foundation/Foundation.h>
+#import <unistd.h>
 
 #import "MediaRemoteAdapter.h"
 #import "adapter/commands.h"
@@ -565,6 +566,20 @@ extern void adapter_stream() {
         g_mediaRemote.setWantsSupportedCommandsChangedNotifications) {
         g_mediaRemote.setWantsSupportedCommandsChangedNotifications(true);
     }
+
+    // Mindeck's change: end with the program that started us. One that crashes
+    // or is killed sends no signal, and the stream would run on for ever.
+    pid_t parent = getppid();
+    if (parent == 1) {
+        _exit(0); // It is gone already.
+    }
+    dispatch_source_t parent_exit = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)parent, DISPATCH_PROC_EXIT,
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_event_handler(parent_exit, ^{
+      _exit(0);
+    });
+    dispatch_resume(parent_exit);
 
     CFRunLoopRun();
 

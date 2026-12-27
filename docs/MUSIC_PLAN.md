@@ -11,7 +11,7 @@ Spotify, Apple Music, einem YouTube-Tab im Mindeck-Browser oder einem anderen Pr
 | Kanäle `music:*`, Ereignis `music:changed` (Desktop und Admin-Geräte) | `src/shared/ipc/`, `electron/ipc/music.ipc.ts` |
 | Anzeige oben, kleiner Player, Core-Bedienfeld, Einrichten-Dialog, ⌘K | `src/features/music/` |
 | Handy: Musik-Karte auf Core (Steuern, Favoriten), Demo-Daten | `mindeck-mobile`: `src/components/music-card.tsx`, `src/stores/music.ts` |
-| Adapter-Quellcode (BSD-3, Stand `9e9dcbe`) und Build | `vendor/mediaremote-adapter/`, `scripts/build-music-adapter.mjs` |
+| Adapter-Quellcode (BSD-3, Stand `9e9dcbe`; eigene Änderung: `stream.m` endet mit Mindeck, auch nach einem Absturz) und Build | `vendor/mediaremote-adapter/`, `scripts/build-music-adapter.mjs` |
 
 ## Woher die Daten kommen
 
