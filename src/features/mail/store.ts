@@ -18,6 +18,8 @@ interface MailState {
   ready: boolean
   folders: Record<string, MailFolder[]>
   box: Mailbox
+  /** Accounts folded open (true) or closed (false) by hand in the sidebar, by id. */
+  unfolded: Record<string, boolean>
   items: MailEnvelope[]
   more: boolean
   loading: boolean
@@ -86,6 +88,7 @@ export const useMail = create<MailState>((set, get) => {
     ready: false,
     folders: {},
     box: ALL_INBOXES,
+    unfolded: {},
     items: [],
     more: false,
     loading: false,
