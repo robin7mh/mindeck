@@ -77,6 +77,27 @@ describe('MemoryView', () => {
     expect(a.save).toHaveBeenCalled()
   })
 
+  it('the note list folds away, stays folded, and comes back to name a new note', () => {
+    installBridge()
+    spyActions()
+    localStorage.clear()
+    useMemory.setState({ status: status(), view: 'note', note, notes: [], draft: '' })
+    const first = render(<MemoryView />)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    expect(screen.getByText('NOTE-LIST')).not.toBeVisible()
+    first.unmount()
+
+    render(<MemoryView />)
+    expect(screen.getByText('NOTE-LIST')).not.toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
+    expect(screen.getByText('NOTE-LIST')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    act(() => useMemory.setState({ creating: { kind: 'note', parent: '' } }))
+    expect(screen.getByText('NOTE-LIST')).toBeVisible()
+    localStorage.clear()
+  })
+
   it('typing reaches the editor without drawing the note list again', () => {
     installBridge()
     spyActions()

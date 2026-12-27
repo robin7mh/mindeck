@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
-import { AlertTriangle, ArrowLeftRight, BrainCircuit, CalendarDays, ChevronDown, FileText, FolderOpen, Network, Plus, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, BrainCircuit, CalendarDays, ChevronDown, FileText, FolderOpen, Network, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X } from 'lucide-react'
 import { isDesktop, onEvent } from '@shared/ipc/client'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_GRAPH_STYLE, TEMPLATES_FOLDER, type NoteMeta } from '@shared/types/memory'
 import { Panel } from '@/components/ui/Panel'
 import { cn } from '@/lib/cn'
+import { useFold } from '@/hooks/useFold'
 import { useT } from '@/lib/i18n'
 import type { ModuleId } from '@/types'
 import { useAgents } from '@/features/agents/sessions'
@@ -38,6 +39,13 @@ export function MemoryView({ onNavigate }: { onNavigate?: (module: ModuleId) => 
   const templates = useMemo(() => m.notes.filter((n) => n.path.startsWith(`${TEMPLATES_FOLDER}/`)), [m.notes])
   const [browsing, setBrowsing] = useState(false)
   const desktop = isDesktop()
+  const [sideOpen, toggleSide] = useFold('mindeck.memory.side')
+  // Naming a new note or folder happens in the list: bring it back for that.
+  useEffect(() => {
+    if (m.creating && !sideOpen) toggleSide()
+    // Only a new name being asked for opens it, not the folding itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.creating])
   // Desktop: native dialog. Browser: browse folders on the core's machine.
   const pick = () => (desktop ? void m.pickVault() : setBrowsing(true))
 
@@ -128,7 +136,14 @@ export function MemoryView({ onNavigate }: { onNavigate?: (module: ModuleId) => 
         />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <aside className="flex w-56 shrink-0 flex-col border-r border-hud/45 pane-xl:w-64">
+          {!sideOpen && (
+            <div className="flex shrink-0 flex-col items-center border-r border-hud/45 px-1.5 pt-3">
+              <button type="button" onClick={toggleSide} title={t.common.showSidebar} aria-label={t.common.showSidebar} className={iconButton}>
+                <PanelLeftOpen size={15} strokeWidth={1.8} />
+              </button>
+            </div>
+          )}
+          <aside hidden={!sideOpen} className="flex w-56 shrink-0 flex-col border-r border-hud/45 pane-xl:w-64">
             <div className="flex items-center gap-2.5 px-3 pb-2 pt-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-cyan/14 text-cyan">
                 <BrainCircuit size={16} strokeWidth={1.8} />
@@ -145,6 +160,9 @@ export function MemoryView({ onNavigate }: { onNavigate?: (module: ModuleId) => 
               />
               <button type="button" onClick={pick} title={t.memory.openAnother} aria-label={t.memory.openAnotherLabel} className={iconButton}>
                 <ArrowLeftRight size={14} strokeWidth={1.8} />
+              </button>
+              <button type="button" onClick={toggleSide} title={t.common.hideSidebar} aria-label={t.common.hideSidebar} className={iconButton}>
+                <PanelLeftClose size={14} strokeWidth={1.8} />
               </button>
             </div>
             <NoteList

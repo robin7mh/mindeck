@@ -3,6 +3,8 @@ import type { Dict } from './en'
 /** Deutsche UI-Texte — gleiche Schlüssel wie `en.ts`. */
 export const de: Dict = {
   common: {
+    hideSidebar: 'Seitenleiste ausblenden',
+    showSidebar: 'Seitenleiste einblenden',
     close: 'Schließen',
     dismiss: 'Ausblenden',
     retry: 'Erneut versuchen',

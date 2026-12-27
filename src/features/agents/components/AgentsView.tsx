@@ -5,6 +5,7 @@ import { Panel } from '@/components/ui/Panel'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { cn } from '@/lib/cn'
+import { useFold } from '@/hooks/useFold'
 import { useT } from '@/lib/i18n'
 import { useProjects } from '@/features/projects/store'
 import { useAssistant } from '../store'
@@ -33,33 +34,6 @@ const DOT: Record<AgentSession['status'], { tone: 'cyan' | 'warn' | 'ok' | 'mute
 /** The column beside the chat, and the list of chats on the left. */
 const SIDE_KEY = 'mindeck.agents.side'
 const LIST_KEY = 'mindeck.agents.list'
-
-/** Whether a column shows — a per-device choice; storage can be unavailable, so never throw. */
-function readOpen(key: string): boolean {
-  try {
-    return localStorage.getItem(key) !== '0'
-  } catch {
-    return true
-  }
-}
-
-function writeOpen(key: string, open: boolean): void {
-  try {
-    localStorage.setItem(key, open ? '1' : '0')
-  } catch {
-    /* the choice just won't be remembered */
-  }
-}
-
-/** A column that folds away and remembers it. */
-function useFold(key: string): [boolean, () => void] {
-  const [open, setOpen] = useState(() => readOpen(key))
-  const toggle = () => {
-    writeOpen(key, !open)
-    setOpen(!open)
-  }
-  return [open, toggle]
-}
 
 /**
  * The Agents module — a cockpit for the coding agents the user already has

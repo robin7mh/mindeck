@@ -7,6 +7,8 @@ import type { ShortcutId } from '@/lib/shortcuts'
 
 export const en = {
   common: {
+    hideSidebar: 'Hide sidebar',
+    showSidebar: 'Show sidebar',
     close: 'Close',
     dismiss: 'Dismiss',
     retry: 'Retry',

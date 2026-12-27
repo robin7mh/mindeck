@@ -535,3 +535,31 @@ describe('EditorView', () => {
     expect(screen.getByTestId('monaco')).toHaveTextContent(/^p:a\.ts$/)
   })
 })
+
+describe('EditorView sidebar', () => {
+  it('folds by its button or the open view’s icon; choosing a view brings it back', async () => {
+    installBridge()
+    localStorage.clear()
+    useProjects.setState({ projects: [project('p')] })
+    const { container } = render(<EditorView active onNavigate={() => {}} />)
+    await settle()
+    const side = () => container.querySelector('aside')!
+    const icon = (name: string) => screen.getByRole('button', { name })
+
+    fireEvent.click(screen.getByRole('button', { name: en.common.hideSidebar }))
+    expect(side()).not.toBeVisible()
+    expect(localStorage.getItem('mindeck.editor.side')).toBe('0')
+    fireEvent.click(screen.getByRole('button', { name: en.common.showSidebar }))
+    expect(side()).toBeVisible()
+
+    fireEvent.click(icon(en.scm.panes.files))
+    expect(side()).not.toBeVisible()
+    fireEvent.click(icon(en.scm.panes.files))
+    expect(side()).toBeVisible()
+
+    fireEvent.click(icon(en.scm.panes.files))
+    fireEvent.click(icon(en.scm.panes.search))
+    expect(side()).toBeVisible()
+    localStorage.clear()
+  })
+})
