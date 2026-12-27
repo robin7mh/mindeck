@@ -47,6 +47,47 @@ export const de: Dict = {
     expand: 'Module ausklappen'
   },
 
+  music: {
+    title: 'Musik',
+    player: 'Player',
+    play: 'Abspielen',
+    pause: 'Pause',
+    next: 'Weiter',
+    previous: 'Zurück',
+    position: 'Position',
+    volume: 'Lautstärke',
+    open: (app) => `${app} öffnen`,
+    start: (name) => `„${name}“ abspielen`,
+    setup: 'Musik einrichten',
+    close: 'Schließen',
+    idle: 'Gerade läuft nichts',
+    idleEmpty: 'Gerade läuft nichts — füge deine Playlists hinzu, um sie hier zu starten',
+    favorites: 'Favoriten',
+    app: 'App',
+    apps: { spotify: 'Spotify', music: 'Apple Music' },
+    name: 'Name',
+    link: 'Spotify-Link',
+    linkHint: 'In Spotify: … → Teilen → Link zur Playlist kopieren.',
+    playlist: 'Playlist',
+    untitled: 'Playlist',
+    add: 'Hinzufügen',
+    remove: (name) => `${name} entfernen`,
+    soundtracks: 'Soundtrack je Projekt',
+    soundtracksHint: 'Startet, wenn du bei einem Projekt weitermachst und nichts anderes läuft.',
+    soundtrackOf: (project) => `Soundtrack von ${project}`,
+    none: 'Keiner',
+    options: {
+      single: { label: 'Nie zwei Sachen gleichzeitig', hint: 'Spotify oder Apple Music pausiert, solange ein Video läuft, und macht danach weiter.' },
+      duck: { label: 'Leiser, wenn ein Agent dich braucht', hint: 'Spotify oder Apple Music wird kurz leiser.' }
+    },
+    errors: {
+      'music-failed': 'Das hat nicht geklappt.',
+      'music-not-allowed': 'macOS erlaubt Mindeck nicht, diese App zu steuern: Systemeinstellungen → Datenschutz & Sicherheit → Automation.',
+      'music-unavailable': 'Die Musiksteuerung gibt es hier nicht.',
+      'music-no-favorite': 'Diesen Favoriten gibt es nicht mehr.',
+      'music-bad-link': 'Das ist kein Spotify-Link.'
+    }
+  },
   mail: {
     allInboxes: 'Alle Posteingänge',
     roles: { inbox: 'Posteingang', sent: 'Gesendet', drafts: 'Entwürfe', archive: 'Archiv', trash: 'Papierkorb', junk: 'Werbung', all: 'Alle Nachrichten', flagged: 'Markiert' },

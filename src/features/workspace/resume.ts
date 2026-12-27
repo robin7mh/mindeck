@@ -1,4 +1,5 @@
 import { isDesktop } from '@shared/ipc/client'
+import { ipc } from '@shared/ipc/client'
 import type { BrowserTab } from '@shared/types/browser'
 import type { ModuleId } from '@/types'
 import { useBrowser } from '@/features/browser/store'
@@ -255,6 +256,8 @@ export async function resumeProject(id: string, go: (module: ModuleId) => void):
   const saved = states[id] ?? { shells: [], pages: [] }
   paused = true
   const files = useEditor.getState().selectProject(id)
+  // The project's soundtrack, if it has one (docs/MUSIC_PLAN.md).
+  void ipc('music:startSoundtrack', { projectId: id }).catch(() => {})
   const { layout, shells } = saved
   if (layout && layout.panes.length > 1) useWorkspace.getState().restore(layout)
   else go(shells.length && layout?.panes[0].module !== 'editor' ? 'terminal' : 'editor')

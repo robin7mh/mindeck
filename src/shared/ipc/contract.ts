@@ -4,6 +4,7 @@
 //
 // Pure module (no DOM/Node/Electron) so it compiles under both tsconfigs.
 
+import type { MusicApp, MusicCommand, MusicFavorite, MusicState } from '../types/music'
 import type { Project } from '@shared/types/project'
 import type { SystemSnapshot } from '@shared/types/system'
 import type { ProjectContext, ContextProgress } from '@shared/types/context'
@@ -744,6 +745,26 @@ export interface IpcChannels {
   'finder:open': { request: { path: string }; response: void }
   /** Show it in the OS file manager. */
   'finder:reveal': { request: { path: string }; response: void }
+
+  /** Music (docs/MUSIC_PLAN.md): what plays on the core's computer, steered from here or the owner's phone. */
+  'music:state': { request: void; response: MusicState }
+  /** The cover as a data URL (null once another one is up). */
+  'music:artwork': { request: { id: string }; response: string | null }
+  'music:command': { request: { command: MusicCommand }; response: void }
+  'music:seek': { request: { seconds: number }; response: void }
+  /** Spotify and Apple Music only (null otherwise); with `value` it sets it. */
+  'music:volume': { request: { value?: number }; response: number | null }
+  /** Brings the app that plays to the front. */
+  'music:open': { request: void; response: void }
+  /** Apple Music's playlists, to pick a favorite from. */
+  'music:playlists': { request: void; response: string[] }
+  'music:play': { request: { id: string }; response: void }
+  'music:addFavorite': { request: { app: MusicApp; name: string; target: string }; response: MusicFavorite }
+  'music:removeFavorite': { request: { id: string }; response: void }
+  'music:setSoundtrack': { request: { projectId: string; favoriteId: string | null }; response: void }
+  /** A project is taken up again: its soundtrack starts, unless something plays. */
+  'music:startSoundtrack': { request: { projectId: string }; response: void }
+  'music:setOptions': { request: { single?: boolean; duck?: boolean }; response: void }
 }
 
 export type IpcChannel = keyof IpcChannels
@@ -767,6 +788,20 @@ export type ChannelAccess = 'any' | 'desktop' | 'terminal' | 'admin' | 'trusted'
 
 /** Every channel classified exactly once — a new channel without one is a type error. */
 export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
+  // Music on the owner's computer, and their playlists: the desktop and their own phones.
+  'music:state': 'admin',
+  'music:artwork': 'admin',
+  'music:command': 'admin',
+  'music:seek': 'admin',
+  'music:volume': 'admin',
+  'music:open': 'admin',
+  'music:playlists': 'admin',
+  'music:play': 'admin',
+  'music:addFavorite': 'admin',
+  'music:removeFavorite': 'admin',
+  'music:setSoundtrack': 'admin',
+  'music:startSoundtrack': 'admin',
+  'music:setOptions': 'admin',
   'projects:list': 'any',
   'projects:pickFolder': 'desktop',
   'projects:add': 'any',
@@ -1249,6 +1284,8 @@ export interface IpcEvents {
   'mail:open': { id: string }
   /** A mail waiting, going, sent or failed. */
   'mail:outbox': MailOutgoing
+  /** Another song, paused, a new favorite. */
+  'music:changed': MusicState
 }
 
 export type IpcEvent = keyof IpcEvents
@@ -1299,7 +1336,8 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'mail:changed',
   'mail:status',
   'mail:open',
-  'mail:outbox'
+  'mail:outbox',
+  'music:changed'
 ]
 
 /** Push events remote clients only receive when remote shells are enabled. */
@@ -1308,5 +1346,5 @@ export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:
 /** Push events that never leave the desktop window (the browser's tabs are private pages; Remote-SSH windows are the desktop's own; a clicked notification is the desktop's). */
 export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open']
 
-/** Push events only devices with the admin role receive: the owner's mail (like the `mail:*` channels). */
-export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox']
+/** Push events only devices with the admin role receive: the owner's mail and music (like the `mail:*` and `music:*` channels). */
+export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox', 'music:changed']

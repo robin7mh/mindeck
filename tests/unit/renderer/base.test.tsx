@@ -374,14 +374,17 @@ describe('data & shared constants', () => {
       'mail:changed',
       'mail:status',
       'mail:open',
-      'mail:outbox'
+      'mail:outbox',
+      'music:changed'
     ])
     // The browser's pages are private: none of its events reach remote clients, all its channels are desktop-only.
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
     // A clicked mail notification is the desktop's; the owner's mail reaches admin devices only.
     expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open'])
-    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox'])
+    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox', 'music:changed'])
     for (const channel of ADMIN_EVENTS) expect(DESKTOP_EVENTS).not.toContain(channel)
+    // Music on this computer and the user's playlists: the owner's devices only.
+    for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('music:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('admin')
     // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
     // this machine's files by path: the desktop.
     const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']

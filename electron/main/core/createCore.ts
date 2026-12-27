@@ -46,6 +46,9 @@ import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
 import { PasswordService } from '../services/passwords/PasswordService'
 import { MailService } from '../services/mail/MailService'
+import { MusicService } from '../services/music/MusicService'
+import { mediaRemoteAdapter } from '../services/music/adapter'
+import { registerMusicIpc } from '../../ipc/music.ipc'
 import { tunnelTarget } from '../services/browser/devServers'
 import { FinderService, spotlightFor } from '../services/finder/FinderService'
 import { BROWSER_TOOLS, browserTools } from '../services/ai/tools/browser'
@@ -123,6 +126,8 @@ export interface CoreOptions {
   notify?: (title: string, body: string, onClick?: () => void) => void
   /** Mindeck Cloud: address, entitlement key, whether a license is required. Default: dev settings. */
   cloud?: CloudConfig & { fetch?: typeof fetch }
+  /** The Mac app: the folder with the MediaRemote adapter, and how to bring another app to the front. */
+  music?: { adapterDir: string; openApp: (bundle: string) => Promise<void> }
   /** Someone looks at Mindeck (desktop: its window has focus) — then no push goes to the phone. */
   isFocused?: () => boolean
   /** Someone is using Mindeck at this machine (desktop: not idle, its window in front). What a device does counts as use, too. */
@@ -148,6 +153,8 @@ export interface Core {
   browser: BrowserService
   /** E-mail: the desktop tells it when the machine wakes up (`resume`). */
   mail: MailService
+  /** What plays on this computer. */
+  music: MusicService
   info(): AppInfo
   dispose(): Promise<void>
 }
@@ -435,7 +442,12 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     // only a desktop core offers them to agents. Their write tools pass Mindeck's own approval, whatever the agent's settings.
     mcp: createMcpHandler(tools, opts.version, opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS, permissions),
     journal: vaultJournal(vault),
-    notify: opts.notify && ((title: string, body: string) => opts.notify?.(title, body)),
+    notify:
+      opts.notify &&
+      ((title: string, body: string) => {
+        void music.duck()
+        opts.notify?.(title, body)
+      }),
     push: push.send.bind(push),
     vaultRoot: async () => (await vault.status()).root,
     // npx in a folder of Mindeck's: never the adapter (or registry) a cloned repository brings.
@@ -605,6 +617,16 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   await mail.init()
   registerMailIpc(router, mail)
 
+  // Music (docs/MUSIC_PLAN.md): what plays on this computer, favorites and project soundtracks.
+  const music: MusicService = new MusicService({
+    file: join(paths.dataDir, 'music.json'),
+    adapter: opts.music && mediaRemoteAdapter(opts.music.adapterDir),
+    openApp: opts.music?.openApp,
+    publish: hub.publish.bind(hub, 'music:changed')
+  })
+  await music.init()
+  registerMusicIpc(router, music)
+
   events.emit('app.started', { payload: { version: opts.version, mode: opts.mode } })
 
   return {
@@ -622,9 +644,11 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     cloud,
     browser,
     mail,
+    music,
     info,
     async dispose() {
       await mail.dispose()
+      await music.dispose()
       wallpaper.dispose()
       cloud.dispose()
       await assistant.dispose()

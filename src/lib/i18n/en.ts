@@ -53,6 +53,47 @@ export const en = {
   },
 
   /** The Mail module: the user's accounts (IMAP), read and sorted in Mindeck. */
+  music: {
+    title: 'Music',
+    player: 'Player',
+    play: 'Play',
+    pause: 'Pause',
+    next: 'Next',
+    previous: 'Previous',
+    position: 'Position',
+    volume: 'Volume',
+    open: (app: string) => `Open ${app}`,
+    start: (name: string) => `Play “${name}”`,
+    setup: 'Set up music',
+    close: 'Close',
+    idle: 'Nothing is playing',
+    idleEmpty: 'Nothing is playing — add your playlists to start them here',
+    favorites: 'Favorites',
+    app: 'App',
+    apps: { spotify: 'Spotify', music: 'Apple Music' },
+    name: 'Name',
+    link: 'Spotify link',
+    linkHint: 'In Spotify: … → Share → Copy link to playlist.',
+    playlist: 'Playlist',
+    untitled: 'Playlist',
+    add: 'Add',
+    remove: (name: string) => `Remove ${name}`,
+    soundtracks: 'Project soundtracks',
+    soundtracksHint: 'Starts when you continue a project and nothing else is playing.',
+    soundtrackOf: (project: string) => `Soundtrack of ${project}`,
+    none: 'None',
+    options: {
+      single: { label: 'Never two at once', hint: 'Spotify or Apple Music pauses while a video plays, then goes on.' },
+      duck: { label: 'Quieter when an agent needs you', hint: 'Spotify or Apple Music turns down for a moment.' }
+    },
+    errors: {
+      'music-failed': 'That didn’t work.',
+      'music-not-allowed': 'macOS doesn’t let Mindeck steer this app: System Settings → Privacy & Security → Automation.',
+      'music-unavailable': 'Music control isn’t available here.',
+      'music-no-favorite': 'This favorite is gone.',
+      'music-bad-link': 'That is not a Spotify link.'
+    }
+  },
   mail: {
     allInboxes: 'All Inboxes',
     roles: { inbox: 'Inbox', sent: 'Sent', drafts: 'Drafts', archive: 'Archive', trash: 'Trash', junk: 'Junk', all: 'All Mail', flagged: 'Flagged' },

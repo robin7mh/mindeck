@@ -5,6 +5,7 @@ import { StatusIndicator } from './StatusIndicator'
 import { UpdateChip } from '@/features/update/components/UpdateChip'
 import { OfflineChip } from '@/features/cloud/components/OfflineChip'
 import { WindowControls } from './WindowControls'
+import { MusicChip } from '@/features/music/components/MusicChip'
 import { MindeckMark } from '@/components/brand/MindeckMark'
 import { formatUptime } from '@/lib/format'
 import { cn } from '@/lib/cn'
@@ -67,6 +68,7 @@ export function TopStatusBar({ since, showClock = true }: { since?: number; show
 
       {/* Right cluster */}
       <div className="flex shrink-0 items-center gap-1.5">
+        <MusicChip />
         <OfflineChip />
         <UpdateChip />
         <SplitButton />
