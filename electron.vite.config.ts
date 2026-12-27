@@ -38,7 +38,8 @@ export default defineConfig({
       // Keep npm dependencies (e.g. systeminformation) external — required from
       // node_modules at runtime instead of bundled (they use dynamic requires).
       // ESM-only packages are bundled: the CommonJS main bundle can't require() them.
-      externalizeDeps: { exclude: ['@agentclientprotocol/sdk'] },
+      // marked is bundled too: the package leaves it out of node_modules (electron-builder.yml).
+      externalizeDeps: { exclude: ['@agentclientprotocol/sdk', 'marked'] },
       outDir: 'out/main',
       // object entry => deterministic `index` output name (matches package.json "main").
       // nodeHost: the entry of the utility processes Node programs run in (lib/nodeProcess.ts).

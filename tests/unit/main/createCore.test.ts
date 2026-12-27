@@ -66,6 +66,30 @@ async function core(opts: Partial<Parameters<typeof createCore>[0]> = {}) {
 }
 
 describe('createCore', () => {
+  it('Transparent on the phones: the desktop’s wallpaper, watched while it is the shared look — from the start, too', async () => {
+    const source = { probe: vi.fn(async () => 'p'), locate: vi.fn(async () => ({ path: '/w.png' })), render: vi.fn(async () => ({ light: Buffer.from('day') })) }
+    const platform = { ...headlessPlatform, kind: 'desktop' as const, wallpaper: source }
+    const first = await core({ mode: 'desktop', platform })
+    expect(source.probe).not.toHaveBeenCalled() // another look: nothing watched
+    const pushed: unknown[] = []
+    first.hub.subscribe((channel, data) => pushed.push([channel, data]))
+    expect(await first.router.dispatch('wallpaper:get', {}, { transport: 'ipc' })).toEqual({ ok: true, data: { id: expect.any(String), light: Buffer.from('day').toString('base64') } })
+    // Another picture: every device hears of it.
+    source.locate.mockResolvedValue({ path: '/other.png' })
+    await first.router.dispatch('wallpaper:get', {}, { transport: 'ipc' })
+    expect(pushed).toContainEqual(['wallpaper:changed', { id: expect.any(String) }])
+    await first.router.dispatch('appearance:set', { accent: 'cyan', surface: 'clear' }, { transport: 'ipc' })
+    await vi.waitFor(() => expect(source.probe).toHaveBeenCalled())
+    await first.router.dispatch('appearance:set', { accent: 'cyan', surface: 'glass' }, { transport: 'ipc' })
+    await first.dispose()
+    cores.splice(cores.indexOf(first), 1)
+    // Started again with Transparent kept in the settings: watched at once.
+    await first.settings.update({ appearance: { accent: 'cyan', surface: 'clear' } })
+    source.probe.mockClear()
+    await core({ mode: 'desktop', platform })
+    await vi.waitFor(() => expect(source.probe).toHaveBeenCalled())
+  })
+
   it('wires every service onto one router', async () => {
     const c = await core({ serverConfig: { enabled: false, lan: false, tls: true, port: 0, remoteTerminal: false, remoteRoots: [], relay: false, keepAwake: false } })
     expect(await c.router.dispatch('app:info', undefined, { transport: 'ipc' })).toMatchObject({
@@ -167,6 +191,10 @@ describe('createCore', () => {
     expect(await c.router.dispatch('github:view', { projectId: 'none', number: 1 }, { transport: 'ipc' })).toMatchObject({ error: { code: 'not-found' } })
     // Publishing asks the project's git first: nothing committed, nothing to publish — gh never runs.
     expect(await c.router.dispatch('github:publish', { projectId, name: 'x', private: true }, { transport: 'ipc' })).toMatchObject({ error: { code: 'no-commits' } })
+    // E-mail: no account yet — the channel answers, from the core's own mail folder.
+    expect(await c.router.dispatch('mail:accounts', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
+    // New mail reaches the phone through Mindeck Cloud's pushes — only with a Mindeck account (signed out here).
+    expect(await c.router.dispatch('mail:pushSettings', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: { enabled: true, content: false, signedIn: false } })
     // MongoDB keeps its connections in the secret store.
     expect(await c.router.dispatch('mongo:connections', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
     // Settings Sync works through the account (signed out here).
@@ -182,6 +210,9 @@ describe('createCore', () => {
     expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'glass' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'glass' } })
     expect(pushed).toContain('appearance:changed')
     expect(await c.router.dispatch('appearance:set', { accent: 'gold', surface: 'cyber' } as never, { transport: 'ipc' })).toMatchObject({ ok: false })
+    // Transparent is shared too; a server has no desktop of its own: no wallpaper for the phones.
+    expect(await c.router.dispatch('appearance:set', { accent: 'pink', surface: 'clear' }, { transport: 'ipc' })).toEqual({ ok: true, data: { accent: 'pink', surface: 'clear' } })
+    expect(await c.router.dispatch('wallpaper:get', {}, { transport: 'ipc' })).toEqual({ ok: true, data: null })
     // Remote: none yet; an unknown project has no container; the follower channel refuses a core that signs in itself.
     expect(await c.router.dispatch('remote:list', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: [] })
     // The user's ssh, nobody listening: the connection fails (and the license knows no remote window is open).
@@ -270,6 +301,40 @@ describe('createCore', () => {
     expect(audit.data.find((e) => e.type === 'device.files')).toMatchObject({ actor: { kind: 'device', id: 'phone-1' }, payload: { device: 'phone-1', action: 'mkdir', path: join(home, 'From the phone') } })
     if (savedHomeEnv === undefined) delete process.env.HOME
     else process.env.HOME = savedHomeEnv
+  })
+
+  it('keeps the desktop’s passwords: opened with Touch ID (asked in the UI’s language), filled into a browser tab', async () => {
+    const prompt = vi.fn(async (_reason: string) => true)
+    const cipher = { encrypt: async (t: string) => Buffer.from(t).toString('base64'), decrypt: async (t: string) => Buffer.from(t, 'base64').toString() }
+    const authenticate = { touchId: () => true, prompt, password: async () => false }
+    const c = await core({ mode: 'desktop', cipher, platform: { ...headlessPlatform, kind: 'desktop', authenticate } })
+    const ipc = { transport: 'ipc' as const }
+    const pushed: string[] = []
+    c.hub.subscribe((channel) => pushed.push(channel))
+    expect(await c.router.dispatch('passwords:status', undefined, ipc)).toEqual({ ok: true, data: { available: true, locked: true, touchId: true, count: 0 } })
+    await c.router.dispatch('passwords:unlock', {}, ipc)
+    expect(prompt).toHaveBeenLastCalledWith('show your passwords')
+    const saved = (await c.router.dispatch('passwords:save', { title: '', urls: ['https://github.com/login'], username: 'robin', password: 'pw', notes: '' }, ipc)) as { data: { id: string } }
+    expect(pushed).toContain('passwords:changed')
+    await c.router.dispatch('passwords:lock', undefined, ipc)
+    await c.router.dispatch('browser:ui', { theme: 'dark', locale: 'de' }, ipc)
+    await c.router.dispatch('passwords:unlock', {}, ipc)
+    expect(prompt).toHaveBeenLastCalledWith('deine Passwörter anzeigen')
+
+    const host = new Proxy({ fillLogin: vi.fn(() => true) } as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) })
+    c.browser.attach(host as never)
+    const tab = c.browser.state().tabs[0].id
+    c.browser.hostEvents().loginPage(tab, { kind: 'form', url: 'https://github.com/login' })
+    await vi.waitFor(() => expect(pushed).toContain('passwords:prompts'))
+    expect(await c.router.dispatch('passwords:prompts', undefined, ipc)).toMatchObject({ ok: true, data: { logins: [{ tabId: tab, site: 'github.com', accounts: [{ username: 'robin' }] }] } })
+    expect(await c.router.dispatch('passwords:fill', { tabId: tab, id: saved.data.id }, ipc)).toEqual({ ok: true, data: undefined })
+    expect(host.fillLogin).toHaveBeenCalledWith(tab, { site: 'github.com', username: 'robin', password: 'pw' })
+    // The owner's phone: locked for itself until it is set up (the Mac's password says no here) — the desktop
+    // opened them for the desktop only; the desktop lists the phones set up by the paired devices' names.
+    const phone = { transport: 'remote' as const, deviceId: 'phone', role: 'admin' as const }
+    expect(await c.router.dispatch('passwords:list', undefined, phone)).toMatchObject({ ok: false, error: { code: 'passwords-locked' } })
+    expect(await c.router.dispatch('passwords:enroll', { password: 'nope' }, phone)).toMatchObject({ ok: false, error: { code: 'passwords-denied' } })
+    expect(await c.router.dispatch('passwords:devices', undefined, ipc)).toEqual({ ok: true, data: [] })
   })
 
   it('wires the editor\'s files and Source Control to the project registry; deleted files land in the core\'s trash', async () => {

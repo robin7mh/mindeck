@@ -1,9 +1,10 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { AlertTriangle, X } from 'lucide-react'
 import { isDesktop } from '@shared/ipc/client'
 import { Panel } from '@/components/ui/Panel'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
+import { scrollSideways } from '@/lib/wheel'
 import { useSession } from '@/features/session/store'
 import { useAssistant } from '@/features/agents/store'
 import { liveReach, useSettings } from '../store'
@@ -27,8 +28,8 @@ function Badge({ tone, children }: { tone: 'ok' | 'warn'; children: ReactNode })
 /**
  * Settings: a navigation of sections in four groups and the open section
  * beside it — one page each, made of titled groups of rows. Below the
- * container's medium width the navigation runs across the top. Every change
- * is saved as it is made.
+ * container's medium width the navigation runs across the top and scrolls
+ * sideways without a bar. Every change is saved as it is made.
  */
 export function SettingsView({ onOpenAccount }: { onOpenAccount?: () => void }) {
   const t = useT()
@@ -50,6 +51,11 @@ export function SettingsView({ onOpenAccount }: { onOpenAccount?: () => void }) 
 
   const available = (id: SectionId) => desktop || !DESKTOP_ONLY.includes(id)
   const section: SectionId = available(chosen) ? chosen : 'general'
+  // Across the top the open section stays in sight, wherever it was opened from.
+  const strip = useRef<HTMLElement>(null)
+  useEffect(() => {
+    strip.current!.querySelector('[aria-current="page"]')!.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [section])
   const nav = NAV.map(({ group, sections }) => ({ group, sections: sections.filter(available) })).filter((g) => g.sections.length)
   const badges: Partial<Record<SectionId, ReactNode>> = {
     ...(ai && !ai.configured ? { ai: <Badge tone="warn">{s.badgeSignIn}</Badge> } : {}),
@@ -91,7 +97,7 @@ export function SettingsView({ onOpenAccount }: { onOpenAccount?: () => void }) 
       <div className="@container flex min-h-0 flex-1">
         <div className="flex min-h-0 w-full flex-col @3xl:flex-row">
           <aside className="flex shrink-0 flex-col gap-1 border-b border-hud/45 bg-panel px-3 py-3 @3xl:w-[248px] @3xl:overflow-y-auto @3xl:border-b-0 @3xl:border-r @3xl:pb-5 @3xl:pt-1">
-            <nav aria-label={s.navLabel} className="flex gap-0.5 overflow-x-auto @3xl:flex-col @3xl:overflow-visible">
+            <nav ref={strip} aria-label={s.navLabel} onWheel={scrollSideways} className="no-scrollbar flex gap-0.5 overflow-x-auto @3xl:flex-col @3xl:overflow-visible">
               {nav.map(({ group, sections }) => (
                 <div key={group} role="group" aria-label={s.navGroups[group]} className="flex shrink-0 gap-0.5 @3xl:flex-col">
                   <p className="hidden px-2.5 pb-1.5 pt-4 font-sans text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted @3xl:block">{s.navGroups[group]}</p>

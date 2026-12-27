@@ -81,6 +81,9 @@ class FakeContents {
     this.handlers.set(event, fn)
     return this
   }
+  once(event: string, fn: Fn) {
+    return this.on(event, fn)
+  }
   removeListener = vi.fn((event: string) => this.handlers.delete(event))
   emit(event: string, ...args: unknown[]) {
     return (this.handlers.get(event) as (...a: unknown[]) => unknown)(...args)
@@ -110,7 +113,8 @@ const h = vi.hoisted(() => ({
   partitions: [] as string[],
   uaSets: 0,
   permissionHandler: undefined as undefined | ((...a: unknown[]) => void),
-  exec: vi.fn()
+  exec: vi.fn(),
+  popupFocus: vi.fn()
 }))
 vi.mock('node:child_process', async (importOriginal) => ({ ...(await importOriginal<typeof import('node:child_process')>()), execFile: (...a: unknown[]) => h.exec(...a) }))
 
@@ -127,7 +131,7 @@ function fakeSession() {
     setDisplayMediaRequestHandler: vi.fn(),
     setCertificateVerifyProc: vi.fn(),
     on: vi.fn(),
-    webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+    webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
     registerPreloadScript: vi.fn(),
     fetch: (...a: unknown[]) => h.fetch(...a)
   }
@@ -136,7 +140,9 @@ function fakeSession() {
 
 vi.mock('electron', () => ({
   app: { getApplicationNameForProtocol: () => h.appName, getPath: () => '/Downloads' },
-  BrowserWindow: class {},
+  BrowserWindow: class {
+    static fromWebContents = () => ({ focus: h.popupFocus })
+  },
   clipboard: { writeText: (t: string) => h.clipboard(t) },
   Menu: {
     buildFromTemplate: (template: unknown[]) => {
@@ -174,6 +180,8 @@ function fakeWindow() {
     contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
     webContents: new FakeContents(),
     isDestroyed: () => win.destroyed,
+    isFocused: () => win.focused,
+    focused: true,
     on: vi.fn(),
     removeListener: vi.fn(),
     getContentBounds: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
@@ -211,7 +219,8 @@ function events(): { [K in keyof BrowserHostEvents]: Mock<BrowserHostEvents[K]> 
     request: vi.fn(() => ({})),
     cosmetics: vi.fn(() => ''),
     media: vi.fn(),
-    login: vi.fn()
+    login: vi.fn(),
+    loginPage: vi.fn()
   }
 }
 
@@ -236,6 +245,90 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('the browser host · views', () => {
+  it('passes on a page’s login forms — with the frame’s own address — and types saved logins only into that site', () => {
+    const { ev, host, open } = setup()
+    const c = open('t1').webContents
+    const frame = { url: 'https://github.com/login', frameToken: 'main', parent: null, destroyed: false, isDestroyed: () => frame.destroyed, send: vi.fn() }
+    const say = (msg: unknown, channel = 'mindeck-page:login', senderFrame: unknown = frame) => c.emit('ipc-message', { senderFrame }, channel, msg)
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // no form seen yet
+    say({ kind: 'form' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'form', url: 'https://github.com/login' })
+    say({ kind: 'submit', username: 'robin', password: 'pw' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'submit', url: 'https://github.com/login', username: 'robin', password: 'pw' })
+    // others' messages, odd ones, or ones without a frame: nothing
+    say({ kind: 'form' }, 'something-else')
+    say({ kind: 'steal' })
+    say({ kind: 'form' }, 'mindeck-page:login', null)
+    expect(ev.loginPage).toHaveBeenCalledTimes(2)
+
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(true)
+    expect(frame.send).toHaveBeenCalledWith('mindeck-page:fill', { username: 'u', password: 'p' })
+    expect(host.fillLogin('t1', { site: 'gitlab.com', username: 'u', password: 'p' })).toBe(false) // another site's login
+    frame.url = 'https://evil.dev/'
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // the frame went elsewhere
+    frame.destroyed = true
+    expect(host.fillLogin('t1', { site: 'evil.dev', username: 'u', password: 'p' })).toBe(false)
+    expect(frame.send).toHaveBeenCalledTimes(1)
+    frame.destroyed = false
+    frame.url = 'https://github.com/login'
+    say({ kind: 'gone' }) // the form went: nothing to type into
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: 'https://github.com/login' })
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false)
+    say({ kind: 'form' })
+    host.destroy('t1')
+    expect(host.fillLogin('t1', { site: 'github.com', username: 'u', password: 'p' })).toBe(false) // the tab closed
+    expect(h.popupFocus).not.toHaveBeenCalled()
+  })
+
+  it('takes login forms from frames of the page’s own site — not another site’s — and one frame’s form going leaves another’s', () => {
+    const { ev, host, open } = setup()
+    const c = open('t1').webContents
+    c.url = 'https://app.example.com/'
+    const main = { url: 'https://app.example.com/', frameToken: 'main', parent: null, isDestroyed: () => false, send: vi.fn() }
+    const inner = { url: 'https://login.example.com/frame', frameToken: 'inner', parent: main, destroyed: false, isDestroyed: () => inner.destroyed, send: vi.fn() }
+    const foreign = { url: 'https://bank.dev/login', frameToken: 'foreign', parent: main, isDestroyed: () => false, send: vi.fn() }
+    const say = (frame: unknown, msg: unknown) => c.emit('ipc-message', { senderFrame: frame }, 'mindeck-page:login', msg)
+    say(foreign, { kind: 'form' })
+    expect(ev.loginPage).not.toHaveBeenCalled()
+    say(inner, { kind: 'form' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'form', url: 'https://login.example.com/frame' })
+    say(main, { kind: 'gone' }) // the page's own form went — the frame's is still there
+    expect(ev.loginPage).toHaveBeenCalledTimes(1)
+    expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(true)
+    expect(inner.send).toHaveBeenCalledWith('mindeck-page:fill', { username: 'u', password: 'p' })
+    inner.destroyed = true // the frame went away: the next form's going counts
+    say(main, { kind: 'gone' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: 'https://app.example.com/' })
+    say(main, { kind: 'gone' }) // nothing stored: still passed on (the bar goes)
+    expect(ev.loginPage).toHaveBeenCalledTimes(3)
+  })
+
+  it('a sign-in popup’s login form counts as its tab’s: filled there, brought to the front, and its bar goes with it', () => {
+    const { ev, host, open } = setup()
+    const c = open('t1').webContents
+    const child = { webContents: new FakeContents() }
+    c.emit('did-create-window', child)
+    const popup = child.webContents
+    popup.url = 'https://accounts.example.com/signin'
+    const frame = { url: 'https://accounts.example.com/signin', frameToken: 'popup', parent: null, isDestroyed: () => false, send: vi.fn() }
+    popup.emit('ipc-message', { senderFrame: frame }, 'mindeck-page:login', { kind: 'form' })
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'form', url: 'https://accounts.example.com/signin' })
+    expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(true)
+    expect(frame.send).toHaveBeenCalledWith('mindeck-page:fill', { username: 'u', password: 'p' })
+    expect(h.popupFocus).toHaveBeenCalled()
+    popup.emit('destroyed')
+    expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: '' })
+    expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(false)
+    // A popup that closes without the form the bar is for leaves the tab's bar alone.
+    const other = { webContents: new FakeContents() }
+    c.emit('did-create-window', other)
+    const tabFrame = { url: 'https://example.com/login', frameToken: 'tab', parent: null, isDestroyed: () => false, send: vi.fn() }
+    c.emit('ipc-message', { senderFrame: tabFrame }, 'mindeck-page:login', { kind: 'form' })
+    const calls = ev.loginPage.mock.calls.length
+    other.webContents.emit('destroyed')
+    expect(ev.loginPage).toHaveBeenCalledTimes(calls)
+  })
+
   it('creates a sandboxed view per tab in the browser profile, hidden until shown', () => {
     const { win, open } = setup()
     const view = open('t1', 'https://a.dev/', { zoom: 1.25, muted: true })
@@ -247,6 +340,7 @@ describe('the browser host · views', () => {
       webSecurity: true,
       spellcheck: true,
       safeDialogs: true,
+      nodeIntegrationInSubFrames: true,
       backgroundThrottling: true
     })
     expect(win.contentView.addChildView).toHaveBeenCalledWith(view)
@@ -524,7 +618,7 @@ describe('the browser host · what pages report', () => {
         width: 500,
         height: 600,
         autoHideMenuBar: true,
-        webPreferences: { partition: 'persist:mindeck-browser', sandbox: true, contextIsolation: true, nodeIntegration: false }
+        webPreferences: { partition: 'persist:mindeck-browser', sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true }
       }
     })
     expect(c.openHandler!({ url: 'about:blank', disposition: 'new-window', features: 'popup' })).toMatchObject({ action: 'allow' })
@@ -573,8 +667,24 @@ describe('the browser host · what pages report', () => {
     c.emit('before-input-event', elsewhere, key('F5')) // the page itself has the keyboard: its keys
     expect(elsewhere.preventDefault).toHaveBeenCalled()
 
+    host.show('a')
     c.emit('focus') // a click into the page
     expect(ev.focused).toHaveBeenCalledWith('a')
+
+    // a page loading out of sight takes the focus, too: back to the UI — unless another app is in front, or the window is gone
+    const hidden = open('b').webContents
+    host.show('a')
+    vi.mocked(ev.focused).mockClear()
+    win.webContents.focus.mockClear()
+    hidden.emit('focus')
+    expect(win.webContents.focus).toHaveBeenCalledTimes(1)
+    win.focused = false
+    hidden.emit('focus')
+    win.destroyed = true
+    hidden.emit('focus')
+    win.destroyed = false
+    expect(win.webContents.focus).toHaveBeenCalledTimes(1)
+    expect(ev.focused).not.toHaveBeenCalled()
 
     // full screen from a page, exactly once (the menu does not see the key)
     const full = { preventDefault: vi.fn() }
@@ -717,17 +827,84 @@ describe('the browser profile (session)', () => {
       persistent: true,
       isPersistent: () => p.persistent,
       setCertificateVerifyProc: (fn: (request: { hostname: string }, cb: (n: number) => void) => void) => (p.verify = fn),
-      headers: undefined as undefined | ((details: { url: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void),
+      headers: undefined as undefined | ((details: { url: string; referrer: string; resourceType: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void),
       headerFilter: undefined as unknown,
       webRequest: {
         onBeforeRequest: vi.fn(),
-        onBeforeSendHeaders: (filter: unknown, fn: (details: { url: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void) => ((p.headerFilter = filter), (p.headers = fn))
+        onHeadersReceived: vi.fn(),
+        onBeforeSendHeaders: (filter: unknown, fn: (details: { url: string; referrer: string; resourceType: string; requestHeaders: Record<string, string> }, cb: (r: unknown) => void) => void) =>
+          ((p.headerFilter = filter), (p.headers = fn))
       },
       preloads: [] as unknown[],
       registerPreloadScript: (script: unknown) => p.preloads.push(script)
     }
     return p
   }
+
+  it('a tab or popup on Google’s sign-in is Electron itself there, and Chrome again once it leaves', async () => {
+    const p = profile()
+    s.configureBrowserSession(p as never, () => null)
+    const own = 'Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Mindeck/1.0.0 Chrome/141.0.1.2 Electron/44.0.0 Safari/537.36'
+    const chrome = p.ua
+    const handlers = new Map<string, (...args: never[]) => void>()
+    const c = {
+      session: p,
+      ua: chrome,
+      url: '',
+      gone: false,
+      sets: 0,
+      getUserAgent: () => c.ua,
+      setUserAgent: (ua: string) => ((c.ua = ua), c.sets++),
+      getURL: () => c.url,
+      isDestroyed: () => c.gone,
+      on: (event: string, fn: never) => handlers.set(event, fn)
+    }
+    s.followSignIn(c as never)
+    // Never while a redirect is followed: Electron 45 crashes the whole app there.
+    expect([...handlers.keys()].sort()).toEqual(['did-navigate', 'did-start-navigation'])
+    const start = (url: string, frame: { isMainFrame?: boolean; isSameDocument?: boolean } = {}) =>
+      (handlers.get('did-start-navigation') as (d: object) => void)({ url, isMainFrame: frame.isMainFrame ?? true, isSameDocument: frame.isSameDocument ?? false })
+    const arrive = (url: string) => ((c.url = url), (handlers.get('did-navigate') as (e: object, url: string) => void)({}, url))
+    const later = () => new Promise((r) => setImmediate(r))
+
+    start('https://search.google.com/search-console')
+    expect(c.sets).toBe(0) // already Chrome: nothing to switch
+    start('https://accounts.google.com/v3/signin/identifier')
+    expect(c.ua).toBe(own) // as the navigation starts
+    arrive('https://accounts.google.com/v3/signin/identifier')
+    start('https://example.com/', { isMainFrame: false }) // a frame of the page: the page decides
+    start('https://accounts.google.com/v3/signin#step2', { isSameDocument: true })
+    expect([c.ua, c.sets]).toEqual([own, 1])
+
+    // Redirected out of the sign-in (to Analytics): Chrome once the page has arrived — not during the redirect.
+    arrive('https://analytics.google.com/analytics/web/')
+    expect(c.ua).toBe(own)
+    await later()
+    expect([c.ua, c.sets]).toEqual([chrome, 2])
+    arrive('https://analytics.google.com/analytics/web/') // Chromium's load with the new agent: nothing more to do
+    await later()
+    expect(c.sets).toBe(2)
+
+    // Redirected into it, then gone on before the change: the next page decides.
+    arrive('https://accounts.google.com/ServiceLogin')
+    c.url = 'https://www.google.com/'
+    await later()
+    expect(c.ua).toBe(chrome)
+    arrive('https://accounts.google.com/ServiceLogin')
+    c.gone = true
+    await later()
+    expect(c.ua).toBe(chrome)
+    c.gone = false
+    arrive('https://accounts.google.com/ServiceLogin')
+    c.ua = own // switched meanwhile (a navigation started there)
+    await later()
+    expect(c.sets).toBe(2)
+
+    // Contents of a profile Mindeck did not set up are left alone.
+    const other = { session: profile(), on: vi.fn() }
+    s.followSignIn(other as never)
+    expect(other.on).not.toHaveBeenCalled()
+  })
 
   it('passes as Chrome: no Electron, no app token, a reduced version', () => {
     expect(s.chromeUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) mindeck/0.1.0 Chrome/140.0.7339.41 Electron/44.7.2 Safari/537.36')).toBe(
@@ -808,11 +985,14 @@ describe('the browser profile (session)', () => {
     // Chrome's client hints on every https request, and the page preload that makes navigator.userAgentData agree
     expect(p.headerFilter).toEqual({ urls: ['https://*/*'] })
     const sent = vi.fn()
-    p.headers!({ url: 'https://accounts.google.com/signin', requestHeaders: { Accept: '*/*', 'sec-ch-ua': '"Chromium";v="1"' } }, sent)
+    p.headers!({ url: 'https://login.microsoftonline.com/', referrer: '', resourceType: 'mainFrame', requestHeaders: { Accept: '*/*', 'sec-ch-ua': '"Chromium";v="1"' } }, sent)
     const headers = (sent.mock.calls[0][0] as { requestHeaders: Record<string, string> }).requestHeaders
     expect(headers).toMatchObject({ Accept: '*/*', 'sec-ch-ua-platform': '"macOS"', 'sec-ch-ua-mobile': '?0' })
     expect(headers['sec-ch-ua']).toContain('"Google Chrome"')
     expect(headers['sec-ch-ua-full-version-list']).toContain('"Google Chrome";v="141.0.7390.54"')
+    // Google's sign-in gets Electron's own user agent — the one the profile had before Mindeck changed it.
+    p.headers!({ url: 'https://accounts.google.com/signin', referrer: '', resourceType: 'mainFrame', requestHeaders: { 'User-Agent': p.ua } }, sent)
+    expect(sent).toHaveBeenLastCalledWith({ requestHeaders: { 'User-Agent': 'Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Mindeck/1.0.0 Chrome/141.0.1.2 Electron/44.0.0 Safari/537.36' } })
     expect(p.preloads).toEqual([{ id: 'mindeck-browser-page', type: 'frame', filePath: expect.stringMatching(/preload[\\/]browserPage\.js$/) }])
 
     const cb = vi.fn()

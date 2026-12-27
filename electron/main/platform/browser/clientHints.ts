@@ -46,6 +46,23 @@ export function uaPlatform(platform: NodeJS.Platform): string {
   return platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : 'Linux'
 }
 
+/** A web address's host ('' when it is none). */
+function hostOf(url: string): string {
+  return /^[a-z]+:\/\/(?:[^@/]*@)?([^/:?#]+)/i.exec(url)?.[1] ?? ''
+}
+
+/**
+ * Google's sign-in: it turns away a browser that says it is Chrome without being it ("this
+ * browser may not be secure") and lets Electron in as what it is. There Mindeck is itself —
+ * its own user agent, Chromium's own hints, navigator.userAgentData as it is.
+ */
+const AS_ITSELF = new Set(['accounts.google.com', 'accounts.youtube.com'])
+
+/** Whether this address is one of Google's sign-in pages, where Mindeck is itself. */
+export function signsInAsItself(url: string): boolean {
+  return AS_ITSELF.has(hostOf(url).toLowerCase())
+}
+
 /** Sign-in pages that check the browser closely: they get the full version list even before asking for it. */
 const SIGN_IN_HOST = /(^|\.)(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|idmsa\.apple\.com|github\.com)$/i
 
@@ -59,7 +76,7 @@ const OURS = new Set(['sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'se
  * is a sign-in page. Everything else stays as Chromium sent it.
  */
 export function withClientHints(url: string, headers: Record<string, string>, hints: { fullVersion: string; platform: string }): Record<string, string> {
-  const host = /^[a-z]+:\/\/(?:[^@/]*@)?([^/:?#]+)/i.exec(url)?.[1] ?? ''
+  const host = hostOf(url)
   const out: Record<string, string> = {}
   const asked = new Set<string>()
   for (const [name, value] of Object.entries(headers)) {
@@ -75,11 +92,19 @@ export function withClientHints(url: string, headers: Record<string, string>, hi
   return out
 }
 
-/** Every https request of the browser profile carries Chrome's client hints. */
-export function configureClientHints(ses: Session, fullVersion: string, platform: string): void {
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) =>
-    callback({ requestHeaders: withClientHints(details.url, details.requestHeaders, { fullVersion, platform }) })
-  )
+/**
+ * Every https request of the browser profile carries Chrome's client hints — but Google's
+ * sign-in and what its page loads go out with `own`, Electron's own user agent, and
+ * Chromium's own hints (without `own`: Chrome everywhere).
+ */
+export function configureClientHints(ses: Session, fullVersion: string, platform: string, own?: string): void {
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
+    const itself = own && (signsInAsItself(details.url) || (details.resourceType !== 'mainFrame' && signsInAsItself(details.referrer)))
+    if (!itself) return callback({ requestHeaders: withClientHints(details.url, details.requestHeaders, { fullVersion, platform }) })
+    const requestHeaders: Record<string, string> = {}
+    for (const [name, value] of Object.entries(details.requestHeaders)) if (name.toLowerCase() !== 'user-agent') requestHeaders[name] = value
+    callback({ requestHeaders: { ...requestHeaders, 'User-Agent': own } })
+  })
 }
 
 /**

@@ -56,6 +56,13 @@ describe('PushService', () => {
     expect(only.body).toEqual({ kind: 'agent_error', title: `${'T'.repeat(119)}…`, body: `${'B'.repeat(239)}…` })
   })
 
+  it('new mail: the message a tap opens goes along (an id, nothing of the mail)', async () => {
+    const t = await setup()
+    t.push.send({ kind: 'mail', title: 'Neue E-Mail', body: 'Tippe, um sie in Mindeck zu lesen.', mailId: 'bWFpbA' })
+    await tick()
+    expect(t.sent()[0].body).toEqual({ kind: 'mail', title: 'Neue E-Mail', body: 'Tippe, um sie in Mindeck zu lesen.', mailId: 'bWFpbA' })
+  })
+
   it('stays quiet while Mindeck is in front, when switched off, or signed out', async () => {
     const t = await setup({ focused: true })
     t.push.send(notice)

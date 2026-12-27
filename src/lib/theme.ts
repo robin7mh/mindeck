@@ -1,28 +1,35 @@
 import { create } from 'zustand'
 import { ipc, onEvent, onResync } from '@shared/ipc/client'
 import type { SharedAccent, SharedAppearance, SharedSurface } from '@shared/types/appearance'
-import { backdropColors, GLASS_PROPERTIES, glassTokens, hsl } from '@shared/types/glass'
+import { backdropColors, backdropCss, CLEAR_PROPERTIES, clearTokens, GLASS_PROPERTIES, glassTokens, hsl, TRANSPARENCY } from '@shared/types/glass'
 
 /** The token set in use (index.css). */
 export type Theme = 'dark' | 'light'
 /** What the user picked: a fixed theme, or follow the OS. */
 export type Mode = Theme | 'system'
 export type Accent = SharedAccent
-/** The background: in dark mode tinted in the accent's hue or neutral; Glass in both modes. */
+/**
+ * The background: in dark mode tinted in the accent's hue or neutral; Glass and Transparent
+ * (`clear`) in both modes. Transparent is shared like the others: the desktop window shows the
+ * desktop through itself, the phones get its wallpaper from the core, and a window that can't
+ * see through (the web UI, Windows 10, Linux) shows Glass's gradient under the pale panels.
+ */
 export type Surface = SharedSurface
-/** The backgrounds of the dark theme alone (Glass has a light one too). */
-export type DarkSurface = Exclude<Surface, 'glass'>
+/** The backgrounds of the dark theme alone (Glass and Transparent have a light one too). */
+export type DarkSurface = Exclude<Surface, 'glass' | 'clear'>
 
 export interface Appearance {
   mode: Mode
   accent: Accent
   surface: Surface
+  /** How see-through Transparent is, in % (TRANSPARENCY) — this device's own, like light or dark. */
+  transparency: number
 }
 
-export const DEFAULT_APPEARANCE: Appearance = { mode: 'system', accent: 'cyan', surface: 'cyber' }
+export const DEFAULT_APPEARANCE: Appearance = { mode: 'system', accent: 'cyan', surface: 'cyber', transparency: TRANSPARENCY.default }
 
 export const MODES: Mode[] = ['dark', 'light', 'system']
-export const SURFACES: Surface[] = ['cyber', 'black', 'graphite', 'glass']
+export const SURFACES: Surface[] = ['cyber', 'black', 'graphite', 'glass', 'clear']
 
 /** RGB channels, space-separated — the format of every token in index.css. */
 type Rgb = string
@@ -100,6 +107,14 @@ export function glassFor(theme: Theme, accent: Accent): Record<string, string> {
   return glassTokens(theme, backdropColors(theme, { colors: ACCENTS[accent][theme], hue: ACCENTS[accent].hue }))
 }
 
+/**
+ * Transparent's properties: the pale panels, as see-through as chosen, and Glass's gradient for a
+ * window that can't see through (index.css lays it under the veil there, `data-solid-window`).
+ */
+export function clearFor(theme: Theme, accent: Accent, transparency: number): Record<string, string> {
+  return { ...clearTokens(theme, transparency), '--glass-backdrop': backdropCss(backdropColors(theme, { colors: ACCENTS[accent][theme], hue: ACCENTS[accent].hue })) }
+}
+
 /** Attributes of <html> that change when the appearance does — watch these to re-read tokens. */
 export const APPEARANCE_ATTRIBUTES = ['data-theme', 'data-accent', 'data-surface', 'style']
 
@@ -108,10 +123,14 @@ const KEY = 'mindeck.appearance'
 const LEGACY_KEY = 'mindeck.theme'
 const LIGHT_QUERY = '(prefers-color-scheme: light)'
 /** Every property a background sets on <html>: the dark ones' and Glass's. */
-const SURFACE_PROPERTIES = [...new Set([...Object.keys(CYBER), ...GLASS_PROPERTIES])]
+const SURFACE_PROPERTIES = [...new Set([...Object.keys(CYBER), ...GLASS_PROPERTIES, ...CLEAR_PROPERTIES])]
 
 const pick = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
   options.includes(value as T) ? (value as T) : fallback
+
+/** A transparency within its bounds; anything that isn't a number falls back to the default. */
+const toTransparency = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(TRANSPARENCY.max, Math.max(TRANSPARENCY.min, value)) : TRANSPARENCY.default
 
 /** An appearance from storage or elsewhere (Settings Sync); unknown or missing fields fall back to the defaults. */
 export function toAppearance(value: unknown): Appearance {
@@ -120,7 +139,8 @@ export function toAppearance(value: unknown): Appearance {
   return {
     mode: pick(v.mode, MODES, d.mode),
     accent: pick(v.accent, Object.keys(ACCENTS) as Accent[], d.accent),
-    surface: pick(v.surface, SURFACES, d.surface)
+    surface: pick(v.surface, SURFACES, d.surface),
+    transparency: toTransparency(v.transparency)
   }
 }
 
@@ -164,7 +184,7 @@ export function applyAppearance(a: Appearance): Theme {
   root.style.setProperty('--accent-2', second)
   root.style.setProperty('--accent-3', third)
   const surface: Record<string, string> =
-    a.surface === 'glass' ? glassFor(theme, a.accent) : theme === 'dark' ? surfaceTokens(a.surface, a.accent) : {}
+    a.surface === 'glass' ? glassFor(theme, a.accent) : a.surface === 'clear' ? clearFor(theme, a.accent, a.transparency) : theme === 'dark' ? surfaceTokens(a.surface, a.accent) : {}
   for (const name of SURFACE_PROPERTIES) {
     if (name in surface) root.style.setProperty(name, surface[name])
     else root.style.removeProperty(name)
@@ -183,7 +203,7 @@ interface AppearanceState {
   reset: () => void
 }
 
-/** The part every device of the core shares; light or dark stays this device's. */
+/** The part every device of the core shares; light or dark and the transparency stay this device's. */
 const sharedPart = (a: Appearance): SharedAppearance => ({ accent: a.accent, surface: a.surface })
 const sameShared = (a: SharedAppearance, b: SharedAppearance) => a.accent === b.accent && a.surface === b.surface
 

@@ -51,7 +51,7 @@ import { arrangeMenu } from './arrangeMenu'
 import { ENGINE_NAMES, labels, type Labels } from './labels'
 import { parseNetscape, toNetscape } from './netscape'
 import { SearchSuggestions, type Fetch } from './suggestions'
-import type { AutomationTarget, BrowserHost, BrowserHostEvents, ConsoleEntry, LoginAsk, MenuEntry, PermissionAsk, ShortcutAction, TabNavigation } from './types'
+import type { AutomationTarget, BrowserHost, BrowserHostEvents, BrowserPasswords, ConsoleEntry, FillLogin, LoginAsk, LoginPage, MenuEntry, PermissionAsk, ShortcutAction, TabNavigation } from './types'
 import { fileRequestAllowed, hostOf, isLoopback, isPageUrl, isWebUrl, originOf, resolveInput, searchUrl } from './url'
 
 type BrowserEvent = 'browser:state' | 'browser:find' | 'browser:command' | 'browser:reveal' | 'browser:bookmarks' | 'browser:import' | 'devServers:changed'
@@ -82,6 +82,8 @@ export interface BrowserDeps {
   pickFolder?: (title: string) => Promise<string | null>
   /** Where other browsers keep their extensions (default: this computer's). */
   browserRoots?: () => BrowserRoot[]
+  /** The password manager: the login forms the pages show, the logins they send (never an agents' tab's). */
+  passwords?: BrowserPasswords
 }
 
 interface Tab {
@@ -428,8 +430,25 @@ export class BrowserService {
       request: (id, req) => this.onRequest(id, req),
       cosmetics: (id, url) => (this.lookup(id) ? this.adblock.cosmetics(url) : ''),
       media: (id, playing) => this.patch(id, (t) => (t.playing = playing), false),
-      login: (id, ask, respond) => this.onLogin(id, ask, respond)
+      login: (id, ask, respond) => this.onLogin(id, ask, respond),
+      loginPage: (id, page) => this.onLoginPage(id, page)
     }
+  }
+
+  /** A saved login, typed into the tab's form by the host (the password manager's "fill"). */
+  fillLogin(tabId: string, login: FillLogin): boolean {
+    return this.host?.fillLogin(tabId, login) ?? false
+  }
+
+  /** What a page's login form did — for the password manager; an agents' tab's logins are none of its business. */
+  private onLoginPage(id: string, page: LoginPage): void {
+    const tab = this.lookup(id)
+    const passwords = this.deps.passwords
+    if (!tab || !passwords || tab.profile === 'agents') return
+    if (page.kind === 'form') void passwords.pageForm(id, page.url)
+    else if (page.kind === 'gone') passwords.dismissLogin(id)
+    else if (page.kind === 'identifier') passwords.pageIdentifier(id, page.url, page.username ?? '')
+    else void passwords.pageSubmit(id, page.url, page.username ?? '', page.password ?? '')
   }
 
   // --- the UI's view of the browser -----------------------------------------------
@@ -1323,6 +1342,7 @@ export class BrowserService {
 
   /** A closed tab: its console, its waiters and its page's open requests go. */
   private forget(id: string): void {
+    this.deps.passwords?.forgetTab(id)
     this.consoles.delete(id)
     this.wake(id)
     this.denyRequests(id)
@@ -1351,6 +1371,8 @@ export class BrowserService {
     tab.error = undefined
     tab.crashed = false
     if (!nav.inPage) {
+      // Another page: its own form (if any) brings the bar back.
+      this.deps.passwords?.dismissLogin(id)
       tab.document = nav.url
       tab.title = ''
       if (newOrigin) tab.favicon = undefined

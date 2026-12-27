@@ -45,6 +45,8 @@ interface TerminalState {
   openProject: (projectId: string) => Promise<void>
   /** From Files: a shell in any folder (absolute path). */
   openFolder: (cwd: string) => Promise<void>
+  /** A project's shells of last time, each in its folder, behind the tabs there are — one whose folder is gone stays closed. */
+  bring: (projectId: string, shells: { cwd: string; profileId?: string }[]) => Promise<void>
   /** A new shell in Home that runs `command` (the onboarding's installs and sign-ins); its tab, unless it failed. */
   run: (command: string) => Promise<TerminalTab | undefined>
   /** A second shell next to this one: same folder, same profile (single layout → side by side). */
@@ -280,6 +282,14 @@ export const useTerminals = create<TerminalState>((set, get) => ({
       add(await ipc('terminal:create', { cwd }))
     } catch (err) {
       set({ error: errorMessage(err) })
+    }
+  },
+
+  bring: async (projectId, shells) => {
+    for (const { cwd, profileId } of shells) {
+      const info = await ipc('terminal:create', { projectId, cwd, profileId }).catch(() => undefined)
+      // Opened as a device (the web UI): its own `terminal:opened` may have come first.
+      if (info) set((s) => (s.tabs.some((t) => t.id === info.id) ? s : { tabs: [...s.tabs, info] }))
     }
   },
 

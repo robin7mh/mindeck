@@ -1,0 +1,645 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import type { IpcEvents } from '@shared/ipc/contract'
+import type {
+  MailAccount,
+  MailAccountInput,
+  MailAccountUpdate,
+  MailAddress,
+  MailAttachmentChunk,
+  MailDiscovery,
+  MailDraft,
+  MailDraftAttachment,
+  MailDraftUpdate,
+  MailEnvelope,
+  MailFolder,
+  MailFolderRole,
+  MailList,
+  MailMessage,
+  MailMoveTarget,
+  MailOutgoing,
+  MailPushSettings,
+  MailServer
+} from '@shared/types/mail'
+import { MAIL_CHUNK } from '@shared/types/mail'
+import type { PushNotice } from '@shared/types/cloud'
+import { writeAtomic } from '../../lib/writeAtomic'
+import { AccountSync } from './AccountSync'
+import { MailAccounts, type SecretsLike, type StoredAccount } from './accounts'
+import { MailCache, type CachedEnvelope } from './cache'
+import { discover as discoverServers } from './discover'
+import { mailError, toMailError } from './errors'
+import { mailId, parseMailId, safeFileName, type MailRef } from './ids'
+
+export { safeFileName }
+import { imapTransport } from './imap'
+import { inlineImages } from './images'
+import { parseMessage, previewOf } from './parse'
+import { providerById } from './providers'
+import { matches, searchTerms } from './search'
+import { threadKey, threadOf } from './threads'
+import type { MailTransport } from './types'
+import type { SeenAddress } from './contacts'
+import { MailWriter } from './writer'
+
+type MailEvent = 'mail:changed' | 'mail:status' | 'mail:open' | 'mail:outbox'
+
+export interface MailServiceDeps {
+  /** `data/mail`: the accounts, and a folder per account (its cache). */
+  dir: string
+  secrets: SecretsLike
+  publish: <K extends MailEvent>(channel: K, payload: IpcEvents[K]) => void
+  /** A desktop notification; clicked, it runs `onClick`. */
+  notify?: (title: string, body: string, onClick?: () => void) => void
+  locale?: () => string
+  transport?: MailTransport
+  discover?: (email: string) => Promise<MailDiscovery>
+  /** For a mail's remote images. */
+  fetch?: typeof fetch
+  openPath?: (path: string) => Promise<void>
+  /** Where saved attachments go (default: ~/Downloads). */
+  downloads?: string
+  now?: () => number
+  /** How long Undo holds a sent mail back (default 10 s). */
+  undoMs?: number
+  /** A push to the phone (Mindeck Cloud; PushService sends it only while Mindeck is in the background). */
+  push?: (notice: PushNotice) => void
+  /** Signed in to a Mindeck account: pushes can reach the phone. */
+  signedIn?: () => Promise<boolean>
+}
+
+/** What the mail module keeps besides the accounts (`data/mail/settings.json`). */
+interface MailPrefs {
+  imagesFrom: string[]
+  /** Pushes for new mail (default on). */
+  push?: boolean
+  /** With sender and subject (default off: they would pass through Mindeck Cloud and Apple/Google). */
+  pushContent?: boolean
+}
+
+/** Bigger messages are not fetched to show (headers and the webmail are the way). */
+const TOO_LARGE = 50 * 1024 * 1024
+
+const ROLE_ORDER: MailFolderRole[] = ['inbox', 'flagged', 'drafts', 'sent', 'archive', 'all', 'junk', 'trash']
+
+
+/**
+ * E-mail in Mindeck (docs/MAIL_PLAN.md): the user's accounts, each kept in sync by an
+ * AccountSync (IMAP), its mail cached in files. Behind the mail:* channels; passwords
+ * never leave it, the HTML it hands out is safe already.
+ */
+export class MailService {
+  private readonly store: MailAccounts
+  private syncs = new Map<string, AccountSync>()
+  private caches = new Map<string, MailCache>()
+  /** Senders whose remote images are shown. */
+  private imagesFrom = new Set<string>()
+  private pushPrefs: Pick<MailPrefs, 'push' | 'pushContent'> = {}
+  /** The attachment being read piece by piece (`mail:attachmentRead`): parsed once, not for every piece. */
+  private reading?: { key: string; filename: string; contentType: string; content: Buffer }
+  private readonly transport: MailTransport
+  private readonly writer: MailWriter
+
+  constructor(private readonly deps: MailServiceDeps) {
+    this.store = new MailAccounts(join(deps.dir, 'accounts.json'), deps.secrets)
+    this.transport = deps.transport ?? imapTransport
+    this.writer = new MailWriter({
+      dir: deps.dir,
+      account: (id) => this.store.get(id),
+      accounts: () => this.store.list(),
+      password: (id) => this.store.password(id),
+      sync: (id) => this.sync(id),
+      original: (id) => this.original(id),
+      mark: (id, flag) => this.mark(id, flag),
+      seen: () => this.seenAddresses(),
+      transport: this.transport,
+      publish: (outgoing) => deps.publish('mail:outbox', outgoing),
+      locale: () => (deps.locale?.() === 'de' ? 'de' : 'en'),
+      now: () => this.now(),
+      undoMs: deps.undoMs
+    })
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private get settingsFile(): string {
+    return join(this.deps.dir, 'settings.json')
+  }
+
+  async init(): Promise<void> {
+    await mkdir(this.deps.dir, { recursive: true, mode: 0o700 })
+    // Unreadable right now: no account syncs until the next start — and none is lost (the store loads again before a change).
+    await this.store.load().catch((err: unknown) => console.error('[mail] the accounts could not be read:', err))
+    try {
+      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown; push?: unknown; pushContent?: unknown }
+      if (Array.isArray(settings.imagesFrom)) this.imagesFrom = new Set(settings.imagesFrom.filter((a): a is string => typeof a === 'string'))
+      if (typeof settings.push === 'boolean') this.pushPrefs.push = settings.push
+      if (typeof settings.pushContent === 'boolean') this.pushPrefs.pushContent = settings.pushContent
+    } catch {
+      // none yet
+    }
+    for (const account of this.store.list()) await this.startSync(account)
+    // After the syncs: mail that was waiting to go when the app quit goes now.
+    await this.writer.init()
+  }
+
+  private async startSync(account: StoredAccount): Promise<void> {
+    const cache = new MailCache(join(this.deps.dir, account.id))
+    await cache.load()
+    const sync = new AccountSync({
+      account,
+      password: () => this.store.password(account.id),
+      transport: this.transport,
+      cache,
+      onStatus: (status) => this.deps.publish('mail:status', { accountId: account.id, status }),
+      onChanged: (folder) => this.deps.publish('mail:changed', { accountId: account.id, folder }),
+      onNew: (path, envelopes) => this.tell(account, path, cache, envelopes),
+      onOnline: () => this.writer.online(account.id),
+      now: this.deps.now
+    })
+    this.syncs.set(account.id, sync)
+    this.caches.set(account.id, cache)
+    sync.start()
+  }
+
+  /** New mail, as a notification and a push: the sender and subject of one (a click opens it), else how many. */
+  private tell(account: StoredAccount, path: string, cache: MailCache, envelopes: CachedEnvelope[]): void {
+    const de = this.deps.locale?.() === 'de'
+    const many = de ? `${envelopes.length} neue E-Mails` : `${envelopes.length} new e-mails`
+    // New mail comes right after its folder's sync: the folder is in the cache.
+    const first = mailId({ accountId: account.id, path, uidValidity: cache.folder(path)!.meta.uidValidity, uid: envelopes[0].uid })
+    const one = envelopes.length === 1 ? envelopes[0] : undefined
+    const sender = (env: CachedEnvelope) => env.from?.name || env.from?.address || account.email
+    this.pushNew(one ? { title: sender(one), body: one.subject || (de ? '(kein Betreff)' : '(no subject)'), mailId: first } : { title: many, body: [...new Set(envelopes.map(sender))].join(', ') }, de, envelopes.length)
+    const notify = this.deps.notify
+    if (!notify) return
+    if (one) notify(sender(one), one.subject || '—', () => this.deps.publish('mail:open', { id: first }))
+    else notify(account.email, many)
+  }
+
+  /** New mail to the phone: by default only that there is some (no sender, no subject). */
+  private pushNew(content: { title: string; body: string; mailId?: string }, de: boolean, count: number): void {
+    const push = this.deps.push
+    if (!push || this.pushPrefs.push === false) return
+    const shown = this.pushPrefs.pushContent
+      ? content
+      : {
+          title: count === 1 ? (de ? 'Neue E-Mail' : 'New e-mail') : de ? `${count} neue E-Mails` : `${count} new e-mails`,
+          body: de ? 'Tippe, um sie in Mindeck zu lesen.' : count === 1 ? 'Tap to read it in Mindeck.' : 'Tap to read them in Mindeck.',
+          ...(content.mailId ? { mailId: content.mailId } : {})
+        }
+    push({ kind: 'mail', ...shown })
+  }
+
+  async pushSettings(): Promise<MailPushSettings> {
+    return { enabled: this.pushPrefs.push !== false, content: this.pushPrefs.pushContent === true, signedIn: (await this.deps.signedIn?.()) ?? false }
+  }
+
+  async setPushSettings(update: { enabled?: boolean; content?: boolean }): Promise<MailPushSettings> {
+    if (update.enabled !== undefined) this.pushPrefs.push = update.enabled
+    if (update.content !== undefined) this.pushPrefs.pushContent = update.content
+    await this.savePrefs()
+    return this.pushSettings()
+  }
+
+  private savePrefs(): Promise<void> {
+    const prefs: MailPrefs = { imagesFrom: [...this.imagesFrom], ...this.pushPrefs }
+    return writeAtomic(this.settingsFile, JSON.stringify(prefs), 0o600)
+  }
+
+  private sync(accountId: string): AccountSync {
+    const sync = this.syncs.get(accountId)
+    if (!sync) throw mailError('mail-unknown-account', 'There is no such mail account')
+    return sync
+  }
+
+  private cache(accountId: string): MailCache {
+    this.sync(accountId)
+    return this.caches.get(accountId) as MailCache
+  }
+
+  private toAccount(stored: StoredAccount): MailAccount {
+    const hint = stored.provider ? providerById(stored.provider) : undefined
+    return { ...stored, hint: hint?.hint, help: hint?.help, status: this.syncs.get(stored.id)?.status ?? { state: 'connecting' } }
+  }
+
+  accounts(): MailAccount[] {
+    return this.store.list().map((a) => this.toAccount(a))
+  }
+
+  discover(email: string): Promise<MailDiscovery> {
+    return (this.deps.discover ?? discoverServers)(email)
+  }
+
+  /** Signs in to both servers once: what fails, fails here — with the reason the app explains. */
+  private async check(account: StoredAccount, password: string): Promise<void> {
+    const credentials = { username: account.username, password }
+    try {
+      const session = await this.transport.connect(account.imap, credentials)
+      await session.close()
+      await this.transport.verifySmtp(account.smtp, credentials)
+    } catch (err) {
+      throw toMailError(err)
+    }
+  }
+
+  async addAccount(input: MailAccountInput): Promise<MailAccount> {
+    const email = input.email.trim()
+    if (this.store.list().some((a) => a.email.toLowerCase() === email.toLowerCase())) throw mailError('mail-exists', 'This account is set up already')
+    const found = input.imap && input.smtp ? undefined : await this.discover(email)
+    const imap = input.imap ?? found?.imap
+    const smtp = input.smtp ?? found?.smtp
+    if (!imap || !smtp) throw mailError('mail-unreachable', 'The servers for this address were not found — enter them')
+    const account: StoredAccount = {
+      id: randomUUID(),
+      name: input.name?.trim() || email,
+      email,
+      username: input.username ?? found?.username ?? email,
+      imap,
+      smtp,
+      provider: found?.provider,
+      added: this.now()
+    }
+    await this.check(account, input.password)
+    await this.store.save(account, input.password)
+    await this.startSync(account)
+    return this.toAccount(account)
+  }
+
+  async updateAccount(update: MailAccountUpdate): Promise<MailAccount> {
+    const current = this.store.get(update.id)
+    if (!current) throw mailError('mail-unknown-account', 'There is no such mail account')
+    const account: StoredAccount = {
+      ...current,
+      name: update.name?.trim() || current.name,
+      signature: update.signature === undefined ? current.signature : update.signature.trim() || undefined,
+      username: update.username ?? current.username,
+      imap: update.imap ?? current.imap,
+      smtp: update.smtp ?? current.smtp
+    }
+    // Signing in again only for what it changes: a new name is no reason.
+    const same = (a: MailServer, b: MailServer): boolean => a.host === b.host && a.port === b.port && a.security === b.security
+    const signIn = update.password !== undefined || account.username !== current.username || !same(account.imap, current.imap) || !same(account.smtp, current.smtp)
+    if (signIn) {
+      const password = update.password ?? (await this.store.password(current.id))
+      if (password === undefined) throw mailError('mail-auth', 'Enter the password again')
+      await this.check(account, password)
+    }
+    await this.store.save(account, update.password)
+    if (!signIn) return this.toAccount(account)
+    // Signed in with something new: the sync starts over with it (its cache stays).
+    await this.syncs.get(account.id)?.stop()
+    this.syncs.delete(account.id)
+    await this.startSync(account)
+    return this.toAccount(account)
+  }
+
+  async removeAccount(id: string): Promise<void> {
+    const sync = this.sync(id)
+    await sync.stop()
+    await this.caches.get(id)?.destroy()
+    this.syncs.delete(id)
+    this.caches.delete(id)
+    await this.writer.removeAccount(id)
+    await this.store.remove(id)
+    this.deps.publish('mail:changed', { accountId: id })
+  }
+
+  async syncNow(accountId?: string, folder?: string): Promise<void> {
+    if (accountId) return this.sync(accountId).syncNow(folder)
+    await Promise.all([...this.syncs.values()].map((s) => s.syncNow()))
+  }
+
+  /** The machine woke up: every account connects again at once. */
+  resume(): void {
+    for (const sync of this.syncs.values()) sync.resume()
+  }
+
+  folders(accountId: string): MailFolder[] {
+    const cache = this.cache(accountId)
+    const order = (role?: MailFolderRole): number => (role ? ROLE_ORDER.indexOf(role) : ROLE_ORDER.length)
+    return cache
+      .folderList()
+      .filter((f) => f.selectable)
+      .map((f) => ({
+        accountId,
+        path: f.path,
+        name: f.name,
+        role: f.role,
+        depth: f.delimiter ? f.path.split(f.delimiter).length - 1 : 0,
+        unread: f.unread,
+        total: f.total
+      }))
+      .sort((a, b) => order(a.role) - order(b.role) || a.path.localeCompare(b.path))
+  }
+
+  private toEnvelope(accountId: string, path: string, uidValidity: string, env: CachedEnvelope): MailEnvelope {
+    return {
+      id: mailId({ accountId, path, uidValidity, uid: env.uid }),
+      accountId,
+      folder: path,
+      threadId: threadKey(env, path),
+      messageId: env.messageId,
+      from: env.from,
+      to: env.to,
+      cc: env.cc,
+      subject: env.subject,
+      date: env.date,
+      preview: env.preview.trim(),
+      seen: env.flags.includes('\\Seen'),
+      flagged: env.flags.includes('\\Flagged'),
+      answered: env.flags.includes('\\Answered'),
+      hasAttachments: env.attachments,
+      size: env.size
+    }
+  }
+
+  private pathOf(accountId: string, folder?: string, role?: MailFolderRole): string {
+    if (folder) return folder
+    const sync = this.sync(accountId)
+    const path = role === 'inbox' || !role ? sync.inbox : sync.role(role)
+    if (!path) throw mailError('mail-no-folder', `This account has no ${role} folder`)
+    return path
+  }
+
+  /** A folder's messages, newest first: from the cache — synced first if it never was, older ones fetched when the page reaches them. */
+  async list(req: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }): Promise<MailList> {
+    const limit = req.limit ?? 50
+    if (req.accountId === 'all') {
+      const lists = await Promise.all([...this.syncs.keys()].map((accountId) => this.list({ ...req, accountId, folder: undefined, role: req.role ?? 'inbox' }).catch(() => ({ items: [], more: false }))))
+      const items = lists
+        .flatMap((l) => l.items)
+        .sort((a, b) => b.date - a.date)
+        .slice(0, limit)
+      return { items, more: lists.some((l) => l.more) || lists.reduce((n, l) => n + l.items.length, 0) > limit }
+    }
+    const sync = this.sync(req.accountId)
+    const cache = this.cache(req.accountId)
+    const path = this.pathOf(req.accountId, req.folder, req.role)
+    if (!cache.folder(path) && sync.online) await sync.syncFolder(path)
+    const page = (): { items: CachedEnvelope[]; older: number } => {
+      const all = [...(cache.folder(path)?.items.values() ?? [])].filter((e) => req.before === undefined || e.date < req.before).sort((a, b) => b.date - a.date || b.uid - a.uid)
+      return { items: all.slice(0, limit), older: all.length - limit }
+    }
+    let { items, older } = page()
+    // The page goes past what is cached: older ones from the server, if it has any.
+    if (older < 0 && sync.online && req.before !== undefined && (await sync.loadOlder(path).catch(() => false))) ({ items, older } = page())
+    const folder = cache.folder(path)
+    const uidValidity = folder?.meta.uidValidity ?? ''
+    return { items: items.map((e) => this.toEnvelope(req.accountId, path, uidValidity, e)), more: older > 0 || (!!folder && !folder.meta.complete) }
+  }
+
+  private ref(id: string): MailRef {
+    const ref = parseMailId(id)
+    if (!ref || !this.syncs.has(ref.accountId)) throw mailError('mail-not-found', 'There is no such message')
+    return ref
+  }
+
+  /** A message's conversation, oldest first: in the account's cached folders (Sent with them). */
+  thread(id: string): MailEnvelope[] {
+    const ref = this.ref(id)
+    const cache = this.cache(ref.accountId)
+    const all = cache.all().flatMap(([path, folder]) => [...folder.items.values()].map((env) => ({ ...env, path, uidValidity: folder.meta.uidValidity })))
+    const target = all.find((e) => e.path === ref.path && e.uid === ref.uid && e.uidValidity === ref.uidValidity)
+    if (!target) throw mailError('mail-not-found', 'There is no such message')
+    // A message in two folders (Gmail's All Mail and Inbox) shows once.
+    const seen = new Set<string>()
+    return threadOf(target, all)
+      .sort((a, b) => a.date - b.date)
+      .filter((e) => {
+        const key = e.messageId ?? `${e.path}:${e.uid}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      .map((e) => this.toEnvelope(ref.accountId, e.path, e.uidValidity, e))
+  }
+
+  async message(id: string, images = false): Promise<MailMessage> {
+    const ref = this.ref(id)
+    const sync = this.sync(ref.accountId)
+    const cache = this.cache(ref.accountId)
+    const folder = cache.folder(ref.path)
+    if (folder && folder.meta.uidValidity !== ref.uidValidity) throw mailError('mail-gone', 'This message is no longer there')
+    const env = folder?.items.get(ref.uid)
+    const base = (e: CachedEnvelope): MailEnvelope => this.toEnvelope(ref.accountId, ref.path, ref.uidValidity, e)
+    if (env && env.size > TOO_LARGE) return { ...base(env), replyTo: [], bcc: [], text: '', images: 'none', attachments: [], tooLarge: true }
+    const source = await sync.source(ref.path, ref.uid)
+    if (!source) throw mailError('mail-gone', 'This message is no longer there')
+    const parsed = await parseMessage(source)
+    if (env && !env.preview.trim()) cache.setPreview(ref.path, ref.uid, previewOf(parsed.text) || ' ')
+    const envelope = base(
+      env ?? {
+        uid: ref.uid,
+        messageId: parsed.messageId,
+        inReplyTo: parsed.inReplyTo,
+        references: parsed.references,
+        from: parsed.from,
+        to: parsed.to,
+        cc: parsed.cc,
+        subject: parsed.subject,
+        date: parsed.date ?? 0,
+        flags: [],
+        size: source.length,
+        attachments: parsed.attachments.some((a) => !a.inline),
+        preview: previewOf(parsed.text)
+      }
+    )
+    const allowed = images || (!!parsed.from && this.imagesFrom.has(parsed.from.address.toLowerCase()))
+    const html = parsed.html && allowed && parsed.remoteImages ? await inlineImages(parsed.html, { fetch: this.deps.fetch }) : parsed.html
+    return {
+      ...envelope,
+      replyTo: parsed.replyTo,
+      bcc: parsed.bcc,
+      html,
+      text: parsed.text,
+      images: parsed.remoteImages ? (allowed ? 'shown' : 'blocked') : 'none',
+      attachments: parsed.attachments,
+      unsubscribe: parsed.unsubscribe
+    }
+  }
+
+  /** The ids by account and folder (one server command per folder). */
+  private grouped(ids: string[]): { accountId: string; path: string; uids: number[] }[] {
+    const groups = new Map<string, { accountId: string; path: string; uids: number[] }>()
+    for (const id of ids) {
+      const ref = this.ref(id)
+      const key = JSON.stringify([ref.accountId, ref.path])
+      const group = groups.get(key) ?? { accountId: ref.accountId, path: ref.path, uids: [] }
+      group.uids.push(ref.uid)
+      groups.set(key, group)
+    }
+    return [...groups.values()]
+  }
+
+  flag(ids: string[], seen?: boolean, flagged?: boolean): void {
+    const add = [...(seen === true ? ['\\Seen'] : []), ...(flagged === true ? ['\\Flagged'] : [])]
+    const remove = [...(seen === false ? ['\\Seen'] : []), ...(flagged === false ? ['\\Flagged'] : [])]
+    if (!add.length && !remove.length) return
+    for (const g of this.grouped(ids)) this.sync(g.accountId).flag(g.path, g.uids, add, remove)
+  }
+
+  /** Archive is Gmail's All Mail where there is no Archive folder. */
+  move(ids: string[], to: MailMoveTarget): void {
+    for (const g of this.grouped(ids)) {
+      const sync = this.sync(g.accountId)
+      const target = typeof to === 'object' ? to.folder : (sync.role(to) ?? (to === 'archive' && sync.gmail ? sync.role('all') : to === 'inbox' ? sync.inbox : undefined))
+      if (!target) throw mailError('mail-no-folder', `This account has no ${String(to)} folder`)
+      if (target !== g.path) sync.move(g.path, g.uids, target)
+    }
+  }
+
+  /** The cache first (every word in subject, people or preview), then the servers; one message once, newest first. */
+  async search(query: string, accountId?: string): Promise<MailEnvelope[]> {
+    const terms = searchTerms(query)
+    if (!terms.length) return []
+    const ids = accountId ? [accountId] : [...this.syncs.keys()]
+    const hits = new Map<string, MailEnvelope>()
+    const add = (env: MailEnvelope): void => {
+      const key = `${env.accountId}:${env.messageId ?? env.id}`
+      if (!hits.has(key)) hits.set(key, env)
+    }
+    for (const id of ids) {
+      for (const [path, folder] of this.cache(id).all()) {
+        for (const env of folder.items.values()) if (matches(env, terms)) add(this.toEnvelope(id, path, folder.meta.uidValidity, env))
+      }
+    }
+    const remote = await Promise.all(ids.map((id) => this.sync(id).searchServer(query).catch(() => [])))
+    ids.forEach((id, i) => {
+      for (const hit of remote[i]) add(this.toEnvelope(id, hit.path, hit.uidValidity, hit.env))
+    })
+    return [...hits.values()].sort((a, b) => b.date - a.date).slice(0, 200)
+  }
+
+  /** An attachment saved to Downloads (a free name) or opened with its app (from a folder of its own in the temp dir). */
+  /** An attachment's name, type and bytes. */
+  private async attachmentOf(id: string, part: string): Promise<{ filename: string; contentType: string; content: Buffer }> {
+    const ref = this.ref(id)
+    const source = await this.sync(ref.accountId).source(ref.path, ref.uid)
+    if (!source) throw mailError('mail-gone', 'This message is no longer there')
+    const parsed = await parseMessage(source)
+    const index = Number(part)
+    const info = parsed.attachments[index]
+    if (!info) throw mailError('mail-not-found', 'There is no such attachment')
+    return { filename: safeFileName(info.filename), contentType: info.contentType, content: parsed.files[index] }
+  }
+
+  /** An attachment for another device (the phone shows or shares it), a piece at a time. */
+  async attachmentRead(id: string, part: string, offset = 0): Promise<MailAttachmentChunk> {
+    const key = `${id}/${part}`
+    const file = this.reading?.key === key ? this.reading : { key, ...(await this.attachmentOf(id, part)) }
+    const data = file.content.subarray(offset, offset + MAIL_CHUNK)
+    const eof = offset + data.length >= file.content.length
+    // Kept for the next piece; let go with the last one.
+    this.reading = eof ? undefined : file
+    return { filename: file.filename, contentType: file.contentType, size: file.content.length, data: data.toString('base64'), eof }
+  }
+
+  async attachment(id: string, part: string, action: 'open' | 'save'): Promise<string> {
+    const { filename: name, content } = await this.attachmentOf(id, part)
+    let file: string
+    if (action === 'save') {
+      const dir = this.deps.downloads ?? join(homedir(), 'Downloads')
+      await mkdir(dir, { recursive: true })
+      const ext = extname(name)
+      const stem = name.slice(0, name.length - ext.length)
+      for (let n = 0; ; n++) {
+        file = join(dir, n ? `${stem} (${n})${ext}` : name)
+        try {
+          await writeFile(file, content, { flag: 'wx' })
+          break
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 999) throw err
+        }
+      }
+    } else {
+      const dir = join(tmpdir(), 'mindeck-mail', randomUUID())
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      file = join(dir, name)
+      await writeFile(file, content, { mode: 0o600 })
+      await this.deps.openPath?.(file)
+    }
+    return file
+  }
+
+  async allowImages(address: string): Promise<void> {
+    this.imagesFrom.add(address.trim().toLowerCase())
+    await this.savePrefs()
+  }
+
+  /** A message to answer, forward or go on writing: where it is, and what it says. */
+  private async original(id: string): Promise<{ ref: MailRef; parsed: Awaited<ReturnType<typeof parseMessage>> }> {
+    const ref = this.ref(id)
+    const folder = this.cache(ref.accountId).folder(ref.path)
+    if (folder && folder.meta.uidValidity !== ref.uidValidity) throw mailError('mail-gone', 'This message is no longer there')
+    const source = await this.sync(ref.accountId).source(ref.path, ref.uid)
+    if (!source) throw mailError('mail-gone', 'This message is no longer there')
+    return { ref, parsed: await parseMessage(source) }
+  }
+
+  private mark(id: string, flag: string): void {
+    const ref = this.ref(id)
+    this.sync(ref.accountId).flag(ref.path, [ref.uid], [flag], [])
+  }
+
+  /** The people in the cached mail: who wrote (every folder but Sent), who was written to (Sent). */
+  private seenAddresses(): SeenAddress[] {
+    const seen: SeenAddress[] = []
+    for (const [accountId, cache] of this.caches) {
+      const sent = this.sync(accountId).role('sent')
+      for (const [path, folder] of cache.all()) {
+        for (const env of folder.items.values()) {
+          const people = path === sent ? [...env.to, ...env.cc] : env.from ? [env.from] : []
+          for (const a of people) seen.push({ ...a, date: env.date })
+        }
+      }
+    }
+    return seen
+  }
+
+  compose(req: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }): Promise<MailDraft> {
+    return this.writer.compose(req)
+  }
+
+  saveDraft(update: MailDraftUpdate): Promise<MailDraft> {
+    return this.writer.saveDraft(update)
+  }
+
+  attach(draftId: string, filename: string, contentType: string | undefined, data: string): Promise<MailDraftAttachment> {
+    return this.writer.attach(draftId, filename, contentType, data)
+  }
+
+  attachFile(draftId: string, path: string): Promise<MailDraftAttachment> {
+    return this.writer.attachFile(draftId, path)
+  }
+
+  discardDraft(id: string): Promise<void> {
+    return this.writer.discardDraft(id)
+  }
+
+  send(update: MailDraftUpdate): Promise<MailOutgoing> {
+    return this.writer.send(update)
+  }
+
+  undoSend(id: string): Promise<MailDraft> {
+    return this.writer.undoSend(id)
+  }
+
+  outbox(): MailOutgoing[] {
+    return this.writer.outboxList()
+  }
+
+  contacts(query: string, limit?: number): MailAddress[] {
+    return this.writer.suggest(query, limit)
+  }
+
+  async dispose(): Promise<void> {
+    this.reading = undefined
+    this.writer.dispose()
+    await Promise.all([...this.syncs.values()].map((s) => s.stop()))
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { Select } from '@/components/ui/Select'
 import { cn } from '@/lib/cn'
@@ -232,6 +232,44 @@ export function Callout({ icon: Icon, action, children }: { icon: LucideIcon; ac
       <Icon size={18} strokeWidth={2} className="mt-px shrink-0 text-amber" />
       <div className="min-w-[200px] flex-1">{children}</div>
       {action}
+    </div>
+  )
+}
+
+/** A value on a track, taken over while it is dragged, with its number beside it. A real range input, so keyboard and screen readers know it. */
+export function Slider({
+  label,
+  value,
+  bounds,
+  step,
+  format,
+  onChange
+}: {
+  label: string
+  value: number
+  bounds: readonly [number, number]
+  step: number
+  format: (v: number) => string
+  onChange: (v: number) => void
+}) {
+  const [min, max] = bounds
+  return (
+    <div className="flex w-[260px] max-w-full items-center gap-3">
+      <input
+        type="range"
+        aria-label={label}
+        aria-valuetext={format(value)}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="slider min-w-0 flex-1"
+        style={{ '--at': (value - min) / (max - min) } as CSSProperties}
+      />
+      <span aria-hidden className="w-11 whitespace-nowrap text-right font-sans text-[13px] tabular-nums text-text-secondary">
+        {format(value)}
+      </span>
     </div>
   )
 }

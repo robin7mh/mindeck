@@ -198,6 +198,15 @@ describe('ScmService', () => {
   it('a folder without git, an unknown project, and a folder git cannot even enter', async () => {
     const plain = await tempDir()
     expect(await service(plain).status('p')).toEqual({ repo: false, ahead: 0, behind: 0, merging: false, files: [] })
+    // Also where git speaks German (a German Mac): its message is read in English.
+    const language = process.env.LANGUAGE
+    process.env.LANGUAGE = 'de'
+    try {
+      expect(await service(plain).status('p')).toMatchObject({ repo: false })
+    } finally {
+      if (language === undefined) delete process.env.LANGUAGE
+      else process.env.LANGUAGE = language
+    }
     await expect(service(undefined).status('p')).rejects.toMatchObject({ code: 'not-found' })
     await expect(service(join(plain, 'missing')).status('p')).rejects.toMatchObject({ code: 'git' })
     const s = service(plain)

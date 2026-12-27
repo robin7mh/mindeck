@@ -34,7 +34,8 @@ function fakeHost() {
     clearPrivate: vi.fn(),
     loadExtension: vi.fn(async (path: string) => ({ id: `id:${path}` })),
     unloadExtension: vi.fn(),
-    openPopup: vi.fn()
+    openPopup: vi.fn(),
+    fillLogin: vi.fn(() => true)
   } satisfies BrowserHost
   return Object.assign(host, { target: automation })
 }

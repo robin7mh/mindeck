@@ -170,7 +170,7 @@ function compileAssets(document, out) {
 const appearances = (theme) => (theme === 'light' ? {} : { appearances: [{ appearance: 'luminosity', value: theme }] })
 
 console.log('desktop')
-// The logo in the app (MindeckMark), in the app's appearance, and the web app's tab (index.html) in the system's.
+// The tile on its own, dark and light, and the web app's tab (index.html) in the system's appearance. The app draws its logo itself, in the user's accent (src/components/brand/MindeckMark.tsx).
 write(join(brand, 'tile.svg'), icon('tile'))
 write(join(brand, 'tile-light.svg'), icon('tile', 'light'))
 write(join(brand, 'tile-auto.svg'), adaptiveIcon('tile'))

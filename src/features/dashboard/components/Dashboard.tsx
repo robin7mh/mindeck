@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowUp, ArrowUpRight, BrainCircuit, Cpu, FolderGit2, GitBranch, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, BrainCircuit, Cpu, FolderGit2, GitBranch } from 'lucide-react'
 import { ipc } from '@shared/ipc/client'
 import type { Project } from '@shared/types/project'
 import type { NoteMeta } from '@shared/types/memory'
@@ -9,21 +9,20 @@ import { StatusDot } from '@/components/ui/StatusDot'
 import { useClock } from '@/hooks/useClock'
 import { useProjects } from '@/features/projects/store'
 import { useSystemMetrics } from '@/features/system/useSystemMetrics'
-import { useAssistant } from '@/features/agents/store'
-import { useAgents } from '@/features/agents/sessions'
 import { folderColors } from '@/features/memory/store'
 import { slotColor } from '@/features/memory/components/GraphView'
 import { useT } from '@/lib/i18n'
 import { greeting, isoWeek, longDate } from '../i18n'
+import { Continue } from './Continue'
 import { HudClock } from './HudClock'
 
 /** The user's first name, once known: the greeting has it from its first frame on. */
 let knownName: string | undefined
 
 /**
- * Core: the personal HUD. Greeting, date and a calm clock, plus three tiles
- * with real data only — projects (live git state), the memory (vault), and a
- * one-line system verdict. Everything links into its module. It stays mounted
+ * Core: the personal HUD. Greeting, date and a calm clock, what to go on with
+ * (Continue), plus three tiles with real data only — projects (live git state),
+ * the memory (vault), and a one-line system verdict. Everything links into its module. It stays mounted
  * off screen (`active` false): the clock and the system stream rest, and the
  * tiles bring themselves up to date in place when it is back — nothing loads
  * or moves again.
@@ -32,6 +31,7 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
   const t = useT()
   const now = useClock(active)
   const [firstName, setFirstName] = useState(knownName)
+  const projects = useLiveProjects(active)
 
   useEffect(() => {
     ipc('system:user')
@@ -41,78 +41,39 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
 
   return (
     <Panel title={t.dashboard.panel} className="min-h-0 flex-1" bodyClassName="flex min-h-0 flex-col overflow-y-auto">
-      <div className="flex min-h-full flex-col items-center justify-between gap-8 px-6 py-8">
-        <header className="text-center">
-          <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary">
-            {greeting(now, t)}
-            {firstName && <span className="text-cyan">, {firstName}</span>}
-          </h1>
-          <p className="mt-2 font-sans text-[14px] text-text-secondary">
-            {longDate(now)}
-            <span className="mx-2 text-text-muted">·</span>
-            <span className="text-text-muted">
-              {t.dashboard.week} {isoWeek(now)}
-            </span>
-          </p>
-        </header>
+      {/* One block in the middle of the pane, at its own size: spare room goes around Core, not between its parts. */}
+      <div className="flex min-h-full flex-col items-center justify-center px-6 py-6">
+        <div className="flex w-full max-w-5xl flex-col items-center gap-6">
+          <header className="text-center">
+            <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary">
+              {greeting(now, t)}
+              {firstName && <span className="text-cyan">, {firstName}</span>}
+            </h1>
+            <p className="mt-2 font-sans text-[14px] text-text-secondary">
+              {longDate(now)}
+              <span className="mx-2 text-text-muted">·</span>
+              <span className="text-text-muted">
+                {t.dashboard.week} {isoWeek(now)}
+              </span>
+            </p>
+          </header>
 
-        <div>
-          <HudClock now={now} />
-        </div>
+          <div>
+            <HudClock now={now} />
+          </div>
 
-        <div className="w-full max-w-2xl">
-          <AskBar onNavigate={onNavigate} />
-        </div>
+          <div className="w-full">
+            <Continue projects={projects} onNavigate={onNavigate} active={active} />
+          </div>
 
-        <div className="grid w-full max-w-5xl grid-cols-1 gap-4 pane-md:grid-cols-3">
-          <ProjectsTile onNavigate={onNavigate} active={active} />
-          <MemoryTile onNavigate={onNavigate} active={active} />
-          <SystemTile onNavigate={onNavigate} active={active} />
+          <div className="grid w-full grid-cols-1 gap-4 pane-md:grid-cols-3">
+            <ProjectsTile projects={projects} onNavigate={onNavigate} />
+            <MemoryTile onNavigate={onNavigate} active={active} />
+            <SystemTile onNavigate={onNavigate} active={active} />
+          </div>
         </div>
       </div>
     </Panel>
-  )
-}
-
-/** One line to the assistant: starts a new chat and opens the Agents module. */
-function AskBar({ onNavigate }: { onNavigate: (id: ModuleId) => void }) {
-  const t = useT()
-  const [text, setText] = useState('')
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    const question = text.trim()
-    if (!question) return
-    const a = useAssistant.getState()
-    setText('')
-    onNavigate('agents')
-    // With an API key the Mindeck Assistant answers right away; otherwise pick an agent (e.g. Claude Code).
-    if (!a.status?.configured) return useAgents.getState().openDialog(question)
-    useAgents.getState().showAssistant()
-    a.newChat('assistant')
-    void a.send(question)
-  }
-  return (
-    <form
-      onSubmit={submit}
-      className="flex items-center gap-3 rounded-xl border border-hud/60 bg-surface py-2 pl-4 pr-2 shadow-panel transition-colors focus-within:border-hud-strong/80"
-    >
-      <Sparkles size={16} strokeWidth={1.75} className="shrink-0 text-text-muted" />
-      <input
-        aria-label={t.dashboard.askLabel}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder={t.dashboard.ask}
-        className="min-w-0 flex-1 bg-transparent font-sans text-[15px] text-text-primary outline-hidden placeholder:text-text-muted"
-      />
-      <button
-        type="submit"
-        aria-label={t.dashboard.askSubmit}
-        disabled={!text.trim()}
-        className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-md bg-cyan text-void transition-opacity disabled:opacity-30"
-      >
-        <ArrowUp size={16} strokeWidth={2.2} />
-      </button>
-    </form>
   )
 }
 
@@ -161,11 +122,9 @@ function BigNumber({ value, label }: { value: number | string; label: string }) 
   )
 }
 
-function ProjectsTile({ onNavigate, active }: { onNavigate: (id: ModuleId) => void; active: boolean }) {
-  const t = useT()
+/** The projects: the cached list first, then a live git refresh (git state is never trusted from cache) — again each time Core is back. */
+function useLiveProjects(active: boolean): Project[] | undefined {
   const [projects, setProjects] = useState<Project[]>()
-
-  // Cached list first, then a live git refresh (git state is never trusted from cache) — again each time Core is back.
   useEffect(() => {
     if (!active) return
     let alive = true
@@ -181,7 +140,11 @@ function ProjectsTile({ onNavigate, active }: { onNavigate: (id: ModuleId) => vo
       alive = false
     }
   }, [active])
+  return projects
+}
 
+function ProjectsTile({ projects, onNavigate }: { projects?: Project[]; onNavigate: (id: ModuleId) => void }) {
+  const t = useT()
   const open = (id?: string) => {
     if (id) useProjects.getState().select(id)
     onNavigate('projects')
