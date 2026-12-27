@@ -75,6 +75,10 @@ export default {
     // `pane-lg:flex`: like `lg:`, but for the width of the module's pane (see steps.ts).
     plugin(({ addVariant }) => {
       for (const step of Object.keys(PANE_STEPS)) addVariant(`pane-${step}`, `[data-pane~="${step}"] &`)
+      // `pane-max-sm:hidden`: only in a pane narrower than the step.
+      for (const step of ['md', 'sm']) addVariant(`pane-max-${step}`, `[data-pane]:not([data-pane~="${step}"]) &`)
+      // Low panes: `short` in any width, `flat` in wide ones (after `short`, so it wins).
+      for (const step of ['short', 'flat']) addVariant(`pane-${step}`, `[data-pane~="${step}"] &`)
     })
   ]
 } satisfies Config

@@ -93,9 +93,10 @@ export function ProjectDetailPanel({
   const scripts = s?.packageJson?.scripts ?? []
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    // In a low pane the header scrolls along: it would take all the room.
+    <div className="flex h-full min-h-0 flex-col pane-short:block pane-short:overflow-y-auto">
       {/* header */}
-      <header className="shrink-0 border-b border-hud/45 bg-panel px-5 py-4 pane-lg:px-6">
+      <header className="shrink-0 border-b border-hud/45 bg-panel px-5 py-4 pane-lg:px-6 pane-short:py-3">
         {onBack && (
           <button
             type="button"
@@ -174,7 +175,7 @@ export function ProjectDetailPanel({
       )}
 
       {/* body */}
-      <div className="@container min-h-0 flex-1 overflow-y-auto">
+      <div className="@container min-h-0 flex-1 overflow-y-auto pane-short:overflow-visible">
         <div className="grid max-w-[1120px] gap-4 px-5 py-5 pane-lg:px-6 @3xl:grid-cols-2">
           {gitCard && (
             <Section icon={GitBranch} title={t.projects.git}>

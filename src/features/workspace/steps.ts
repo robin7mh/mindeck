@@ -9,10 +9,22 @@
  */
 export const PANE_STEPS = { sm: 524, md: 654, lg: 904, xl: 1014, '2xl': 1264 } as const
 
-/** The `data-pane` value of a pane `width` pixels wide. */
-export function paneSteps(width: number): string {
-  return Object.entries(PANE_STEPS)
+/** A pane lower than this (CSS px) is `short`: two stacked panes, or four, in a usual window. */
+export const SHORT = 460
+/** A wide pane of a split screen lower than this is `flat`: what stands stacked goes side by side. */
+export const FLAT = 680
+
+/**
+ * The `data-pane` value of a pane `width`×`height` pixels large: the widths it
+ * reaches, and `short` / `flat` when it is low (`split`: next to other panes —
+ * a module alone keeps its layout down to `short`). Not measured yet (0): nothing.
+ */
+export function paneSteps(width: number, height = 0, split = false): string {
+  const steps: string[] = Object.entries(PANE_STEPS)
     .filter(([, min]) => width >= min)
     .map(([step]) => step)
-    .join(' ')
+  const short = height > 0 && height < SHORT
+  if (short) steps.push('short')
+  if (width >= PANE_STEPS.md && (short || (split && height > 0 && height < FLAT))) steps.push('flat')
+  return steps.join(' ')
 }

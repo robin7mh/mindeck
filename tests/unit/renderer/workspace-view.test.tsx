@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { installBridge } from './bridge'
 import type { ModuleId } from '@/types'
 import { en } from '@/lib/i18n/en'
+import { useFold } from '@/hooks/useFold'
 import { useOverlays, coversNativeView } from '@/lib/overlay'
 import { onRelayout } from '@/lib/relayout'
 import { makeLayout, singleLayout } from '@/features/workspace/layout'
@@ -62,6 +63,45 @@ describe('Workspace', () => {
     act(() => s().show('terminal'))
     expect(screen.getByTestId('m-terminal').parentElement!.className).toContain('absolute')
     off()
+  })
+
+  it('frames every pane alike — the focused one is told by its name, not by an accent frame', () => {
+    useWorkspace.setState({ layout: makeLayout('columns', ['core', 'editor']) })
+    const { container } = render(<Workspace render={draw} keep={[]} />)
+    const [core, editor] = ['core', 'editor'].map((id) => screen.getByTestId(`pane-head-${id}`))
+    expect(core.className).toBe(editor.className)
+    expect(core.className).not.toContain('cyan')
+    expect(container.querySelector('[class*="ring-cyan"]')).toBeNull()
+    expect(within(core).getByRole('button', { name: w.switchModule('Core') })).toHaveClass('text-text-primary')
+    expect(within(editor).getByRole('button', { name: w.switchModule('Editor') })).toHaveClass('text-text-muted')
+  })
+
+  it('tells a module its pane is narrow: its side column starts folded, and opening it there is not remembered', () => {
+    localStorage.removeItem('test.fold')
+    const Module = () => {
+      const [open, toggle] = useFold('test.fold')
+      return <button onClick={toggle}>{open ? 'open' : 'folded'}</button>
+    }
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    useWorkspace.setState({ layout: makeLayout('columns', ['core', 'editor']) })
+    const { container } = render(<Workspace render={(id) => (id === 'core' ? <Module /> : null)} keep={[]} />)
+    expect(container.querySelector('[data-pane-id="p1"]')).toHaveAttribute('data-pane', 'short')
+    const button = () => screen.getByRole('button', { name: /^(open|folded)$/ })
+    expect(button()).toHaveTextContent('folded')
+    fireEvent.click(button())
+    expect(button()).toHaveTextContent('open')
+    expect(localStorage.getItem('test.fold')).toBeNull()
+    act(() => s().focus('p2')) // narrow without the focus, too
+    expect(button()).toHaveTextContent('open')
+    // Room again: the column is as it was left there.
+    act(() => s().toggleMaximize('p1'))
+    fireEvent.click(button())
+    expect(button()).toHaveTextContent('folded')
+    expect(localStorage.getItem('test.fold')).toBe('0')
+    localStorage.removeItem('test.fold')
+    width.mockRestore()
+    height.mockRestore()
   })
 
   it('gives panes heads: switch the module, maximize, restore, split and close', () => {

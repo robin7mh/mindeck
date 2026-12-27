@@ -77,7 +77,8 @@ export function BrowserView({ active }: { active: boolean }) {
     <section className={cn('panel flex min-h-0 flex-1 overflow-hidden', !vertical && 'flex-col')} aria-label={t.browser.title}>
       {vertical ? <VerticalTabs /> : <TabStrip />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center gap-1 border-b border-hud/50 bg-surface/30 px-2 py-1.5">
+        {/* A narrow pane gives the address its own row below the buttons. */}
+        <div className="flex shrink-0 items-center gap-1 border-b border-hud/50 bg-surface/30 px-2 py-1.5 pane-max-sm:flex-wrap pane-max-sm:justify-between pane-max-sm:gap-x-0 pane-max-sm:[&>button]:w-7">
           <button type="button" aria-label={t.browser.back} title={`${t.browser.back} (⌘[)`} disabled={!tab?.canGoBack} onClick={() => void run('browser:go', { id, action: 'back' })} className={tool}>
             <ArrowLeft size={15} />
           </button>

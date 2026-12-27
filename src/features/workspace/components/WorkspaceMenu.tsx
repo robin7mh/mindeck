@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Columns2, Expand, Grid2x2, LayoutGrid, LayoutPanelLeft, Pencil, Rows2, Save, Shrink, Square, Trash2, type LucideIcon } from 'lucide-react'
+import { Columns2, createLucideIcon, Expand, Grid2x2, LayoutGrid, LayoutPanelLeft, Pencil, Rows2, Save, Shrink, Square, Trash2, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useOverlay } from '@/lib/overlay'
@@ -10,7 +10,21 @@ import { keyLabel, workspaceKey } from '../keys'
 import { PRESETS, type Preset } from '../layout'
 import { MAX_NAME, useWorkspace, type SavedWorkspace } from '../store'
 
-export const PRESET_ICONS: Record<Preset, LucideIcon> = { single: Square, columns: Columns2, rows: Rows2, main: LayoutPanelLeft, grid: Grid2x2 }
+/** Lucide's LayoutPanelLeft, mirrored: two small panes, the large one on the right. */
+const LayoutPanelRight = createLucideIcon('LayoutPanelRight', [
+  ['rect', { width: '7', height: '18', x: '14', y: '3', rx: '1', key: 'large' }],
+  ['rect', { width: '7', height: '7', x: '3', y: '3', rx: '1', key: 'top' }],
+  ['rect', { width: '7', height: '7', x: '3', y: '14', rx: '1', key: 'bottom' }]
+])
+
+export const PRESET_ICONS: Record<Preset, LucideIcon> = {
+  single: Square,
+  columns: Columns2,
+  rows: Rows2,
+  main: LayoutPanelLeft,
+  mainRight: LayoutPanelRight,
+  grid: Grid2x2
+}
 
 const icon = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-elevated hover:text-text-primary'
 const field =
@@ -173,7 +187,7 @@ export function WorkspaceMenu() {
           >
             <section>
               <TechLabel className="text-text-muted">{t.layout}</TechLabel>
-              <div className="mt-1.5 grid grid-cols-5 gap-1">
+              <div className="mt-1.5 grid grid-cols-6 gap-1">
                 {PRESETS.map((p) => {
                   const Icon = PRESET_ICONS[p]
                   return (
@@ -198,7 +212,7 @@ export function WorkspaceMenu() {
 
             <section>
               <TechLabel className="text-text-muted">{t.saved}</TechLabel>
-              <div className="mt-1 space-y-0.5">
+              <div className="mt-1 max-h-[40vh] space-y-0.5 overflow-y-auto">
                 {saved.length === 0 && <p className="px-1.5 py-1 font-sans text-[12px] text-text-muted">{t.noneSaved}</p>}
                 {saved.map((w, i) => (
                   <SavedRow key={w.id} w={w} index={i} current={w.id === current?.id} onApply={run(() => useWorkspace.getState().apply(w.id))} />

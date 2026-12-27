@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as L from '@/features/workspace/layout'
 import { isCloseKey, matchWorkspaceKey, keyLabel, workspaceKey, macKeys, type KeyLike } from '@/features/workspace/keys'
-import { PANE_STEPS, paneSteps } from '@/features/workspace/steps'
+import { FLAT, PANE_STEPS, SHORT, paneSteps } from '@/features/workspace/steps'
 
 const modules = (l: L.Layout) => l.panes.map((p) => p.module)
 
@@ -19,6 +19,11 @@ describe('workspace layout', () => {
       { x0: 0.3, y0: 0, x1: 1, y1: 0.6 },
       { x0: 0.3, y0: 0.6, x1: 1, y1: 1 }
     ])
+    expect(L.slotRects('mainRight', s)).toEqual([
+      { x0: 0, y0: 0, x1: 0.3, y1: 0.6 },
+      { x0: 0, y0: 0.6, x1: 0.3, y1: 1 },
+      { x0: 0.3, y0: 0, x1: 1, y1: 1 }
+    ])
     expect(L.slotRects('grid', s)).toHaveLength(4)
     expect(L.slotRects('grid', s)[3]).toEqual({ x0: 0.3, y0: 0.6, x1: 1, y1: 1 })
     for (const p of L.PRESETS) expect(L.slotRects(p, s)).toHaveLength(L.SLOTS[p])
@@ -29,6 +34,10 @@ describe('workspace layout', () => {
     expect(L.dividers('main', s)).toEqual([
       { key: 'x', at: 0.3, from: 0, to: 1 },
       { key: 'y', at: 0.6, from: 0.3, to: 1 } // only across the right column
+    ])
+    expect(L.dividers('mainRight', s)).toEqual([
+      { key: 'x', at: 0.3, from: 0, to: 1 },
+      { key: 'y', at: 0.6, from: 0, to: 0.3 } // only across the left column
     ])
     expect(L.dividers('grid', s)).toEqual([
       { key: 'x', at: 0.3, from: 0, to: 1 },
@@ -122,6 +131,28 @@ describe('workspace layout', () => {
     expect(L.close(L.makeLayout('rows', ['core']), 'p1')).toMatchObject({ preset: 'single', focus: 'p2' })
   })
 
+  it('two small, one large: the large pane stays large and the columns on their side', () => {
+    // From one pane it is the large one; two columns keep their sides, two rows become the left column.
+    expect(modules(L.setPreset(L.singleLayout('core'), 'mainRight'))).toEqual(['terminal', 'browser', 'core'])
+    expect(modules(L.setPreset(L.makeLayout('columns', ['core', 'editor']), 'mainRight'))).toEqual(['core', 'terminal', 'editor'])
+    expect(modules(L.setPreset(L.makeLayout('rows', ['core', 'editor']), 'mainRight'))).toEqual(['core', 'editor', 'terminal'])
+    // The mirror image and back.
+    const main = L.makeLayout('main', ['core', 'editor', 'files'])
+    const mirrored = L.setPreset(main, 'mainRight')
+    expect(modules(mirrored)).toEqual(['editor', 'files', 'core'])
+    expect(mirrored).toMatchObject({ sizes: { x: 0.4, y: 0.5 }, focus: 'p1' })
+    expect(modules(L.setPreset(mirrored, 'main'))).toEqual(['core', 'editor', 'files'])
+    expect(modules(L.setPreset(mirrored, 'grid'))).toEqual(['editor', 'core', 'files', 'terminal'])
+    // A further pane opens below the large one; closing one leaves two columns.
+    const four = L.split({ ...mirrored, sizes: { x: 0.3, y: 0.7 } })
+    expect(four).toMatchObject({ preset: 'grid', focus: 'p4', sizes: { x: 0.3, y: 0.5 } })
+    expect(modules(four)).toEqual(['editor', 'core', 'files', 'terminal'])
+    expect(L.close(mirrored, 'p2')).toMatchObject({ preset: 'columns', focus: 'p1' })
+    expect(modules(L.close(mirrored, 'p2'))).toEqual(['files', 'core'])
+    // It survives a reload.
+    expect(L.parseLayout(JSON.parse(JSON.stringify(mirrored)))).toEqual(mirrored)
+  })
+
   it('switches presets, keeping the focused pane', () => {
     let l = L.makeLayout('grid', ['core', 'editor', 'terminal', 'browser'])
     l = L.focus(l, 'p4')
@@ -204,12 +235,15 @@ describe('opening beside a pane', () => {
     expect(L.dropSides(single, 'p1')).toEqual(['left', 'right', 'top', 'bottom'])
     expect(L.dropSides(single, 'nope')).toEqual([])
     const columns = L.makeLayout('columns', ['agents', 'browser'])
-    expect(L.dropSides(columns, 'p1')).toEqual([]) // no mirrored "one large, two small"
+    expect(L.dropSides(columns, 'p1')).toEqual(['top', 'bottom'])
     expect(L.dropSides(columns, 'p2')).toEqual(['top', 'bottom'])
     expect(L.dropSides(L.makeLayout('rows', ['agents', 'browser']), 'p1')).toEqual([])
     const main = L.makeLayout('main', ['agents', 'browser', 'editor'])
     expect(L.dropSides(main, 'p1')).toEqual(['top', 'bottom'])
     expect(L.dropSides(main, 'p2')).toEqual([])
+    const mirrored = L.makeLayout('mainRight', ['agents', 'browser', 'editor'])
+    expect(L.dropSides(mirrored, 'p1')).toEqual([])
+    expect(L.dropSides(mirrored, 'p3')).toEqual(['top', 'bottom'])
     expect(L.dropSides(L.makeLayout('grid', []), 'p1')).toEqual([])
     expect(L.dropSides(L.toggleMaximize(columns, 'p2'), 'p2')).toEqual([]) // maximized: only into the pane
   })
@@ -238,9 +272,21 @@ describe('opening beside a pane', () => {
     expect(modules(L.dropBeside(main, 'p1', 'bottom', 'terminal'))).toEqual(['agents', 'browser', 'terminal', 'editor'])
   })
 
+  it('stacks into the left column too — the right one stays the large pane, then splits itself', () => {
+    const columns = { ...L.makeLayout('columns', ['agents', 'browser']), sizes: { x: 0.4, y: 0.5 } }
+    const top = L.dropBeside(columns, 'p1', 'top', 'editor')
+    expect(top).toMatchObject({ preset: 'mainRight', sizes: { x: 0.4, y: 0.5 }, focus: 'p3' })
+    expect(modules(top)).toEqual(['editor', 'agents', 'browser'])
+    expect(modules(L.dropBeside(columns, 'p1', 'bottom', 'editor'))).toEqual(['agents', 'editor', 'browser'])
+
+    expect(L.dropBeside(top, 'p2', 'top', 'terminal')).toMatchObject({ preset: 'grid', focus: 'p4', sizes: { x: 0.4, y: 0.5 } })
+    expect(modules(L.dropBeside(top, 'p2', 'top', 'terminal'))).toEqual(['editor', 'terminal', 'agents', 'browser'])
+    expect(modules(L.dropBeside(top, 'p2', 'bottom', 'terminal'))).toEqual(['editor', 'browser', 'agents', 'terminal'])
+  })
+
   it('leaves the layout as it is where that side has no split, or the module is on screen already', () => {
     const columns = L.makeLayout('columns', ['agents', 'browser'])
-    expect(L.dropBeside(columns, 'p1', 'top', 'editor')).toBe(columns)
+    expect(L.dropBeside(columns, 'p1', 'right', 'editor')).toBe(columns)
     expect(L.dropBeside(columns, 'p2', 'left', 'editor')).toBe(columns)
     expect(L.dropBeside(single, 'p1', 'left', 'agents')).toBe(single)
   })
@@ -252,7 +298,7 @@ describe('opening beside a pane', () => {
     const below = L.openBeside(L.focus(columns, 'p2'), 'editor')
     expect(below.preset).toBe('main')
     expect(modules(below)).toEqual(['agents', 'browser', 'editor'])
-    // The left pane of two has no split of its own: a further pane, after it.
+    // The left pane of two keeps its height: a further pane, after it.
     const further = L.openBeside(columns, 'editor')
     expect(further).toMatchObject({ preset: 'main', focus: 'p3' })
     expect(modules(further)).toEqual(['agents', 'editor', 'browser'])
@@ -361,6 +407,16 @@ describe('workspace keys', () => {
 })
 
 describe('pane steps', () => {
+  it('names low panes: short in any width, flat in wide ones — a module alone only when it is short', () => {
+    expect(paneSteps(300, SHORT - 1)).toBe('short')
+    expect(paneSteps(300, SHORT)).toBe('')
+    expect(paneSteps(PANE_STEPS.md, SHORT - 1)).toBe('sm md short flat')
+    expect(paneSteps(PANE_STEPS.md, FLAT - 1, true)).toBe('sm md flat')
+    expect(paneSteps(PANE_STEPS.md, FLAT - 1)).toBe('sm md')
+    expect(paneSteps(PANE_STEPS.md, FLAT, true)).toBe('sm md')
+    expect(paneSteps(0, -30, true)).toBe('') // not measured yet
+  })
+
   it('names the widths a pane reaches', () => {
     expect(paneSteps(0)).toBe('')
     expect(paneSteps(PANE_STEPS.md)).toBe('sm md')

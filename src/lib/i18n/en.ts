@@ -548,7 +548,7 @@ export const en = {
     title: 'Workspace',
     menu: 'Layout and workspaces',
     layout: 'Layout',
-    presets: { single: 'One pane', columns: 'Side by side', rows: 'Stacked', main: 'One large, two small', grid: '2 × 2' },
+    presets: { single: 'One pane', columns: 'Side by side', rows: 'Stacked', main: 'One large, two small', mainRight: 'Two small, one large', grid: '2 × 2' },
     saved: 'Saved workspaces',
     noneSaved: 'No saved workspaces yet',
     name: 'Workspace name',

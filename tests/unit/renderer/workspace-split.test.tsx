@@ -79,9 +79,9 @@ describe('dragging a module from the side navigation', () => {
     fireEvent.drop(screen.getByTestId('drop-core-center'), { dataTransfer: transfer() })
     expect(modules()).toEqual(['editor', 'core'])
 
-    // A module not on screen: the right column of two can stack.
+    // A module not on screen: either column of two can stack.
     fireEvent.dragStart(screen.getByTitle('Terminal'), { dataTransfer: transfer() })
-    expect(screen.queryByTestId('drop-editor-top')).toBeNull()
+    expect(screen.getByTestId('drop-editor-top')).toBeInTheDocument()
     expect(screen.getByTestId('drop-core-top').className).toContain('inset-x-0')
     fireEvent.drop(screen.getByTestId('drop-core-bottom'), { dataTransfer: transfer() })
     expect(modules()).toEqual(['editor', 'core', 'terminal'])

@@ -26,6 +26,10 @@ let knownName: string | undefined
  * off screen (`active` false): the clock and the system stream rest, and the
  * tiles bring themselves up to date in place when it is back — nothing loads
  * or moves again.
+ *
+ * In a low pane (`pane-short`, `pane-flat`: two stacked, or four) it is drawn
+ * compact instead of cut off: greeting and clock beside Continue, the tiles as
+ * one line each.
  */
 export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: ModuleId) => void; active?: boolean }) {
   const t = useT()
@@ -40,16 +44,22 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
   }, [])
 
   return (
-    <Panel title={t.dashboard.panel} className="min-h-0 flex-1" bodyClassName="flex min-h-0 flex-col overflow-y-auto">
-      {/* One block in the middle of the pane, at its own size: spare room goes around Core, not between its parts. */}
-      <div className="flex min-h-full flex-col items-center justify-center px-6 py-6">
-        <div className="flex w-full max-w-5xl flex-col items-center gap-6">
-          <header className="text-center">
-            <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary">
+    <Panel
+      title={t.dashboard.panel}
+      // A low pane has its own head already: the title row gives its room to the content.
+      className="min-h-0 flex-1 pane-short:[&>header]:hidden pane-flat:[&>header]:hidden"
+      bodyClassName="flex min-h-0 flex-col overflow-y-auto pane-short:p-0"
+    >
+      {/* One block in the middle of the pane, at its own size: spare room goes around Core, not between its parts.
+          `shrink-0`: squeezed to the pane's height, a taller block would run out over its top, where nothing scrolls to. */}
+      <div className="flex min-h-full shrink-0 flex-col items-center justify-center px-6 py-3 pane-short:px-3 pane-short:py-1.5 pane-flat:px-5">
+        <div className="flex w-full max-w-5xl flex-col items-center gap-6 pane-short:grid pane-short:grid-cols-[minmax(0,1fr)_auto] pane-short:gap-x-4 pane-short:gap-y-2 pane-flat:grid pane-flat:grid-cols-[auto_minmax(0,1fr)] pane-flat:gap-x-6 pane-flat:gap-y-2.5">
+          <header className="text-center pane-short:min-w-0 pane-short:text-left pane-flat:max-w-[260px] pane-flat:self-end pane-flat:text-center">
+            <h1 className="font-sans text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-text-primary pane-short:truncate pane-short:text-[17px] pane-flat:text-[22px]">
               {greeting(now, t)}
               {firstName && <span className="text-cyan">, {firstName}</span>}
             </h1>
-            <p className="mt-2 font-sans text-[14px] text-text-secondary">
+            <p className="mt-2 font-sans text-[14px] text-text-secondary pane-short:mt-0 pane-short:truncate pane-short:text-[12px] pane-flat:mt-1 pane-flat:text-[12px]">
               {longDate(now)}
               <span className="mx-2 text-text-muted">·</span>
               <span className="text-text-muted">
@@ -58,15 +68,15 @@ export function Dashboard({ onNavigate, active = true }: { onNavigate: (id: Modu
             </p>
           </header>
 
-          <div>
+          <div className="pane-flat:col-start-1 pane-flat:row-start-2 pane-flat:self-start">
             <HudClock now={now} />
           </div>
 
-          <div className="w-full">
+          <div className="w-full min-w-0 pane-short:col-span-2 pane-flat:col-span-1 pane-flat:col-start-2 pane-flat:row-span-2 pane-flat:row-start-1">
             <Continue projects={projects} onNavigate={onNavigate} active={active} />
           </div>
 
-          <div className="grid w-full grid-cols-1 gap-4 pane-md:grid-cols-3">
+          <div className="grid w-full grid-cols-1 gap-4 pane-md:grid-cols-3 pane-short:col-span-2 pane-short:grid-cols-3 pane-short:gap-2 pane-flat:col-span-2">
             <ProjectsTile projects={projects} onNavigate={onNavigate} />
             <MemoryTile onNavigate={onNavigate} active={active} />
             <SystemTile onNavigate={onNavigate} active={active} />
@@ -91,20 +101,21 @@ function Tile({
   const t = useT()
   return (
     // As tall as a tile with its data (three projects) while it loads: the row doesn't grow when the data comes.
-    <section className="group flex min-h-[243px] flex-col rounded-lg border border-hud/45 bg-surface p-5">
-      <header className="mb-4 flex items-center gap-2.5">
+    <section className="group @container flex min-h-[243px] flex-col rounded-lg border border-hud/45 bg-surface p-5 pane-short:relative pane-short:min-h-0 pane-short:min-w-0 pane-short:flex-row pane-short:items-center pane-short:gap-2 pane-short:px-2 pane-short:py-1">
+      <header className="mb-4 flex items-center gap-2.5 pane-short:mb-0 pane-short:shrink-0">
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-elevated text-text-secondary">
           <Icon size={15} strokeWidth={1.75} />
         </span>
-        <h2 className="font-sans text-[14px] font-semibold text-text-primary">{title}</h2>
+        <h2 className="font-sans text-[14px] font-semibold text-text-primary pane-short:hidden pane-short:text-[13px] pane-short:@[120px]:block">{title}</h2>
         {onOpen && (
           <button
             type="button"
             onClick={onOpen}
             aria-label={t.dashboard.open(title)}
-            className="ml-auto flex h-7 w-7 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-elevated hover:text-text-primary"
+            // One line (short): the whole tile is the button, without its arrow.
+            className="ml-auto flex h-7 w-7 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-elevated hover:text-text-primary pane-short:absolute pane-short:inset-0 pane-short:h-full pane-short:w-full pane-short:rounded-lg pane-short:hover:bg-hud/20"
           >
-            <ArrowUpRight size={15} strokeWidth={1.75} />
+            <ArrowUpRight size={15} strokeWidth={1.75} className="pane-short:hidden" />
           </button>
         )}
       </header>
@@ -115,9 +126,9 @@ function Tile({
 
 function BigNumber({ value, label }: { value: number | string; label: string }) {
   return (
-    <div className="flex items-baseline gap-2">
-      <span className="font-sans text-[28px] font-semibold leading-none tracking-[-0.02em] text-text-primary tabular-nums">{value}</span>
-      <span className="font-sans text-[13px] text-text-secondary">{label}</span>
+    <div className="flex items-baseline gap-2 pane-short:min-w-0 pane-short:flex-1 pane-short:gap-1.5">
+      <span className="font-sans text-[28px] font-semibold leading-none tracking-[-0.02em] text-text-primary tabular-nums pane-short:text-[15px]">{value}</span>
+      <span className="font-sans text-[13px] text-text-secondary pane-short:hidden pane-short:truncate pane-short:text-[12px] pane-short:@[190px]:inline">{label}</span>
     </div>
   )
 }
@@ -155,15 +166,15 @@ function ProjectsTile({ projects, onNavigate }: { projects?: Project[]; onNaviga
   return (
     <Tile icon={FolderGit2} title={t.dashboard.projects} onOpen={() => open()}>
       {!projects ? (
-        <p className="font-sans text-[13px] text-text-muted">{t.dashboard.loading}</p>
+        <p className="font-sans text-[13px] text-text-muted pane-short:truncate">{t.dashboard.loading}</p>
       ) : projects.length === 0 ? (
-        <button type="button" onClick={() => open()} className="text-left font-sans text-[13px] text-text-secondary hover:text-text-primary">
+        <button type="button" onClick={() => open()} className="text-left font-sans text-[13px] text-text-secondary hover:text-text-primary pane-short:min-w-0 pane-short:truncate">
           {t.dashboard.noProjects} — {t.dashboard.addProject} →
         </button>
       ) : (
         <>
           <BigNumber value={projects.length} label={dirty ? `${dirty} ${t.dashboard.changed}` : t.dashboard.allClean} />
-          <ul className="mt-4 flex flex-col">
+          <ul className="mt-4 flex flex-col pane-short:hidden">
             {projects.slice(0, 3).map((p) => (
               <li key={p.id}>
                 <button
@@ -217,16 +228,16 @@ function MemoryTile({ onNavigate, active }: { onNavigate: (id: ModuleId) => void
   return (
     <Tile icon={BrainCircuit} title={t.dashboard.memory} onOpen={() => onNavigate('memory')}>
       {!state ? (
-        <p className="font-sans text-[13px] text-text-muted">{t.dashboard.loading}</p>
+        <p className="font-sans text-[13px] text-text-muted pane-short:truncate">{t.dashboard.loading}</p>
       ) : !state.exists ? (
-        <button type="button" onClick={() => onNavigate('memory')} className="text-left font-sans text-[13px] text-text-secondary hover:text-text-primary">
+        <button type="button" onClick={() => onNavigate('memory')} className="text-left font-sans text-[13px] text-text-secondary hover:text-text-primary pane-short:min-w-0 pane-short:truncate">
           {t.dashboard.noVault} — {t.dashboard.setUp} →
         </button>
       ) : (
         <>
           <BigNumber value={state.notes.length} label={`${t.dashboard.notes} · ${state.links} ${t.dashboard.links}`} />
           {/* The biggest folders as equal tiles: a strip in the folder's color, its name and count. */}
-          <div className="mt-auto grid grid-cols-2 gap-2 pt-4">
+          <div className="mt-auto grid grid-cols-2 gap-2 pt-4 pane-short:hidden">
             {folders.map(([folder, count]) => (
               <button
                 key={folder}
@@ -270,17 +281,17 @@ function SystemTile({ onNavigate, active }: { onNavigate: (id: ModuleId) => void
   return (
     <Tile icon={Cpu} title={t.dashboard.system} onOpen={() => onNavigate('system')}>
       {!live ? (
-        <p className="font-sans text-[13px] text-text-muted">{t.dashboard.loading}</p>
+        <p className="font-sans text-[13px] text-text-muted pane-short:truncate">{t.dashboard.loading}</p>
       ) : (
         <>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pane-short:min-w-0">
             <StatusDot tone="cyan" pulse={warnings.length > 0} />
-            <span className="font-sans text-[14px] font-medium text-text-primary">{warnings[0] ?? t.dashboard.allGood}</span>
+            <span className="font-sans text-[14px] font-medium text-text-primary pane-short:truncate pane-short:text-[12px]">{warnings[0] ?? t.dashboard.allGood}</span>
           </div>
           {warnings.length > 1 && (
-            <p className="mt-1 font-sans text-[12px] text-cyan">{warnings.slice(1).join(' · ')}</p>
+            <p className="mt-1 font-sans text-[12px] text-cyan pane-short:hidden">{warnings.slice(1).join(' · ')}</p>
           )}
-          <div className="mt-auto grid grid-cols-2 gap-x-6 gap-y-4 pt-5">
+          <div className="mt-auto grid grid-cols-2 gap-x-6 gap-y-4 pt-5 pane-short:hidden">
             {stats.map(([label, value]) => {
               const isBattery = label === t.dashboard.battery
               return (

@@ -99,8 +99,8 @@ function LockScreen({ touchId }: { touchId: boolean }) {
     }
   }
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-cyan/10 text-cyan">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-3 overflow-y-auto px-6 text-center pane-short:gap-2">
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-cyan/10 text-cyan pane-short:hidden">
         <Lock size={24} />
       </span>
       <h2 className="font-sans text-[15px] font-semibold text-text-primary">{p.locked}</h2>

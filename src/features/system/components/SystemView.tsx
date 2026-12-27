@@ -47,8 +47,8 @@ export function SystemView() {
       }
       bodyClassName="min-h-0 overflow-y-auto"
     >
-      <div className="grid items-start gap-3 pane-lg:grid-cols-[auto_minmax(0,1fr)]">
-        <div className="flex items-center justify-around gap-4 rounded-md border border-hud/50 bg-surface/40 px-4 py-4 pane-lg:flex-col pane-lg:justify-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 pane-lg:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex items-center justify-around gap-4 rounded-md border border-hud/50 bg-surface/40 px-4 py-4 pane-max-sm:gap-2 pane-max-sm:px-2 pane-max-sm:[zoom:0.75] pane-lg:flex-col pane-lg:justify-start">
           <RadialGauge value={m.cpu.value} size={110} label="CPU" />
           <RadialGauge value={m.ram.value} size={110} label="RAM" />
           <RadialGauge value={m.disk.value} size={110} label={t.system.disk} />

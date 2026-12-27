@@ -36,7 +36,10 @@ export function TrustBanner({ project }: { project: Project }) {
   return (
     <Banner tone="warn">
       <ShieldAlert size={13} className="shrink-0 text-amber" />
-      <span className="mr-auto min-w-0 flex-1">{t.trust.restricted(project.name)}</span>
+      {/* In a narrow pane the button goes below the text; a low one shows its start (the rest on hover). */}
+      <span title={t.trust.restricted(project.name)} className="mr-auto min-w-0 flex-1 basis-48 pane-short:line-clamp-2">
+        {t.trust.restricted(project.name)}
+      </span>
       {error && <span className="text-danger">{error}</span>}
       <button type="button" disabled={busy} onClick={() => void trust()} className={primary}>
         {busy ? t.trust.trusting : t.trust.trust}

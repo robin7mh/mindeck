@@ -87,6 +87,16 @@ function useEntry(entry: FinderEntry, handlers: EntryHandlers) {
   }
 }
 
+/**
+ * The list's columns, by its own width (the list is an `@container`): the name keeps
+ * its room, and what no longer fits beside it goes — first the kind, then the size,
+ * then the date.
+ */
+const COLUMNS = 'grid-cols-[minmax(0,1fr)] @[340px]:grid-cols-[minmax(0,1fr)_130px] @[500px]:grid-cols-[minmax(0,1fr)_150px_90px] @[620px]:grid-cols-[minmax(0,1fr)_150px_90px_120px]'
+const MODIFIED = 'hidden @[340px]:block'
+const SIZE = 'hidden @[500px]:block'
+const KIND = 'hidden @[620px]:block'
+
 function Row({ entry, handlers }: { entry: FinderEntry; handlers: EntryHandlers }) {
   const t = useT()
   const renaming = useFiles((s) => s.renaming === entry.path)
@@ -96,7 +106,8 @@ function Row({ entry, handlers }: { entry: FinderEntry; handlers: EntryHandlers 
       role="row"
       {...props}
       className={cn(
-        'grid h-7 cursor-default grid-cols-[minmax(0,1fr)_150px_90px_120px] items-center gap-3 rounded-md px-2 transition-colors',
+        'grid h-7 cursor-default items-center gap-3 rounded-md px-2 transition-colors',
+        COLUMNS,
         selected ? 'bg-cyan/12 text-text-primary' : 'text-text-secondary hover:bg-elevated/40',
         over && 'ring-1 ring-cyan/60',
         entry.hidden && 'opacity-60'
@@ -115,13 +126,13 @@ function Row({ entry, handlers }: { entry: FinderEntry; handlers: EntryHandlers 
           <span className={cn('truncate font-sans text-[12.5px]', selected && 'text-text-primary')}>{entry.name}</span>
         )}
       </span>
-      <span role="gridcell" className="truncate font-mono text-[11px] text-text-muted">
+      <span role="gridcell" className={cn('truncate font-mono text-[11px] text-text-muted', MODIFIED)}>
         {formatModified(entry.mtimeMs)}
       </span>
-      <span role="gridcell" className="truncate text-right font-mono text-[11px] text-text-muted">
+      <span role="gridcell" className={cn('truncate text-right font-mono text-[11px] text-text-muted', SIZE)}>
         {entry.kind === 'dir' ? '—' : formatBytes(entry.size)}
       </span>
-      <span role="gridcell" className="truncate font-sans text-[11.5px] text-text-muted">
+      <span role="gridcell" className={cn('truncate font-sans text-[11.5px] text-text-muted', KIND)}>
         {t.files.kinds[entryKind(entry)]}
       </span>
     </div>
@@ -218,12 +229,12 @@ export function Entries({ entries, handlers, scroller }: { entries: FinderEntry[
     )
   }
   return (
-    <div role="grid" aria-label={t.files.title} className="flex flex-col p-1.5">
-      <div role="row" className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_150px_90px_120px] gap-3 border-b border-hud/40 bg-panel/90 px-2 pb-1.5 pt-1 backdrop-blur-xs">
+    <div role="grid" aria-label={t.files.title} className="@container flex flex-col p-1.5">
+      <div role="row" className={cn('sticky top-0 z-10 grid gap-3 border-b border-hud/40 bg-panel/90 px-2 pb-1.5 pt-1 backdrop-blur-xs', COLUMNS)}>
         <SortHeader k="name" label={t.files.name} />
-        <SortHeader k="modified" label={t.files.modified} />
-        <SortHeader k="size" label={t.files.size} className="justify-end" />
-        <SortHeader k="kind" label={t.files.kind} />
+        <SortHeader k="modified" label={t.files.modified} className="hidden @[340px]:flex" />
+        <SortHeader k="size" label={t.files.size} className="hidden justify-end @[500px]:flex" />
+        <SortHeader k="kind" label={t.files.kind} className="hidden @[620px]:flex" />
       </div>
       {creating && <NewFolder />}
       <div style={{ height: w.before }} />

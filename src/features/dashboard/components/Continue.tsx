@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { ArrowRight, Bot, FolderPlus, GitBranch, History, NotebookPen, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import type { Project } from '@shared/types/project'
@@ -140,9 +140,9 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
   const { items, more } = useMemo(() => resumeList({ sessions, approvals, terminals, projects: projects ?? [] }), [sessions, approvals, terminals, projects])
 
   return (
-    <section aria-label={r.title} className="rounded-lg border border-hud/45 bg-surface px-5 pb-2.5 pt-4">
-      <header className="mb-2.5 flex flex-wrap items-center gap-2.5">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-elevated text-text-secondary">
+    <section aria-label={r.title} className="@container rounded-lg border border-hud/45 bg-surface px-5 pb-2.5 pt-4 pane-short:px-3.5 pane-short:pb-1 pane-short:pt-1.5">
+      <header className="mb-2.5 flex flex-wrap items-center gap-2 @[330px]:gap-2.5 pane-short:mb-1">
+        <span className="hidden h-7 w-7 items-center justify-center rounded-md bg-elevated text-text-secondary @[330px]:flex">
           <History size={15} strokeWidth={1.75} />
         </span>
         <h2 className="font-sans text-[14px] font-semibold text-text-primary">{r.title}</h2>
@@ -151,22 +151,25 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
             {r.more(more)}
           </button>
         )}
-        <div role="group" aria-label={r.quick.title} className="ml-auto flex flex-wrap gap-1.5">
+        <div role="group" aria-label={r.quick.title} className="ml-auto flex flex-wrap gap-1 @[330px]:gap-1.5">
           {QUICK.map(({ id, icon: Icon, run }) => (
             <button
               key={id}
               type="button"
+              aria-label={r.quick[id]}
+              title={`${r.quick.title}: ${r.quick[id]}`}
               onClick={() => void run(onNavigate)}
-              className="flex h-[30px] items-center gap-1.5 rounded-md border border-hud/45 px-2.5 font-sans text-[12.5px] text-text-secondary transition-colors hover:border-hud-strong/70 hover:bg-elevated/60 hover:text-text-primary"
+              className="flex h-[30px] items-center gap-1.5 rounded-md border border-hud/45 px-1 @[330px]:px-1.5 @[500px]:px-2.5 font-sans text-[12.5px] text-text-secondary transition-colors hover:border-hud-strong/70 hover:bg-elevated/60 hover:text-text-primary"
             >
               <Icon size={14} strokeWidth={1.75} className="text-cyan" />
-              {r.quick[id]}
+              {/* No room beside the title: the icons alone. */}
+              <span className="hidden @[500px]:inline">{r.quick[id]}</span>
             </button>
           ))}
         </div>
       </header>
       {/* As tall as its rows from the start: the clock above doesn't move when they come. */}
-      <ul style={{ minHeight: RESUME_ROWS * 39 }}>
+      <ul style={{ '--rows': RESUME_ROWS } as CSSProperties} className="min-h-[calc(var(--rows)*39px)] pane-short:min-h-[calc(var(--rows)*33px)]">
         {items.map((item) => (
           <li key={item.key} className="border-t border-hud/35">
             <ResumeRow row={describe(item, t)} at={item.type === 'terminal' ? undefined : item.at} action={(turn) => (turn ? r.look : r.go)} onOpen={() => void openItem(item, onNavigate)} />
@@ -180,7 +183,7 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
 
 function ResumeRow({ row, at, action, onOpen }: { row: Row; at?: string; action: (turn?: boolean) => string; onOpen: () => void }) {
   return (
-    <button type="button" onClick={onOpen} className="group/row -mx-2 flex h-[38px] w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 text-left font-sans transition-colors hover:bg-elevated/60">
+    <button type="button" onClick={onOpen} className="group/row -mx-2 flex h-[38px] pane-short:h-8 w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 text-left font-sans transition-colors hover:bg-elevated/60">
       <StatusDot tone={row.tone} pulse={row.tone === 'cyan'} className="shrink-0" />
       {/* the title keeps its full width, what stands beside it gives way */}
       <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
@@ -194,9 +197,9 @@ function ResumeRow({ row, at, action, onOpen }: { row: Row; at?: string; action:
         )}
       </span>
       <span className={cn('shrink-0 text-[12.5px]', (row.turn && TEXT[row.tone!]) || 'text-text-secondary')}>{row.state}</span>
-      {at && <span className="hidden w-[86px] shrink-0 text-right text-[12px] text-text-muted tabular-nums pane-md:block">{relativeTime(at)}</span>}
-      <span className={cn('flex w-[74px] shrink-0 items-center justify-end gap-1 text-[12.5px] font-medium', row.turn ? 'text-amber' : 'text-text-muted group-hover/row:text-cyan')}>
-        {action(row.turn)}
+      {at && <span className="hidden w-[86px] shrink-0 text-right text-[12px] text-text-muted tabular-nums @[600px]:block">{relativeTime(at)}</span>}
+      <span className={cn('flex w-[74px] shrink-0 items-center pane-max-sm:w-auto justify-end gap-1 text-[12.5px] font-medium', row.turn ? 'text-amber' : 'text-text-muted group-hover/row:text-cyan')}>
+        <span className="pane-max-sm:sr-only">{action(row.turn)}</span>
         <ArrowRight size={13} strokeWidth={2} />
       </span>
     </button>

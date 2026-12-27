@@ -301,7 +301,8 @@ export function FilesView({ onNavigate }: { onNavigate: (module: ModuleId) => vo
       onPointerMove={(e) => e.buttons === 0 && s.dragging && s.endDrag()}
     >
       <Tabs />
-      <div className="flex shrink-0 items-center gap-1 border-b border-hud/50 bg-surface/30 px-2 py-1.5">
+      {/* A narrow pane gives the search and the actions a second row. */}
+      <div className="flex shrink-0 items-center gap-1 border-b border-hud/50 bg-surface/30 px-2 py-1.5 pane-max-sm:flex-wrap">
         <button type="button" aria-label={t.files.back} title={`${t.files.back} (⌘[)`} disabled={!s.back.length} onClick={() => void s.goBack()} className={tool}>
           <ArrowLeft size={15} />
         </button>
@@ -311,10 +312,10 @@ export function FilesView({ onNavigate }: { onNavigate: (module: ModuleId) => vo
         <button type="button" aria-label={t.files.up} title={`${t.files.up} (⌘↑)`} disabled={!s.listing?.parent} onClick={() => void s.goUp()} className={tool}>
           <ArrowUp size={15} />
         </button>
-        <div className="mx-1 flex min-w-0 flex-1 items-center">
+        <div className="mx-1 flex min-w-0 flex-1 items-center pane-max-sm:min-w-16">
           {s.listing && (goTo ? <PathInput path={s.listing.path} onDone={() => setGoTo(false)} /> : <Crumbs path={s.listing.path} onEdit={() => setGoTo(true)} />)}
         </div>
-        <label className="flex h-7 w-56 shrink-0 items-center gap-1.5 rounded-md border border-hud/60 bg-surface/50 px-2 focus-within:border-cyan/50">
+        <label className="flex h-7 w-56 shrink-0 items-center pane-max-md:w-36 pane-max-sm:order-1 pane-max-sm:w-auto pane-max-sm:min-w-0 pane-max-sm:shrink pane-max-sm:grow pane-max-sm:basis-[45%] gap-1.5 rounded-md border border-hud/60 bg-surface/50 px-2 focus-within:border-cyan/50">
           {s.searching ? <Loader2 size={13} className="shrink-0 animate-spin text-cyan" /> : <Search size={13} className="shrink-0 text-text-muted" />}
           <input
             aria-label={t.files.search(name)}
@@ -361,16 +362,16 @@ export function FilesView({ onNavigate }: { onNavigate: (module: ModuleId) => vo
             )
           })}
         </div>
-        <button type="button" aria-label={t.files.hidden} aria-pressed={s.hidden} title={t.files.hidden} onClick={() => void s.toggleHidden()} className={cn(tool, s.hidden && 'text-cyan')}>
+        <button type="button" aria-label={t.files.hidden} aria-pressed={s.hidden} title={t.files.hidden} onClick={() => void s.toggleHidden()} className={cn(tool, 'pane-max-sm:order-1', s.hidden && 'text-cyan')}>
           {s.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
         </button>
-        <button type="button" aria-label={t.files.preview} aria-pressed={s.showPreview} title={`${t.files.preview} (␣)`} onClick={() => s.togglePreview()} className={cn(tool, s.showPreview && 'text-cyan')}>
+        <button type="button" aria-label={t.files.preview} aria-pressed={s.showPreview} title={`${t.files.preview} (␣)`} onClick={() => s.togglePreview()} className={cn(tool, 'pane-max-sm:order-1', s.showPreview && 'text-cyan')}>
           <PanelRight size={14} />
         </button>
-        <button type="button" aria-label={t.files.newFolder} title={`${t.files.newFolder} (⌘⇧N)`} disabled={searching || !s.listing} onClick={() => s.startCreate()} className={tool}>
+        <button type="button" aria-label={t.files.newFolder} title={`${t.files.newFolder} (⌘⇧N)`} disabled={searching || !s.listing} onClick={() => s.startCreate()} className={cn(tool, 'pane-max-sm:order-1')}>
           <FolderPlus size={14} />
         </button>
-        <button type="button" aria-label={t.files.refresh} title={t.files.refresh} onClick={() => void s.reload()} className={tool}>
+        <button type="button" aria-label={t.files.refresh} title={t.files.refresh} onClick={() => void s.reload()} className={cn(tool, 'pane-max-sm:order-1')}>
           <RotateCw size={13} className={cn(s.loading && 'animate-spin')} />
         </button>
       </div>
