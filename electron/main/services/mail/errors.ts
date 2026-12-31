@@ -17,6 +17,7 @@ export type MailFailure =
   | 'mail-not-in-trash'
   | 'mail-signin-cancelled'
   | 'mail-other-account'
+  | 'mail-no-vault'
 
 export function mailError(code: MailFailure, message: string): Error {
   return Object.assign(new Error(message), { code })

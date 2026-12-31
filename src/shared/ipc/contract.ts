@@ -26,6 +26,9 @@ import type {
   MailAccountStatus,
   MailAccountUpdate,
   MailSignInRequest,
+  MailAgent,
+  MailProjectItem,
+  MailRule,
   MailAddress,
   MailAttachmentChunk,
   MailDiscovery,
@@ -683,6 +686,20 @@ export interface IpcChannels {
   /** Pushes for new mail to the phone (while Mindeck is in the background). */
   'mail:pushSettings': { request: void; response: MailPushSettings }
   'mail:setPushSettings': { request: { enabled?: boolean; content?: boolean }; response: MailPushSettings }
+  /** The agents that may read mail and write drafts (none until turned on, at the computer itself). */
+  'mail:agents': { request: void; response: MailAgent[] }
+  'mail:setAgent': { request: { agent: MailAgent; on: boolean }; response: MailAgent[] }
+  /** Whose mail belongs to which project (`from`: an address, or `@domain`; `projectId: null` takes the rule away). */
+  'mail:rules': { request: void; response: MailRule[] }
+  'mail:setRule': { request: { from: string; projectId: string | null }; response: MailRule[] }
+  /** The projects' conversations, newest first; which wait for an answer. */
+  'mail:projects': { request: { projectId?: string; limit?: number }; response: MailProjectItem[] }
+  /** The user's AI on a mail they read (no tools): the conversation in short, a reply as a draft. */
+  'mail:summary': { request: { id: string }; response: string }
+  'mail:draftReply': { request: { id: string; wish?: string }; response: MailDraft }
+  'mail:cancelAssist': { request: { id: string }; response: void }
+  /** The message as a note in the vault. */
+  'mail:note': { request: { id: string }; response: { path: string } }
   /**
    * A new draft: a new mail (from `accountId`, else the first account), a reply, reply to all or a
    * forward of `reply.id` (recipients, subject, quote, signature and — forwarded — attachments filled
@@ -1187,6 +1204,15 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:allowImages': 'admin',
   'mail:pushSettings': 'admin',
   'mail:setPushSettings': 'admin',
+  'mail:agents': 'admin',
+  'mail:setAgent': 'desktop',
+  'mail:rules': 'admin',
+  'mail:setRule': 'admin',
+  'mail:projects': 'admin',
+  'mail:summary': 'admin',
+  'mail:draftReply': 'admin',
+  'mail:cancelAssist': 'admin',
+  'mail:note': 'admin',
   'mail:compose': 'admin',
   'mail:saveDraft': 'admin',
   'mail:attach': 'admin',

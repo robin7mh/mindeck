@@ -728,6 +728,15 @@ export const REQUEST_SCHEMAS: Schemas = {
   'mail:contacts': z.object({ query: text(200), limit: z.number().int().min(1).max(50).optional() }),
   'mail:pushSettings': none,
   'mail:setPushSettings': z.object({ enabled: z.boolean().optional(), content: z.boolean().optional() }),
+  'mail:agents': none,
+  'mail:setAgent': z.object({ agent: z.enum(['assistant', 'claude-code', 'codex', 'gemini']), on: z.boolean() }),
+  'mail:rules': none,
+  'mail:setRule': z.object({ from: z.string().trim().max(254).regex(/^[^\s@]*@[^\s@]+\.[^\s@]+$/), projectId: id.nullable() }),
+  'mail:projects': z.object({ projectId: id.optional(), limit: z.number().int().min(1).max(200).optional() }),
+  'mail:summary': z.object({ id: mailId }),
+  'mail:draftReply': z.object({ id: mailId, wish: z.string().max(2000).optional() }),
+  'mail:cancelAssist': z.object({ id: mailId }),
+  'mail:note': z.object({ id: mailId }),
 
   'finder:places': none,
   'finder:list': z

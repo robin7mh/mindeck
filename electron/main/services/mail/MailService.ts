@@ -5,6 +5,7 @@ import { extname, join } from 'node:path'
 import type { IpcEvents } from '@shared/ipc/contract'
 import type {
   MailAccount,
+  MailAgent,
   MailAccountInput,
   MailAccountUpdate,
   MailAddress,
@@ -21,10 +22,12 @@ import type {
   MailMoveTarget,
   MailOutgoing,
   MailPushSettings,
+  MailProjectItem,
+  MailRule,
   MailServer,
   MailSignInRequest
 } from '@shared/types/mail'
-import { MAIL_CHUNK } from '@shared/types/mail'
+import { MAIL_AGENTS, MAIL_CHUNK } from '@shared/types/mail'
 import type { PushNotice } from '@shared/types/cloud'
 import { writeAtomic } from '../../lib/writeAtomic'
 import { AccountSync } from './AccountSync'
@@ -84,6 +87,10 @@ interface MailPrefs {
   push?: boolean
   /** With sender and subject (default off: they would pass through Mindeck Cloud and Apple/Google). */
   pushContent?: boolean
+  /** Agents that may read mail (default: none — what they read goes to their AI provider). */
+  agents?: MailAgent[]
+  /** Whose mail belongs to which project. */
+  rules?: MailRule[]
 }
 
 /** Bigger messages are not fetched to show (headers and the webmail are the way). */
@@ -104,6 +111,8 @@ export class MailService {
   /** Senders whose remote images are shown. */
   private imagesFrom = new Set<string>()
   private pushPrefs: Pick<MailPrefs, 'push' | 'pushContent'> = {}
+  private mailAgents = new Set<MailAgent>()
+  private mailRules: MailRule[] = []
   /** The attachment being read piece by piece (`mail:attachmentRead`): parsed once, not for every piece. */
   private reading?: { key: string; filename: string; contentType: string; content: Buffer }
   private readonly transport: MailTransport
@@ -171,8 +180,10 @@ export class MailService {
     // Unreadable right now: no account syncs until the next start — and none is lost (the store loads again before a change).
     await this.store.load().catch((err: unknown) => console.error('[mail] the accounts could not be read:', err))
     try {
-      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown; push?: unknown; pushContent?: unknown }
+      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown; push?: unknown; pushContent?: unknown; agents?: unknown; rules?: unknown }
       if (Array.isArray(settings.imagesFrom)) this.imagesFrom = new Set(settings.imagesFrom.filter((a): a is string => typeof a === 'string'))
+      if (Array.isArray(settings.agents)) this.mailAgents = new Set(MAIL_AGENTS.filter((a) => (settings.agents as unknown[]).includes(a)))
+      if (Array.isArray(settings.rules)) this.mailRules = (settings.rules as MailRule[]).filter((r) => typeof r?.from === 'string' && typeof r.projectId === 'string')
       if (typeof settings.push === 'boolean') this.pushPrefs.push = settings.push
       if (typeof settings.pushContent === 'boolean') this.pushPrefs.pushContent = settings.pushContent
     } catch {
@@ -242,8 +253,69 @@ export class MailService {
     return this.pushSettings()
   }
 
+  /** The agents the user turned mail on for. */
+  agents(): MailAgent[] {
+    return [...this.mailAgents]
+  }
+
+  async setAgent(agent: MailAgent, on: boolean): Promise<MailAgent[]> {
+    if (on) this.mailAgents.add(agent)
+    else this.mailAgents.delete(agent)
+    await this.savePrefs()
+    return this.agents()
+  }
+
+  rules(): MailRule[] {
+    return this.mailRules
+  }
+
+  /** An address or a domain (`@example.com`) to a project, or (null) to none. */
+  async setRule(from: string, projectId: string | null): Promise<MailRule[]> {
+    const key = from.trim().toLowerCase()
+    this.mailRules = [...this.mailRules.filter((r) => r.from !== key), ...(projectId === null ? [] : [{ from: key, projectId }])]
+    await this.savePrefs()
+    return this.mailRules
+  }
+
+  /** The project a sender's mail belongs to: by the address, else by its domain. */
+  projectOf(address?: string): string | undefined {
+    const key = address?.toLowerCase()
+    if (!key) return undefined
+    const rule = this.mailRules.find((r) => r.from === key) ?? this.mailRules.find((r) => r.from === key.slice(key.lastIndexOf('@')))
+    return rule?.projectId
+  }
+
+  /** The projects' mail (one project's, or all): each conversation once, newest first. */
+  projectMail(projectId?: string, limit = 50): MailProjectItem[] {
+    const latest = new Map<string, MailProjectItem>()
+    const lastWord = new Map<string, number>()
+    const own = new Set(this.store.list().map((a) => a.email.toLowerCase()))
+    for (const [accountId, cache] of this.caches) {
+      const sync = this.sync(accountId)
+      const skip = new Set([sync.role('junk'), sync.role('trash'), sync.role('drafts')])
+      for (const [path, folder] of cache.all()) {
+        if (skip.has(path)) continue
+        for (const env of folder.items.values()) {
+          const mail = this.toEnvelope(accountId, path, folder.meta.uidValidity, env)
+          const key = `${accountId}:${mail.threadId}`
+          if (mail.from && own.has(mail.from.address.toLowerCase())) {
+            lastWord.set(key, Math.max(lastWord.get(key) ?? 0, mail.date))
+            continue
+          }
+          const project = this.projectOf(mail.from?.address)
+          if (!project || (projectId !== undefined && project !== projectId)) continue
+          if ((latest.get(key)?.mail.date ?? -1) < mail.date) latest.set(key, { projectId: project, mail, open: !mail.answered })
+        }
+      }
+    }
+    return [...latest]
+      .map(([key, item]) => ({ ...item, open: item.open && (lastWord.get(key) ?? 0) < item.mail.date }))
+      .sort((a, b) => b.mail.date - a.mail.date)
+      .slice(0, limit)
+  }
+
   private savePrefs(): Promise<void> {
-    const prefs: MailPrefs = { imagesFrom: [...this.imagesFrom], ...this.pushPrefs }
+    const prefs: MailPrefs = { imagesFrom: [...this.imagesFrom], ...this.pushPrefs, agents: this.agents(), rules: this.mailRules }
     return writeAtomic(this.settingsFile, JSON.stringify(prefs), 0o600)
   }
 

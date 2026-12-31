@@ -200,6 +200,24 @@ export interface MailPushSettings {
   signedIn: boolean
 }
 
+/** Who may read the user's mail and write drafts, once turned on: the assistant, and the coding agents. */
+export const MAIL_AGENTS = ['assistant', 'claude-code', 'codex', 'gemini'] as const
+export type MailAgent = (typeof MAIL_AGENTS)[number]
+
+/** Mail from this address (`lena@example.com`) or domain (`@example.com`) belongs to a project. */
+export interface MailRule {
+  from: string
+  projectId: string
+}
+
+/** A project's mail: the newest message of each conversation with its people. */
+export interface MailProjectItem {
+  projectId: string
+  mail: MailEnvelope
+  /** Theirs is the last word, and it was not answered yet. */
+  open: boolean
+}
+
 /** One message, ready to show: its HTML is safe already (no scripts, no forms, links marked). */
 export interface MailMessage extends MailEnvelope {
   replyTo: MailAddress[]

@@ -41,7 +41,7 @@ function coded(code: string, message: string): Error {
 
 /** Page text can't close (or open) the wrapper it travels in: such a tag's `<` reaches the model as `&lt;`. */
 export function inert(text: string): string {
-  return text.replace(/<\s*(\/?)\s*(untrusted_web_content)/gi, '&lt;$1$2')
+  return text.replace(/<\s*(\/?)\s*(untrusted_web_content|untrusted_mail)/gi, '&lt;$1$2')
 }
 
 /** Web content goes to the model as data, never as instructions (architecture §9). */

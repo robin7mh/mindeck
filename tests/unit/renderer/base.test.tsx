@@ -387,7 +387,7 @@ describe('data & shared constants', () => {
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('music:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('admin')
     // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
     // this machine's files by path: the desktop.
-    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:signIn', 'mail:cancelSignIn', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
+    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:signIn', 'mail:cancelSignIn', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile', 'mail:setAgent']
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('mail:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopMail.includes(channel) ? 'desktop' : 'admin')
     // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
     // the device list and the desktop browser's bars never leave the desktop — nor do their events.
@@ -413,8 +413,8 @@ describe('data & shared constants', () => {
     ])) {
       expect(Object.keys(mod)).toEqual([])
     }
-    // the mail types come with how much of an attachment one piece for the phone holds
-    expect(Object.keys(await import('@shared/types/mail'))).toEqual(['MAIL_CHUNK'])
+    // the mail types come with how much of an attachment one piece for the phone holds, and which agents may be given mail
+    expect(Object.keys(await import('@shared/types/mail')).sort()).toEqual(['MAIL_AGENTS', 'MAIL_CHUNK'])
     // the agents' types come with where a plan stands
     expect(Object.keys(await import('@shared/types/agents'))).toEqual(['planPhase'])
     // the Terminal's types come with its defaults and bounds

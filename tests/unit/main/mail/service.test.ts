@@ -203,7 +203,7 @@ describe('MailService', () => {
     server.session!.change('INBOX')
     await vi.waitFor(() => expect(notify).toHaveBeenCalled())
     expect(push).not.toHaveBeenCalled()
-    expect(JSON.parse(await readFile(join(dir, 'mail', 'settings.json'), 'utf8'))).toEqual({ imagesFrom: ['erika@example.com'], push: false, pushContent: true })
+    expect(JSON.parse(await readFile(join(dir, 'mail', 'settings.json'), 'utf8'))).toEqual({ imagesFrom: ['erika@example.com'], push: false, pushContent: true, agents: [], rules: [] })
     const again = make({ push, signedIn: undefined })
     await again.mail.init()
     expect(await again.mail.pushSettings()).toEqual({ enabled: false, content: true, signedIn: false })
@@ -374,7 +374,7 @@ describe('MailService', () => {
     await mail.allowImages('  News@Shop.example ')
     expect((await mail.message(news.id)).images).toBe('shown')
     const settings = join(dir, 'mail', 'settings.json')
-    expect(JSON.parse(await readFile(settings, 'utf8'))).toEqual({ imagesFrom: ['news@shop.example'] })
+    expect(JSON.parse(await readFile(settings, 'utf8'))).toEqual({ imagesFrom: ['news@shop.example'], agents: [], rules: [] })
     expect((await stat(settings)).mode & 0o777).toBe(0o600)
 
     // Remembered after a restart — what isn't an address in the file is skipped.

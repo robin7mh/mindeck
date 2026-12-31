@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Archive, Download, ExternalLink, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import type { MailAddress, MailEnvelope, MailMessage } from '@shared/types/mail'
+import type { ModuleId } from '@/types'
 import { cn } from '@/lib/cn'
 import { intlLocale, useT } from '@/lib/i18n'
 import { useBrowser } from '@/features/browser/store'
 import { downloadAttachment } from '../download'
 import { mailError, useMail } from '../store'
+import { MailAssist } from './MailAssist'
 
 const tool =
   'flex h-7 w-7 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-elevated/60 hover:text-text-primary disabled:opacity-40 disabled:hover:bg-transparent'
@@ -207,7 +209,7 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
  * The selected message with its conversation (oldest first, the newest and the unread
  * open): opened, it counts as read. The toolbar acts on the selected message.
  */
-export function MailReader({ id }: { id: string }) {
+export function MailReader({ id, onNavigate }: { id: string; onNavigate?: (module: ModuleId) => void }) {
   const t = useT()
   const m = t.mail
   const [thread, setThread] = useState<MailEnvelope[]>([])
@@ -280,6 +282,7 @@ export function MailReader({ id }: { id: string }) {
           <Flag size={15} />
         </button>
       </div>
+      {target && role !== 'drafts' && <MailAssist env={target} onNavigate={onNavigate} />}
       {deleting && (
         <div role="alertdialog" aria-label={m.deleteForever} className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hud/40 px-4 py-2 font-sans text-[12.5px] text-text-primary">
           <span className="min-w-0 flex-1">{m.deleteForeverSure}</span>

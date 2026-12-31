@@ -23,12 +23,14 @@ import {
 import { ipc } from '@shared/ipc/client'
 import type { MailAccount, MailEnvelope, MailFolderRole } from '@shared/types/mail'
 import { Panel } from '@/components/ui/Panel'
+import type { ModuleId } from '@/types'
 import { cn } from '@/lib/cn'
-import { intlLocale, useT } from '@/lib/i18n'
+import { useT } from '@/lib/i18n'
 import { relativeTime } from '@/features/agents/format'
 import { ALL_INBOXES, sameBox, useMail, type Mailbox } from '../store'
 import { AccountSetup, primary, quiet } from './AccountSetup'
 import { MailCompose } from './MailCompose'
+import { listDate } from '../date'
 import { MailReader } from './MailReader'
 import { Outbox } from './Outbox'
 
@@ -48,20 +50,6 @@ const ACCOUNT_COLORS = ['bg-cyan', 'bg-purple', 'bg-amber', 'bg-green', 'bg-dang
 
 export function accountColor(accounts: MailAccount[], id: string): string {
   return ACCOUNT_COLORS[Math.max(0, accounts.findIndex((a) => a.id === id)) % ACCOUNT_COLORS.length]
-}
-
-/** Today the time, yesterday "Yesterday", this week the day, else the date — as Apple Mail lists it. */
-export function listDate(ms: number, now: number = Date.now()): string {
-  const locale = intlLocale()
-  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0)
-  const days = Math.round((day(now) - day(ms)) / 86_400_000)
-  if (days <= 0) return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-  if (days === 1) {
-    const text = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-1, 'day')
-    return text[0].toUpperCase() + text.slice(1)
-  }
-  if (days < 7) return new Date(ms).toLocaleDateString(locale, { weekday: 'long' })
-  return new Date(ms).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: '2-digit' })
 }
 
 function StatusLine({ account }: { account: MailAccount }) {
@@ -324,7 +312,7 @@ function NoAccounts() {
  * The Mail module — Apple Mail's three columns in Mindeck's look: the mailboxes, the
  * messages, the conversation. The mail is the core's (IMAP, cached on this machine).
  */
-export function MailView() {
+export function MailView({ onNavigate }: { onNavigate?: (module: ModuleId) => void } = {}) {
   const t = useT()
   const m = t.mail
   const { ready, accounts, selected, setup, compose, error } = useMail()
@@ -375,7 +363,7 @@ export function MailView() {
             ) : compose ? (
               <MailCompose key={compose.id} draft={compose} />
             ) : selected ? (
-              <MailReader key={selected} id={selected} />
+              <MailReader key={selected} id={selected} onNavigate={onNavigate} />
             ) : (
               <div className="flex flex-1 items-center justify-center font-sans text-[12.5px] text-text-muted">{m.select}</div>
             )}

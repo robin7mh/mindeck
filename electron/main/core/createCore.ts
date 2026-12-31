@@ -46,6 +46,7 @@ import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
 import { PasswordService } from '../services/passwords/PasswordService'
 import { MailService } from '../services/mail/MailService'
+import { MailAssist } from '../services/mail/assist'
 import { mailClients } from '../services/mail/clients'
 import { MusicService } from '../services/music/MusicService'
 import { mediaRemoteAdapter } from '../services/music/adapter'
@@ -53,6 +54,7 @@ import { registerMusicIpc } from '../../ipc/music.ipc'
 import { tunnelTarget } from '../services/browser/devServers'
 import { FinderService, spotlightFor } from '../services/finder/FinderService'
 import { BROWSER_TOOLS, browserTools } from '../services/ai/tools/browser'
+import { MAIL_TOOLS, mailTools } from '../services/ai/tools/mail'
 import { TERMINAL_TOOLS, terminalTools } from '../services/ai/tools/terminal'
 import { EventHub } from './EventHub'
 import { ProjectRegistry } from '../services/projects/registry'
@@ -391,7 +393,17 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     onRequest: (req) => hub.publish('permission:request', req),
     onResolved: (res) => hub.publish('permission:resolved', res)
   })
-  const tools = new ToolRegistry([...builtinTools({ vault, projects, context, system }), ...browserTools(browser), ...terminalTools({ terminal, projects })])
+  const tools = new ToolRegistry([...builtinTools({ vault, projects, context, system }), ...browserTools(browser), ...terminalTools({ terminal, projects }), ...mailTools(() => mail)])
+  // Mail is offered only to the agents the user turned it on for.
+  const mailFor = (agentId: string): boolean => mail.agents().some((a) => a === agentId)
+  const agentTools = opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS
+  const contextBuilder = new ContextBuilder({
+    user: () => system.user(),
+    projects: () => projects.list(),
+    projectContext: (id) => context.get(id),
+    vaultStatus: () => vault.status(),
+    search: (q) => vault.search(q)
+  })
   const assistant = new AssistantService({
     ai,
     store: conversations,
@@ -399,13 +411,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     tools,
     permissions,
     events,
-    context: new ContextBuilder({
-      user: () => system.user(),
-      projects: () => projects.list(),
-      projectContext: (id) => context.get(id),
-      vaultStatus: () => vault.status(),
-      search: (q) => vault.search(q)
-    }),
+    mail: mailFor,
+    context: contextBuilder,
     publish: (channel, payload) => hub.publish(channel, payload),
     remoteShell: () => controller.remoteTerminal(),
     remoteAccess
@@ -441,7 +448,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     publish: (channel, payload) => hub.publish(channel, payload),
     // The browser lives in the desktop window, and so do the terminals an agent's commands show up in:
     // only a desktop core offers them to agents. Their write tools pass Mindeck's own approval, whatever the agent's settings.
-    mcp: createMcpHandler(tools, opts.version, opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS, permissions),
+    mcp: createMcpHandler(tools, opts.version, (agentId) => (mailFor(agentId) ? [...agentTools, ...MAIL_TOOLS] : agentTools), permissions),
     journal: vaultJournal(vault),
     notify:
       opts.notify &&
@@ -604,7 +611,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerTestsIpc(router, new TestService({ resolveRoot: (id) => projects.getProjectPath(id), publish: hub.publish.bind(hub, 'tests:changed'), debug: debug.start.bind(debug) }))
 
   // E-mail (docs/MAIL_PLAN.md): the user's accounts over IMAP, cached in files; passwords with the other secrets.
-  const mail = new MailService({
+  const mail: MailService = new MailService({
     dir: join(paths.dataDir, 'mail'),
     secrets,
     publish: hub.publish.bind(hub),
@@ -618,7 +625,18 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     signedIn: async () => !!(await cloud.sessionToken())
   })
   await mail.init()
-  registerMailIpc(router, mail)
+  registerMailIpc(
+    router,
+    mail,
+    new MailAssist({
+      mail,
+      ai,
+      context: contextBuilder.build.bind(contextBuilder),
+      vault,
+      projects,
+      locale: browser.hostEvents().locale
+    })
+  )
 
   // Music (docs/MUSIC_PLAN.md): what plays on this computer, favorites and project soundtracks.
   const music: MusicService = new MusicService({

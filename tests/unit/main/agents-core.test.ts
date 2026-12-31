@@ -9,6 +9,7 @@ import {
   HOOK_RELAY,
   hookSettings,
   MCP_BROWSER_READ_TOOLS,
+  MCP_MAIL_READ_TOOLS,
   MCP_TERMINAL_READ_TOOLS,
   MCP_PLAN_TOOLS,
   mcpConfig,
@@ -103,7 +104,7 @@ describe('Claude Code launch', () => {
     })
     expect(args[args.indexOf('--append-system-prompt') + 1]).toBe(SYSTEM_HINT)
     // reading memory, the browser's shared tabs and the agents' own terminals runs unasked; everything else asks in Mindeck
-    expect(args.slice(args.indexOf('--allowedTools') + 1, -2)).toEqual([...MEMORY_READ_TOOLS, ...MCP_BROWSER_READ_TOOLS, ...MCP_TERMINAL_READ_TOOLS, ...MCP_PLAN_TOOLS])
+    expect(args.slice(args.indexOf('--allowedTools') + 1, -2)).toEqual([...MEMORY_READ_TOOLS, ...MCP_BROWSER_READ_TOOLS, ...MCP_TERMINAL_READ_TOOLS, ...MCP_MAIL_READ_TOOLS, ...MCP_PLAN_TOOLS])
     expect(MCP_PLAN_TOOLS).toEqual(['mcp__mindeck__plan_update'])
     expect(args.slice(-2)).toEqual(['--', '--looks like a flag'])
   })
@@ -489,6 +490,10 @@ describe('hook events → chat, status and plan', () => {
     expect(toolRisk('mcp__mindeck__terminal_read')).toBe('read')
     expect(toolRisk('mcp__mindeck__terminal_run')).toBe('execute')
     expect(toolRisk('mcp__mindeck__terminal_stop')).toBe('write')
+    // Mail: sending is asked every time, and shows every word.
+    expect(['search', 'read', 'draft', 'send'].map((n) => toolRisk(`mcp__mindeck__mail_${n}`))).toEqual(['read', 'read', 'write', 'execute'])
+    expect(toolTitle('mcp__mindeck__mail_send')).toBe('Mindeck mail · send')
+    expect(toolSummary('mcp__mindeck__mail_send', { to: ['a@b.example'], subject: 'Hi', text: 'Text' })).toBe('To: a@b.example\nSubject: Hi\n\nText')
     expect(toolTitle('mcp__mindeck__terminal_run')).toBe('Mindeck terminal · run')
     expect(toolTitle('mcp__mindeck__memory_read')).toBe('Mindeck memory · memory read')
     expect(['Read', 'Edit', 'Bash', 'mcp__mindeck__memory_search', 'mcp__mindeck__memory_append', 'mcp__github__create_pr', 'Whatever'].map(toolRisk)).toEqual([

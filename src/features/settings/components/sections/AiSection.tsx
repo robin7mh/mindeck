@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, KeyRound, RefreshCw, Trash2 } from 'lucide-react'
-import { ipc } from '@shared/ipc/client'
+import { ipc, isDesktop } from '@shared/ipc/client'
 import { ALL_PROJECTS, EFFORTS, INLINE_MODELS, MODELS, type AiStatus, type Effort, type PermissionGrant } from '@shared/types/ai'
 import type { PushSettings } from '@shared/types/cloud'
+import type { MailAgent } from '@shared/types/mail'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useAssistant } from '@/features/agents/store'
@@ -155,6 +156,28 @@ function AgentsGroup() {
   )
 }
 
+/** Which agents may read the user's mail: none until turned on here, at the computer itself. */
+function MailAgentsGroup() {
+  const s = useT().settings
+  const availability = useAgents((st) => st.availability)
+  const [on, setOn] = useState<MailAgent[]>()
+  useEffect(() => {
+    // Without a mail account there is nothing to allow.
+    ipc('mail:accounts')
+      .then((accounts) => (accounts?.length ? ipc('mail:agents').then(setOn) : undefined))
+      .catch(() => {})
+  }, [])
+  if (!on || !isDesktop()) return null
+  const agents = [{ id: 'assistant' as MailAgent, name: s.aiCard }, ...availability.filter((a) => a.installed || on.includes(a.kind)).map((a) => ({ id: a.kind as MailAgent, name: a.name }))]
+  return (
+    <Group title={s.groups.mailAgents} footnote={s.mailAgentsIntro}>
+      {agents.map((a) => (
+        <SwitchRow key={a.id} label={a.name} checked={on.includes(a.id)} onChange={(value) => void ipc('mail:setAgent', { agent: a.id, on: value }).then(setOn, () => {})} />
+      ))}
+    </Group>
+  )
+}
+
 /** "Always allow" as given, per agent, tool and project — revoked here. */
 function PermissionsGroup() {
   const s = useT().settings
@@ -255,6 +278,7 @@ export function AiSection({ onSignIn }: { onSignIn?: () => void }) {
       )}
       <AssistantGroup />
       <AgentsGroup />
+      <MailAgentsGroup />
       <PermissionsGroup />
       <ChatGroup />
     </>

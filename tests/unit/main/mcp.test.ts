@@ -42,6 +42,15 @@ describe('Mindeck MCP server', () => {
     expect(res.result.tools[0].inputSchema.properties).toHaveProperty('q')
   })
 
+  it('offers what an agent may use right now: turned off, a tool is gone at once', async () => {
+    let on = ['codex']
+    const live = createMcpHandler(registry, '1', (agent) => (on.includes(agent) ? ['memory_search'] : []))
+    const list = async (agentId: string) => ((await live({ ...ctx, agentId }, { jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result: { tools: unknown[] } }).result.tools.length
+    expect([await list('codex'), await list('gemini')]).toEqual([1, 0])
+    on = []
+    expect(await live({ ...ctx, agentId: 'codex' }, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'memory_search', arguments: { q: 'x' } } })).toMatchObject({ error: { code: -32602 } })
+  })
+
   it('calls tools in the session project; errors come back as tool errors', async () => {
     expect(await rpc('tools/call', { name: 'memory_search', arguments: { q: 'auth' } })).toEqual({
       jsonrpc: '2.0',

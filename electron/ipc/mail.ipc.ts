@@ -1,8 +1,9 @@
 import type { Router } from './router'
+import type { MailAssist } from '../main/services/mail/assist'
 import type { MailService } from '../main/services/mail/MailService'
 
 /** Binds the mail:* contract channels to MailService (who may call which: CHANNEL_ACCESS). */
-export function registerMailIpc(router: Router, mail: MailService): void {
+export function registerMailIpc(router: Router, mail: MailService, assist: MailAssist): void {
   router.register('mail:accounts', () => mail.accounts())
   router.register('mail:discover', ({ email }) => mail.discover(email))
   router.register('mail:addAccount', (input) => mail.addAccount(input))
@@ -24,6 +25,15 @@ export function registerMailIpc(router: Router, mail: MailService): void {
   router.register('mail:allowImages', ({ address }) => mail.allowImages(address))
   router.register('mail:pushSettings', () => mail.pushSettings())
   router.register('mail:setPushSettings', (update) => mail.setPushSettings(update))
+  router.register('mail:agents', () => mail.agents())
+  router.register('mail:setAgent', ({ agent, on }) => mail.setAgent(agent, on))
+  router.register('mail:rules', () => mail.rules())
+  router.register('mail:setRule', ({ from, projectId }) => mail.setRule(from, projectId))
+  router.register('mail:projects', ({ projectId, limit }) => mail.projectMail(projectId, limit))
+  router.register('mail:summary', ({ id }) => assist.summary(id))
+  router.register('mail:draftReply', ({ id, wish }) => assist.reply(id, wish))
+  router.register('mail:cancelAssist', ({ id }) => assist.cancel(id))
+  router.register('mail:note', ({ id }) => assist.note(id))
   router.register('mail:compose', (req) => mail.compose(req))
   router.register('mail:saveDraft', (update) => mail.saveDraft(update))
   router.register('mail:attach', ({ draftId, filename, contentType, data }) => mail.attach(draftId, filename, contentType, data))

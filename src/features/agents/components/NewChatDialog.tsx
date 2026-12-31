@@ -42,13 +42,13 @@ function AgentCard({ a, chosen, onPick }: { a: AgentAvailability; chosen: boolea
  * them (a coding agent then works in an empty folder of its own) — optionally
  * an own git worktree for parallel work, and the first message. Mounted while open.
  */
-export function NewChatDialog({ prompt: initialPrompt = '', onOpenSettings }: { prompt?: string; onOpenSettings: () => void }) {
+export function NewChatDialog({ prompt: initialPrompt = '', project, onOpenSettings }: { prompt?: string; project?: string; onOpenSettings: () => void }) {
   const t = useT()
   const { availability, detecting, busy, error, closeDialog, create, sessions } = useAgents()
   const assistantReady = !!useAssistant((s) => s.status?.configured)
   const projects = useProjects((s) => s.projects)
   const [choice, setChoice] = useState<Choice>()
-  const [projectId, setProjectId] = useState(() => useProjects.getState().selectedId ?? projects[0]?.id ?? '')
+  const [projectId, setProjectId] = useState(() => project ?? useProjects.getState().selectedId ?? projects[0]?.id ?? '')
   const [isolated, setIsolated] = useState(false)
   const [prompt, setPrompt] = useState(initialPrompt)
   const [model, setModel] = useState('default')

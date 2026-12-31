@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Router } from '../../../../electron/ipc/router'
 import { registerMailIpc } from '../../../../electron/ipc/mail.ipc'
+import type { MailAssist } from '../../../../electron/main/services/mail/assist'
 import type { MailService } from '../../../../electron/main/services/mail/MailService'
 
 /** Any method call answers with its name — enough to see which one ran with what. */
@@ -16,7 +17,7 @@ describe('mail channels', () => {
 
   it('reach the mail service with validated payloads', async () => {
     const router = new Router()
-    registerMailIpc(router, recorder() as unknown as MailService)
+    registerMailIpc(router, recorder() as unknown as MailService, recorder() as unknown as MailAssist)
     const input = { email: 'max@example.com', password: 'app-pw', name: 'Max', username: 'max', imap, smtp }
     const calls: [string, unknown, string, unknown[]][] = [
       ['mail:accounts', undefined, 'accounts', []],
@@ -52,6 +53,15 @@ describe('mail channels', () => {
       ['mail:attachmentRead', { id: 'm', part: '0' }, 'attachmentRead', ['m', '0', undefined]],
       ['mail:attachmentRead', { id: 'm', part: '1', offset: 4194304 }, 'attachmentRead', ['m', '1', 4194304]],
       ['mail:pushSettings', undefined, 'pushSettings', []],
+      ['mail:agents', undefined, 'agents', []],
+      ['mail:setAgent', { agent: 'codex', on: true }, 'setAgent', ['codex', true]],
+      ['mail:rules', undefined, 'rules', []],
+      ['mail:setRule', { from: '@kunde.example', projectId: null }, 'setRule', ['@kunde.example', null]],
+      ['mail:projects', { projectId: 'p' }, 'projectMail', ['p', undefined]],
+      ['mail:summary', { id: 'm' }, 'summary', ['m']],
+      ['mail:draftReply', { id: 'm', wish: 'kurz' }, 'reply', ['m', 'kurz']],
+      ['mail:cancelAssist', { id: 'm' }, 'cancel', ['m']],
+      ['mail:note', { id: 'm' }, 'note', ['m']],
       ['mail:setPushSettings', { content: true }, 'setPushSettings', [{ content: true }]]
     ]
     for (const [channel, payload, method, args] of calls) {
@@ -63,6 +73,8 @@ describe('mail channels', () => {
       ['mail:addAccount', { ...input, email: 'not-an-address' }],
       ['mail:list', { accountId: 'a', limit: 500 }],
       ['mail:signIn', { provider: 'yahoo' }],
+      ['mail:setAgent', { agent: 'evil', on: true }],
+      ['mail:setRule', { from: 'kunde', projectId: 'p' }],
       ['mail:move', { ids: [], to: 'archive' }],
       ['mail:delete', { ids: [] }],
       ['mail:move', { ids: ['m'], to: 'spam' }],
