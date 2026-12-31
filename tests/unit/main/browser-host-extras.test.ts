@@ -17,6 +17,7 @@ class FakeContents {
   navigationHistory = { canGoBack: () => false, canGoForward: () => false, goBack: vi.fn(), goForward: vi.fn() }
   session = { addWordToSpellCheckerDictionary: vi.fn() }
   loadURL = vi.fn(async (url: string) => (url.includes('fail') ? Promise.reject(new Error('ERR_FAILED')) : undefined))
+  executeJavaScriptInIsolatedWorld = vi.fn(async (_world: number, _scripts: { code: string }[], _gesture?: boolean): Promise<unknown> => undefined)
   executeJavaScript = vi.fn(async (_code: string, _gesture?: boolean): Promise<unknown> => undefined)
   insertCSS = vi.fn(async (_css: string, _opts?: unknown): Promise<string> => 'key')
   getURL = () => this.url
@@ -51,6 +52,7 @@ class FakeView {
   }
   setVisible = vi.fn((v: boolean) => (this.visible = v))
   setBounds = vi.fn((b: FakeView['bounds']) => (this.bounds = b))
+  setBackgroundColor = vi.fn()
 }
 
 function fakeSession(name: string) {
@@ -252,6 +254,7 @@ describe('the browser host · profiles, fullscreen, media, logins', () => {
     ask(priv.webContents, 'notifications', vi.fn(), { requestingUrl: 'https://secret.dev/x' })
     expect(ev.permission).toHaveBeenCalledWith({ tabId: 'p', origin: 'https://secret.dev', kind: 'notifications' }, expect.any(Function))
     // a private sign-in popup stays private
+    priv.webContents.emit('before-mouse-event', {}, { type: 'mouseDown' })
     const popup = priv.webContents.openHandler!({ url: 'https://login.dev/', disposition: 'new-window', features: 'width=400' } as never) as {
       overrideBrowserWindowOptions: { webPreferences: { partition: string } }
     }
@@ -282,7 +285,7 @@ describe('the browser host · profiles, fullscreen, media, logins', () => {
     a.webContents.emit('enter-html-full-screen')
     expect(a.bounds).toEqual({ x: 0, y: 0, width: 1440, height: 900 })
     expect([a.visible, b.visible]).toEqual([true, false])
-    expect(win.contentView.addChildView).toHaveBeenLastCalledWith(a)
+    expect(win.contentView.addChildView).toHaveBeenCalledWith(a)
     // the window grows (it may go fullscreen itself): the page follows
     win.content = { x: 0, y: 0, width: 1920, height: 1080 }
     win.fire('resize')
@@ -303,10 +306,10 @@ describe('the browser host · profiles, fullscreen, media, logins', () => {
     a.webContents.emit('before-input-event', esc, key('Escape', 'keyUp'))
     a.webContents.emit('before-input-event', esc, key('a'))
     b.webContents.emit('before-input-event', esc, key('Escape'))
-    expect(a.webContents.executeJavaScript).not.toHaveBeenCalled()
+    expect(a.webContents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled()
     a.webContents.emit('before-input-event', esc, key('Escape'))
     expect(esc.preventDefault).toHaveBeenCalledTimes(1)
-    expect(a.webContents.executeJavaScript).toHaveBeenCalledWith('document.fullscreenElement && document.exitFullscreen()', true)
+    expect(a.webContents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledWith(1001, [{ code: 'document.fullscreenElement && document.exitFullscreen()' }], true)
     b.webContents.emit('leave-html-full-screen') // not b's to leave
     expect(a.bounds!.width).toBe(1920)
     a.webContents.emit('leave-html-full-screen')
@@ -317,15 +320,85 @@ describe('the browser host · profiles, fullscreen, media, logins', () => {
 
     // fullscreen again, then another tab: the first leaves fullscreen
     a.webContents.emit('enter-html-full-screen')
-    a.webContents.executeJavaScript.mockRejectedValueOnce(new Error('gone'))
+    a.webContents.executeJavaScriptInIsolatedWorld.mockRejectedValueOnce(new Error('gone'))
     host.show('b')
-    expect(a.webContents.executeJavaScript).toHaveBeenCalledTimes(2)
+    expect(a.webContents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2)
     host.show('a') // the fullscreen tab itself: stays
-    expect(a.webContents.executeJavaScript).toHaveBeenCalledTimes(2)
+    expect(a.webContents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2)
     // the fullscreen tab closes: the others get their place back
     host.destroy('a')
     host.show('b')
     expect(b.visible).toBe(true)
+  })
+
+  it('says over a fullscreen page whose it is and how to leave — for a few seconds, out of the page’s reach', () => {
+    vi.useFakeTimers()
+    const { host, open, win, ev } = setup()
+    ev.locale.mockReturnValue('de')
+    const a = open('a', 'https://video.dev/')
+    a.webContents.url = 'https://video.dev/watch'
+    host.setBounds({ x: 10, y: 50, width: 800, height: 600 })
+    host.show('a')
+    a.webContents.emit('enter-html-full-screen')
+    const hint = FakeView.all.at(-1)!
+    expect(hint).not.toBe(a)
+    expect(win.contentView.addChildView).toHaveBeenLastCalledWith(hint) // on top of the page
+    expect(hint.opts.webPreferences).toMatchObject({ sandbox: true, javascript: false, focusOnNavigation: false })
+    const shown = decodeURIComponent(hint.webContents.loadURL.mock.calls[0][0])
+    expect(shown).toContain('<p>video.dev ist im Vollbild · Esc zum Beenden</p>')
+    expect(hint.bounds).toEqual({ x: 490, y: 28, width: 460, height: 44 })
+    win.content = { x: 0, y: 0, width: 400, height: 900 }
+    win.fire('resize')
+    expect(hint.bounds).toMatchObject({ x: 0 })
+    vi.advanceTimersByTime(5_000)
+    expect(win.contentView.removeChildView).toHaveBeenCalledWith(hint)
+    expect(hint.webContents.close).toHaveBeenCalledTimes(1)
+    win.fire('resize') // nothing left to place
+    // leaving fullscreen, closing the tab or the browser takes it away at once
+    const again = (leave: () => void) => {
+      host.setBounds({ x: 10, y: 50, width: 800, height: 600 })
+      host.show('a')
+      a.webContents.emit('enter-html-full-screen')
+      const view = FakeView.all.at(-1)!
+      leave()
+      expect(view.webContents.close).toHaveBeenCalledTimes(1)
+    }
+    again(() => a.webContents.emit('leave-html-full-screen'))
+    again(() => {
+      win.destroyed = true
+      host.destroy('a')
+      win.destroyed = false
+    })
+    const b = open('b')
+    host.show('b')
+    b.webContents.url = 'about:blank'
+    b.webContents.emit('enter-html-full-screen')
+    const last = FakeView.all.at(-1)!
+    expect(decodeURIComponent(last.webContents.loadURL.mock.calls[0][0])).toContain('<p>about:blank ist')
+    last.webContents.destroyed = true
+    host.dispose()
+    expect(last.webContents.close).not.toHaveBeenCalled()
+  })
+
+  it('writes the hint as text, and lives with one that doesn’t load', async () => {
+    const hints = await import('../../../electron/main/platform/browser/fullscreenHint')
+    expect(decodeURIComponent(hints.hintPage('<img src="x">&\''))).toContain('<p>&#60;img src=&#34;x&#34;&#62;&#38;&#39;</p>')
+    const hint = new hints.FullscreenHint(fakeWindow() as never)
+    hint.show('fail')
+    await new Promise((r) => setTimeout(r, 0))
+    hint.hide()
+  })
+
+  it('takes a page nobody looks at out of fullscreen at once', () => {
+    const { host, open } = setup()
+    const a = open('a')
+    const b = open('b')
+    host.setBounds({ x: 10, y: 50, width: 800, height: 600 })
+    host.show('a')
+    b.webContents.emit('enter-html-full-screen')
+    expect(b.webContents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(1)
+    expect([a.visible, b.visible]).toEqual([true, false])
+    expect(a.bounds).toEqual({ x: 10, y: 50, width: 800, height: 600 })
   })
 
   it('in a split view, puts only the one page in fullscreen — switching sides keeps it there', () => {
@@ -344,10 +417,10 @@ describe('the browser host · profiles, fullscreen, media, logins', () => {
     expect([a.visible, b.visible]).toEqual([false, true])
     // the focus moves to the other side of the split: the page stays in fullscreen
     host.show('b', 'a')
-    expect(b.webContents.executeJavaScript).not.toHaveBeenCalled()
+    expect(b.webContents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled()
     // another tab altogether: it leaves fullscreen
     host.show('c')
-    expect(b.webContents.executeJavaScript).toHaveBeenCalledWith('document.fullscreenElement && document.exitFullscreen()', true)
+    expect(b.webContents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledWith(1001, [{ code: 'document.fullscreenElement && document.exitFullscreen()' }], true)
     b.webContents.emit('leave-html-full-screen')
     host.show('a', 'b')
     expect(b.bounds).toEqual(panes[1].bounds)

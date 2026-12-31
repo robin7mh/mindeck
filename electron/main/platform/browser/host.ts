@@ -17,7 +17,10 @@ import type { BrowserGo, BrowserPane, BrowserProfile, ViewBounds } from '@shared
 import { siteOf } from '@shared/types/passwords'
 import { labels } from '../../services/browser/labels'
 import type { AutomationTarget, BrowserHost, BrowserHostEvents, FillLogin, MenuEntry, TabNavigation } from '../../services/browser/types'
+import { hostOf, originOf } from '../../services/browser/url'
 import { ExtensionPopup, loadExtension, unloadExtension } from './extensions'
+import { FullscreenHint } from './fullscreenHint'
+import { Gesture } from './gestures'
 import { contextMenu, type ContextActions } from './menus'
 import { clearPrivate, partitionOf, profileSession } from './partitions'
 import { FILL_CHANNEL, isLoginMessage, LOGIN_CHANNEL } from './loginForms'
@@ -31,6 +34,8 @@ const DEBUGGER_IDLE_MS = 60_000
 /** Favicons bigger than this are not worth carrying around. */
 const MAX_FAVICON_BYTES = 32 * 1024
 const MAC = process.platform === 'darwin'
+/** A world of Mindeck's own in the page: its scripts can't have replaced the DOM's functions there (0 is the page's, 999 the preload's). */
+const OWN_WORLD = 1001
 
 /** The window's host of the moment — the browser session asks it (one window at a time). */
 let current: SessionTarget | null = null
@@ -71,7 +76,7 @@ export function menuTemplate(entries: MenuEntry[]): MenuItemConstructorOptions[]
  * the renderer tells where (`setBounds`) and freezes them as a picture while
  * its own menus or dialogs cover that area. In a split two views are on
  * screen, each in its own pane. A page in HTML fullscreen (a video) covers
- * the whole window until Escape.
+ * the whole window until Escape, with a hint on top that says whose page it is.
  */
 export class ElectronBrowserHost implements BrowserHost {
   private readonly views = new Map<string, WebContentsView>()
@@ -83,6 +88,9 @@ export class ElectronBrowserHost implements BrowserHost {
   /** The frame of each tab's last login form — where a saved login goes — and its page (the tab's, or its sign-in popup's). */
   private readonly loginFrames = new Map<string, { frame: WebFrameMain; page: WebContents }>()
   private readonly extensionPopup: ExtensionPopup
+  private readonly hint: FullscreenHint
+  /** Windows pages wanted to open on their own, by tab and site: the last address each, while the user is asked. */
+  private readonly unasked = new Map<string, string>()
   private shown?: string
   /** The other page of a split on screen. */
   private beside?: string
@@ -114,6 +122,7 @@ export class ElectronBrowserHost implements BrowserHost {
     current = this.target
     profileSession(undefined, () => current)
     this.extensionPopup = new ExtensionPopup(win, (url) => events.openTab(url, { background: false }))
+    this.hint = new FullscreenHint(win)
     // The browser's keys also work while the Mindeck UI (the address bar) has the focus.
     win.webContents.on('before-input-event', this.onMainInput)
     win.on('resize', this.onResize)
@@ -170,7 +179,10 @@ export class ElectronBrowserHost implements BrowserHost {
     this.zooms.delete(tabId)
     this.partitions.delete(tabId)
     this.loginFrames.delete(tabId)
-    if (this.fullscreen === tabId) this.fullscreen = undefined
+    if (this.fullscreen === tabId) {
+      this.fullscreen = undefined
+      this.hint.hide()
+    }
     clearTimeout(this.idle.get(tabId))
     this.idle.delete(tabId)
     // On window close the window is gone already; its views' pages still need closing.
@@ -317,6 +329,7 @@ export class ElectronBrowserHost implements BrowserHost {
 
   dispose(): void {
     this.extensionPopup.close()
+    this.hint.hide()
     if (!this.win.isDestroyed()) {
       this.win.webContents.removeListener('before-input-event', this.onMainInput)
       this.win.removeListener('resize', this.onResize)
@@ -362,6 +375,7 @@ export class ElectronBrowserHost implements BrowserHost {
       this.win.contentView.addChildView(full) // on top
       full.setBounds({ x: 0, y: 0, width, height })
       full.setVisible(true)
+      this.hint.raise()
     }
     for (const [id, view] of this.views) {
       if (view === full) continue
@@ -373,13 +387,21 @@ export class ElectronBrowserHost implements BrowserHost {
 
   private exitFullscreen(tabId: string): void {
     void this.contents(tabId)
-      ?.executeJavaScript('document.fullscreenElement && document.exitFullscreen()', true)
+      ?.executeJavaScriptInIsolatedWorld(OWN_WORLD, [{ code: 'document.fullscreenElement && document.exitFullscreen()' }], true)
       .catch(() => {})
   }
 
   private onFullscreen(tabId: string, on: boolean): void {
-    if (on) this.fullscreen = tabId
-    else if (this.fullscreen === tabId) this.fullscreen = undefined
+    // A page nobody looks at may not take the window over.
+    if (on && !this.onScreen().includes(tabId)) return this.exitFullscreen(tabId)
+    if (on) {
+      this.fullscreen = tabId
+      const url = this.contents(tabId)!.getURL()
+      this.hint.show(labels(this.events.locale()).fullscreen(hostOf(url) || url))
+    } else if (this.fullscreen === tabId) {
+      this.fullscreen = undefined
+      this.hint.hide()
+    }
     this.layout()
   }
 
@@ -400,7 +422,8 @@ export class ElectronBrowserHost implements BrowserHost {
 
   private wire(tabId: string, c: WebContents): void {
     const ev = this.events
-    c.setWindowOpenHandler((details) => this.windowOpen(tabId, details))
+    const gesture = new Gesture(c)
+    c.setWindowOpenHandler((details) => this.windowOpen(tabId, c, gesture, details))
     c.on('did-create-window', (child) => this.popupWindow(tabId, child))
     followSignIn(c)
     this.watchLogins(tabId, c)
@@ -473,7 +496,7 @@ export class ElectronBrowserHost implements BrowserHost {
         return ev.workspaceKey(key)
       }
       const action = matchShortcut(input, MAC)
-      if (!action) return
+      if (!action) return gesture.key(input)
       event.preventDefault()
       ev.shortcut(action, tabId)
     })
@@ -497,9 +520,30 @@ export class ElectronBrowserHost implements BrowserHost {
     }
   }
 
+  /**
+   * A page may open a window after a click or a key, or when the user allowed its site to. Otherwise the
+   * user is asked — once, however many windows the page tries; the last one opens then, as a tab.
+   */
+  private mayOpen(tabId: string, page: WebContents, gesture: Gesture, url: string): boolean {
+    if (gesture.take()) return true
+    const origin = originOf(page.getURL()) || page.getURL()
+    if (this.events.permissionCheck(origin, 'popup')) return true
+    const key = `${tabId} ${origin}`
+    const asked = this.unasked.has(key)
+    this.unasked.set(key, url)
+    if (asked) return false
+    this.events.permission({ tabId, origin, kind: 'popup' }, (allow) => {
+      const last = this.unasked.get(key)!
+      this.unasked.delete(key)
+      if (allow && /^https?:/i.test(last)) this.events.openTab(last, { background: false, opener: tabId })
+    })
+    return false
+  }
+
   /** Popups with an opener (sign in with Google, GitHub, Apple) stay real windows; every other new window becomes a tab. */
-  private windowOpen(tabId: string, details: HandlerDetails): WindowOpenHandlerResponse {
+  private windowOpen(tabId: string, page: WebContents, gesture: Gesture, details: HandlerDetails): WindowOpenHandlerResponse {
     const { url, disposition, features } = details
+    if (!this.mayOpen(tabId, page, gesture, url)) return { action: 'deny' }
     if (disposition === 'new-window' && features && /^(https?:|about:blank)/i.test(url)) {
       return {
         action: 'allow',
@@ -540,6 +584,18 @@ export class ElectronBrowserHost implements BrowserHost {
 
   private popupWindow(tabId: string, child: BrowserWindow): void {
     const page = child.webContents
+    // A popup has no address bar: its title says whose page it is, whatever the page calls itself.
+    // An empty one is still its opener's.
+    const name = (title: string) => {
+      const host = hostOf(page.getURL()) || hostOf(this.contents(tabId)?.getURL() ?? '')
+      child.setTitle([host, title].filter(Boolean).join(' — '))
+    }
+    child.on('page-title-updated', (event, title) => {
+      event.preventDefault()
+      name(title)
+    })
+    page.on('did-navigate', () => name(''))
+    name('')
     followSignIn(page)
     this.watchLogins(tabId, page)
     // The popup closed with the login form the tab's bar is for: the bar goes with it.
@@ -548,8 +604,10 @@ export class ElectronBrowserHost implements BrowserHost {
       this.loginFrames.delete(tabId)
       this.events.loginPage(tabId, { kind: 'gone', url: '' })
     })
+    const gesture = new Gesture(page)
+    page.on('before-input-event', (_event, input) => gesture.key(input))
     page.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/i.test(url)) this.events.openTab(url, { background: false })
+      if (this.mayOpen(tabId, page, gesture, url) && /^https?:/i.test(url)) this.events.openTab(url, { background: false })
       return { action: 'deny' }
     })
   }

@@ -1889,7 +1889,8 @@ agents: {
       geolocation: 'möchte deinen Standort kennen',
       clipboard: 'möchte deine Zwischenablage lesen',
       screen: 'möchte deinen Bildschirm teilen',
-      external: (app) => `möchte ${app} öffnen`
+      external: (app) => `möchte ${app} öffnen`,
+      popup: 'möchte ein neues Fenster öffnen'
     },
     allow: 'Erlauben',
     block: 'Blockieren',

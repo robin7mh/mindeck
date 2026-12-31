@@ -35,8 +35,8 @@ export function chromeUserAgent(ua: string): string {
 /** How Mindeck answers a permission: allowed, refused, or asked as one of the user-facing kinds. */
 export function decide(permission: string, mediaTypes: string[] = []): boolean | BrowserPermissionKind {
   switch (permission) {
+    // 'automatic-fullscreen' (without a click) stays refused: a page could cover the whole window with a fake sign-in.
     case 'fullscreen':
-    case 'automatic-fullscreen':
     case 'pointerLock':
     case 'keyboardLock':
     case 'clipboard-sanitized-write':

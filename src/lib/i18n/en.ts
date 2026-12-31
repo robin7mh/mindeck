@@ -1913,7 +1913,8 @@ agents: {
       geolocation: 'wants to know your location',
       clipboard: 'wants to read your clipboard',
       screen: 'wants to share your screen',
-      external: (app: string) => `wants to open ${app}`
+      external: (app: string) => `wants to open ${app}`,
+      popup: 'wants to open a new window'
     },
     allow: 'Allow',
     block: 'Block',

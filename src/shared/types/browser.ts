@@ -177,6 +177,7 @@ export type BrowserPermissionKind =
   | 'clipboard'
   | 'screen'
   | 'external'
+  | 'popup'
 
 /** A page asks for something only the user can allow. */
 export interface BrowserPermissionRequest {
