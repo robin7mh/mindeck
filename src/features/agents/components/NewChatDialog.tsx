@@ -10,10 +10,12 @@ import { useT } from '@/lib/i18n'
 import { useProjects } from '@/features/projects/store'
 import { useAssistant } from '../store'
 import { useAgents } from '../sessions'
+import { agentLine, signedOut } from '../hints'
 
 type Choice = AgentKind | 'assistant'
 
 function AgentCard({ a, chosen, onPick }: { a: AgentAvailability; chosen: boolean; onPick: () => void }) {
+  const t = useT()
   return (
     <button
       type="button"
@@ -27,10 +29,10 @@ function AgentCard({ a, chosen, onPick }: { a: AgentAvailability; chosen: boolea
     >
       <span className="flex items-center gap-1.5 font-sans text-[13px] font-semibold text-text-primary">
         <TerminalSquare size={13} className="text-cyan" /> {a.name}
-        {a.ready && <Check size={12} className="text-green" />}
+        {a.ready && !signedOut(a) && <Check size={12} className="text-green" />}
       </span>
       <span className="font-mono text-[10.5px] text-text-muted">
-        {a.ready ? [a.account, a.version && `v${a.version}`].filter(Boolean).join(' · ') : a.hint}
+        {agentLine(t, a)}
       </span>
     </button>
   )
@@ -46,6 +48,7 @@ export function NewChatDialog({ prompt: initialPrompt = '', onOpenSettings }: { 
   const t = useT()
   const { availability, detecting, busy, error, closeDialog, create, sessions } = useAgents()
   const assistantReady = !!useAssistant((s) => s.status?.configured)
+  const viaCloud = useAssistant((s) => s.status?.source === 'cloud')
   const projects = useProjects((s) => s.projects)
   const [choice, setChoice] = useState<Choice>()
   const [projectId, setProjectId] = useState(() => useProjects.getState().selectedId ?? projects[0]?.id ?? '')
@@ -120,7 +123,7 @@ export function NewChatDialog({ prompt: initialPrompt = '', onOpenSettings }: { 
                 <span className="flex items-center gap-1.5 font-sans text-[13px] font-semibold text-text-primary">
                   <Sparkles size={13} className="text-cyan" /> {t.agents.assistant}
                 </span>
-                <span className="font-mono text-[10.5px] text-text-muted">{assistantReady ? t.agents.apiKey : t.agents.needsKey}</span>
+                <span className="font-mono text-[10.5px] text-text-muted">{!assistantReady ? t.agents.needsKey : viaCloud ? t.agents.viaAccount : t.agents.apiKey}</span>
               </button>
             </div>
           )}

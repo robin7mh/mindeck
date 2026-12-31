@@ -9,7 +9,7 @@ import { onSystemAppearance, runtimeIcon, switchesDock, systemDark, type IconKin
 import { captureConsole, catchCrashes, Logger } from './main/lib/log'
 import { electronCipher, electronPlatform, secretsProtected } from './main/platform/electron'
 import { DesktopLifecycle, usingMindeck, type LifecycleLabels } from './main/platform/lifecycle'
-import { adoptLoginEnv } from './main/platform/loginEnv'
+import { adoptLoginEnv, withUserBin } from './main/platform/loginEnv'
 import { registerDesktopIpc } from './ipc/desktop.ipc'
 import { createCore, type Core } from './main/core/createCore'
 import { bindIpc } from './ipc/registry'
@@ -345,6 +345,7 @@ async function startCore(): Promise<void> {
   }
 
   await loginEnv
+  withUserBin()
   const cipher = await electronCipher()
   core = await createCore({
     mode: 'desktop',

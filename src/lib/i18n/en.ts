@@ -405,7 +405,7 @@ export const en = {
     tips: [
       { title: 'Command palette', body: '⌘K (Ctrl+K on Windows and Linux) or ⇧⌘P finds every module, command, setting, project, file and note. ⌘/ lists all shortcuts.' },
       { title: 'Agents', body: 'Agents → New chat starts Claude Code, Codex or Gemini in a project. They ask before they change anything.' },
-      { title: 'Command Deck', body: 'The bar at the bottom shows every running agent and what waits for your approval — from every module.' }
+      { title: 'Mindeck on your phone', body: 'Pair your phone under Settings → Remote access: terminal, agents, notes and approvals then come along with you.' }
     ],
     settingsCard: 'Setup',
     settingsHint: 'Language, coding agents, the first project and moving over from VS Code — step by step.',
@@ -477,6 +477,8 @@ export const en = {
     signOut: 'Sign out',
     checkAgain: 'Check again',
     webAccount: 'Account',
+    stuckTitle: 'No answer about your license',
+    stuckIntro: 'Mindeck Cloud has not confirmed your license yet. Try again. If that does not help, sign out and back in.',
     offlineTitle: 'Mindeck Cloud unreachable',
     offlineIntro: 'Checking your license needs an internet connection. Check it and try again.',
     followerTitle: 'Waiting for your computer',
@@ -915,7 +917,8 @@ agents: {
     agent: 'Agent',
     looking: 'Looking for your agents…',
     apiKey: 'API key',
-    needsKey: 'Needs an API key',
+    viaAccount: 'Through your Mindeck account',
+    needsKey: 'Sign in with your account or add an API key',
     keysInSettings: 'API keys and agent sign-in live in Settings →',
     project: 'Project',
     noProjectHint: 'Without a project, the agent works in an empty folder of its own (~/Mindeck/chats).',
@@ -2317,6 +2320,7 @@ agents: {
     remoteShells: (on: boolean) => `Remote shells: ${on ? 'allowed' : 'off'}.`,
     pairedDevices: 'Paired devices',
     pairDevice: 'Pair a device',
+    pairOff: 'You can pair a device once remote access is running. Turn it on below.',
     pairingQr: 'Pairing QR code',
     pairingHint: 'Scan with the phone camera, or open the address and enter the code. Valid 10 minutes, once.',
     pairingLocalOnly: 'Only this computer can connect right now. Turn on “Reachable on the local network” or “Reachable while away” to pair a phone.',
@@ -2451,6 +2455,12 @@ agents: {
     apiKey: 'Anthropic API key',
     needsKey: 'needs an API key',
     agentReady: 'Ready',
+    agentSignedOut: 'Not signed in',
+    agentHints: {
+      install: 'Install it, then check again.',
+      'sign-in': (command: string) => `Sign in once in a terminal: ${command}`,
+      'needs-node': 'Needs Node.js to connect to Mindeck.'
+    },
     agentMissing: 'Not installed',
     agentNotReady: 'Not set up',
     standingGrants: 'Standing approvals',

@@ -249,7 +249,7 @@ describe('Onboarding', () => {
     expect(screen.getByRole('img', { name: 'Animation: one module, then a second one next to it' })).toBeInTheDocument()
     expect(screen.getByText('Command palette')).toBeInTheDocument()
     expect(screen.getByText('Agents')).toBeInTheDocument()
-    expect(screen.getByText('Command Deck')).toBeInTheDocument()
+    expect(screen.getByText('Mindeck on your phone')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Skip setup' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Start working/ }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

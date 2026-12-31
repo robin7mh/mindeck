@@ -163,6 +163,7 @@ export function RemoteSection() {
           </button>
         )}
       </div>
+      {manage && server && !server.running && <p className="font-sans text-[12.5px] text-text-secondary">{s.pairOff}</p>}
       {server?.error && <p className="font-mono text-[12px] text-danger">{server.error}</p>}
       <PairingPanel />
 

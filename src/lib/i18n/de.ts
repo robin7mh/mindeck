@@ -396,7 +396,7 @@ export const de: Dict = {
     tips: [
       { title: 'Befehlspalette', body: '⌘K (Strg+K unter Windows und Linux) oder ⇧⌘P findet jedes Modul, jeden Befehl, jede Einstellung, Projekte, Dateien und Notizen. ⌘/ zeigt alle Tastenkürzel.' },
       { title: 'Agenten', body: 'Agenten → Neuer Chat startet Claude Code, Codex oder Gemini in einem Projekt. Sie fragen, bevor sie etwas ändern.' },
-      { title: 'Command Deck', body: 'Die Leiste unten zeigt jeden laufenden Agenten und was auf deine Freigabe wartet — in jedem Modul.' }
+      { title: 'Mindeck auf dem Handy', body: 'Unter Einstellungen → Fernzugriff koppelst du dein Handy: Terminal, Agenten, Notizen und Freigaben sind dann auch unterwegs dabei.' }
     ],
     settingsCard: 'Einrichtung',
     settingsHint: 'Sprache, Coding-Agenten, erstes Projekt und Umzug aus VS Code — Schritt für Schritt.',
@@ -467,6 +467,8 @@ export const de: Dict = {
     signOut: 'Abmelden',
     checkAgain: 'Erneut prüfen',
     webAccount: 'Konto',
+    stuckTitle: 'Keine Antwort zu deiner Lizenz',
+    stuckIntro: 'Mindeck Cloud hat deine Lizenz noch nicht bestätigt. Versuch es noch einmal. Hilft das nicht, melde dich ab und wieder an.',
     offlineTitle: 'Mindeck Cloud nicht erreichbar',
     offlineIntro: 'Für die Lizenzprüfung braucht Mindeck eine Internetverbindung. Prüfe sie und versuch es noch einmal.',
     followerTitle: 'Wartet auf deinen Computer',
@@ -898,7 +900,8 @@ agents: {
     agent: 'Agent',
     looking: 'Suche deine Agents …',
     apiKey: 'API-Key',
-    needsKey: 'Braucht einen API-Key',
+    viaAccount: 'Über dein Mindeck-Konto',
+    needsKey: 'Mit Konto anmelden oder API-Key eintragen',
     keysInSettings: 'API-Keys und Agent-Anmeldung findest du in den Einstellungen →',
     project: 'Projekt',
     noProjectHint: 'Ohne Projekt arbeitet der Agent in einem eigenen, leeren Ordner (~/Mindeck/chats).',
@@ -2286,6 +2289,7 @@ agents: {
     remoteShells: (on) => `Remote-Shells: ${on ? 'erlaubt' : 'aus'}.`,
     pairedDevices: 'Gekoppelte Geräte',
     pairDevice: 'Gerät koppeln',
+    pairOff: 'Koppeln geht, sobald der Fernzugriff läuft. Schalte ihn weiter unten ein.',
     pairingQr: 'Kopplungs-QR-Code',
     pairingHint: 'Mit der Handykamera scannen oder die Adresse öffnen und den Code eingeben. 10 Minuten gültig, einmalig.',
     pairingLocalOnly: 'Gerade kann sich nur dieser Computer verbinden. Schalte „Im lokalen Netzwerk erreichbar“ oder „Unterwegs erreichbar“ ein, um ein Handy zu koppeln.',
@@ -2419,6 +2423,12 @@ agents: {
     apiKey: 'Anthropic-API-Schlüssel',
     needsKey: 'braucht API-Schlüssel',
     agentReady: 'Bereit',
+    agentSignedOut: 'Nicht angemeldet',
+    agentHints: {
+      install: 'Installiere ihn und prüfe dann erneut.',
+      'sign-in': (command) => `Melde dich einmal im Terminal an: ${command}`,
+      'needs-node': 'Braucht Node.js für die Verbindung mit Mindeck.'
+    },
     agentMissing: 'Nicht installiert',
     agentNotReady: 'Nicht eingerichtet',
     standingGrants: 'Dauerhafte Freigaben',

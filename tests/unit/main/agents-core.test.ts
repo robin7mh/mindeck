@@ -39,9 +39,9 @@ describe('detectAgents', () => {
       })
     )
     expect(list).toEqual([
-      { kind: 'claude-code', name: 'Claude Code', installed: true, version: '2.1.287', signedIn: true, account: 'Max plan', ready: true, hint: undefined },
-      { kind: 'codex', name: 'Codex', installed: true, version: '0.98.0', signedIn: false, account: 'Your own sign-in', ready: true, hint: undefined },
-      { kind: 'gemini', name: 'Gemini CLI', installed: false, ready: false, hint: 'Not installed (gemini)' }
+      { kind: 'claude-code', name: 'Claude Code', installed: true, version: '2.1.287', signedIn: true, account: 'Max plan', ready: true },
+      { kind: 'codex', name: 'Codex', installed: true, version: '0.98.0', signedIn: false, ready: true },
+      { kind: 'gemini', name: 'Gemini CLI', installed: false, ready: false, hint: 'Not installed (gemini)', hintCode: 'install' }
     ])
   })
 
@@ -51,11 +51,11 @@ describe('detectAgents', () => {
     expect((await run(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })))[0].account).toBe('Claude account')
     expect((await run(JSON.stringify({ loggedIn: true, authMethod: 'api_key' })))[0].account).toBe('API key')
     const out = (await run(JSON.stringify({ loggedIn: false, authMethod: 'none' })))[0]
-    expect(out).toMatchObject({ signedIn: false, account: undefined, ready: false, hint: 'Sign in once: claude auth login' })
+    expect(out).toMatchObject({ signedIn: false, account: undefined, ready: false, hint: 'Sign in once: claude auth login', hintCode: 'sign-in' })
     const broken = await run(new Error('exit 1'))
     expect(broken[0]).toMatchObject({ installed: true, signedIn: false, ready: false })
-    expect(broken[1]).toMatchObject({ installed: true, ready: false, hint: 'Needs Node.js (npx) for the ACP adapter' })
-    expect(broken[2]).toMatchObject({ ready: true, version: '0.5.0', hint: undefined })
+    expect(broken[1]).toMatchObject({ installed: true, ready: false, hint: 'Needs Node.js (npx) for the ACP adapter', hintCode: 'needs-node' })
+    expect(broken[2]).toMatchObject({ ready: true, version: '0.5.0' })
     expect((await detectAgents(probe({}))).every((a) => !a.installed)).toBe(true)
     // a configured binary is probed (quoted) instead of `claude`
     expect((await detectAgents(probe({ "'/opt/my claude' --version": '3.0.0' }), '/opt/my claude'))[0]).toMatchObject({ installed: true, version: '3.0.0' })

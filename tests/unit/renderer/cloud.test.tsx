@@ -358,6 +358,26 @@ describe('CloudScreen', () => {
     expect(screen.getByText('Zahlung angefochten – Lizenz pausiert')).toBeInTheDocument()
   })
 
+  it('offers a way on when no answer about the license comes', async () => {
+    vi.useFakeTimers()
+    try {
+      const bridge = installBridge({ 'cloud:refresh': () => locked('checking'), 'cloud:logout': () => locked('signed_out') })
+      show(locked('checking'))
+      act(() => void vi.advanceTimersByTime(9_900))
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      act(() => void vi.advanceTimersByTime(200))
+      expect(screen.getByText('No answer about your license')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      expect(bridge.invoke).toHaveBeenCalledWith('cloud:refresh', undefined)
+      await act(async () => {})
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      expect(bridge.invoke).toHaveBeenCalledWith('cloud:logout', undefined)
+      await act(async () => {})
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('waits while checking; keeps buttons off while busy; works without a known account', () => {
     installBridge()
     const { rerender } = show(locked('checking'))

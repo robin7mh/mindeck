@@ -290,7 +290,7 @@ vi.mock('../../../electron/main/platform/electron', () => ({
   electronCipher: async () => ({ kind: 'cipher' }),
   secretsProtected: () => true
 }))
-vi.mock('../../../electron/main/platform/loginEnv', () => ({ adoptLoginEnv: () => h.loginEnv() }))
+vi.mock('../../../electron/main/platform/loginEnv', () => ({ adoptLoginEnv: () => h.loginEnv(), withUserBin: () => {} }))
 vi.mock('../../../electron/ipc/registry', () => ({ bindIpc: h.bound }))
 vi.mock('../../../electron/main/platform/sessionGuard', () => ({ guardSession: h.guard }))
 vi.mock('../../../electron/main/platform/browser/host', () => ({ createBrowserHost: (...a: unknown[]) => (h.createHost(...a), h.host) }))

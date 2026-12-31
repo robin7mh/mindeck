@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CirclePause, Hourglass, Loader2, LogOut, MailCheck, Monitor, RefreshCw, UserRound, WifiOff } from 'lucide-react'
+import { CircleAlert, CirclePause, Hourglass, Loader2, LogOut, MailCheck, Monitor, RefreshCw, UserRound, WifiOff } from 'lucide-react'
 import type { CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { TechLabel } from '@/components/ui/TechLabel'
@@ -40,8 +40,27 @@ function Frame({ children, overlay }: { children: ReactNode; overlay?: boolean }
   )
 }
 
-function Checking() {
+/** After this long without an answer about the license, waiting alone won't help. */
+const STUCK_MS = 10_000
+
+/** Waiting for the license — and, when no answer comes, a way on instead of an endless spinner. */
+function Checking({ email, retry }: { email?: string; retry: () => void }) {
   const t = useT()
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setStuck(true), STUCK_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+  if (stuck)
+    return (
+      <Locked
+        icon={CircleAlert}
+        title={t.cloud.stuckTitle}
+        intro={t.cloud.stuckIntro}
+        email={email}
+        primary={{ label: t.cloud.checkAgain, icon: RefreshCw, run: retry }}
+      />
+    )
   return (
     <div className="flex items-center justify-center gap-2 font-mono text-[12px] text-text-muted">
       <Loader2 size={14} className="animate-spin text-cyan" /> {t.cloud.checking}
@@ -184,7 +203,7 @@ export function CloudScreen({ status, overlay }: { status: CloudStatus; overlay?
       />
     )
   } else {
-    body = <Checking />
+    body = <Checking email={status.account?.email} retry={refresh} />
   }
   return <Frame overlay={overlay}>{body}</Frame>
 }

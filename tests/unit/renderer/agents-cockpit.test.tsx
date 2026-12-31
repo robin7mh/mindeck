@@ -454,6 +454,9 @@ describe('NewChatDialog', () => {
     await act(settle)
     expect(screen.getByRole('button', { name: /Mindeck Assistant/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('Sign in once: claude auth login')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Mindeck Assistant/ })).toHaveTextContent('API key')
+    act(() => useAssistant.setState((st) => ({ status: { ...st.status!, source: 'cloud' } })))
+    expect(screen.getByRole('button', { name: /Mindeck Assistant/ })).toHaveTextContent('Through your Mindeck account')
     expect(screen.queryByLabelText('Own working folder')).toBeNull()
     choose('Project', 'No project') // "No project" exists for the assistant
     fireEvent.click(screen.getByText('Start'))
