@@ -19,6 +19,7 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "mail:agents",
     "mail:allowImages",
     "mail:attach",
+    "mail:attachPiece",
     "mail:attachmentRead",
     "mail:cancelAssist",
     "mail:compose",

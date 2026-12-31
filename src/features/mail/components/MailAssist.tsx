@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Bot, Loader2, NotebookPen, PenLine, Sparkles, X, type LucideIcon } from 'lucide-react'
 import { ipc } from '@shared/ipc/client'
-import type { MailEnvelope, MailRule } from '@shared/types/mail'
+import { ruleFor, ruleKey, type MailEnvelope, type MailRule } from '@shared/types/mail'
 import type { ModuleId } from '@/types'
 import { Markdown } from '@/components/ui/Markdown'
 import { Select } from '@/components/ui/Select'
@@ -14,22 +14,6 @@ import { mailError, useMail } from '../store'
 
 const action =
   'flex h-7 items-center gap-1.5 rounded-md px-2 font-sans text-[12px] text-text-secondary transition-colors hover:bg-elevated/60 hover:text-text-primary disabled:opacity-40'
-
-/** Mailboxes anyone can have: there a rule holds for the address, elsewhere for the whole company. */
-const PUBLIC = /^(gmail|googlemail|outlook|hotmail|live|msn|icloud|me|mac|yahoo|web|gmx|t-online|freenet|posteo|mailbox|proton|protonmail|aol)\.[a-z.]+$/
-
-/** What a rule made from this sender holds for. */
-export function ruleKey(address: string): string {
-  const key = address.toLowerCase()
-  const domain = key.slice(key.lastIndexOf('@') + 1)
-  return PUBLIC.test(domain) ? key : `@${domain}`
-}
-
-/** The rule that counts for a sender: the address's own, else its domain's (as the core decides). */
-export function ruleFor(rules: MailRule[], address?: string): MailRule | undefined {
-  const key = address?.toLowerCase()
-  return key ? (rules.find((r) => r.from === key) ?? rules.find((r) => r.from === key.slice(key.lastIndexOf('@')))) : undefined
-}
 
 /**
  * What Mindeck does with a mail beyond mail: the conversation in short, a first version of

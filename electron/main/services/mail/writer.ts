@@ -22,6 +22,9 @@ export const UNDO_MS = 10_000
 export const UPLOAD_MS = 5_000
 /** A mail's attachments together. */
 export const MAX_ATTACHMENTS = 25 * 1024 * 1024
+/** Pieces of a file nobody goes on sending are kept this long. */
+export const UPLOAD_GONE_MS = 10 * 60_000
+const sizeOf = (pieces: Buffer[]): number => pieces.reduce((n, p) => n + p.length, 0)
 /** Not sent for a reason that passes: sent again by itself once the account is back. */
 const PASSING = new Set(['mail-unreachable', 'mail-timeout'])
 /** Their SMTP server puts what it sends into Sent itself: no copy of ours (it would be there twice). */
@@ -100,6 +103,8 @@ export class MailWriter {
   private outboxRead = true
   private timers = new Map<string, NodeJS.Timeout>()
   private uploadTimers = new Map<string, NodeJS.Timeout>()
+  /** Files on their way here in pieces, by the sender's id. */
+  private arriving = new Map<string, { draftId: string; pieces: Buffer[]; timer: NodeJS.Timeout }>()
   private uploads = new Map<string, Promise<void>>()
   /** Drafts the user changed (one only opened and closed again is not kept). */
   private edited = new Set<string>()
@@ -274,10 +279,34 @@ export class MailWriter {
     return view(next)
   }
 
-  async attach(draftId: string, filename: string, contentType: string | undefined, data: string): Promise<MailDraftAttachment> {
+  /** A big file from another device comes in pieces, in order; `attach` brings the last one. */
+  attachPiece(draftId: string, upload: string, offset: number, data: string): void {
     this.draft(draftId)
     this.notGoing(draftId)
-    return this.addAttachment(draftId, filename, contentType, Buffer.from(data, 'base64'))
+    const before = offset === 0 ? [] : this.takePieces(draftId, upload)
+    const pieces = [...before, Buffer.from(data, 'base64')]
+    if (sizeOf(before) !== offset) throw mailError('mail-file', 'The pieces of the file do not fit together')
+    if (sizeOf(pieces) > MAX_ATTACHMENTS) throw mailError('mail-too-large', 'The attachments of a mail are 25 MB together at most')
+    clearTimeout(this.arriving.get(upload)?.timer)
+    // The device went away in the middle: what came is dropped.
+    this.arriving.set(upload, { draftId, pieces, timer: setTimeout(() => this.arriving.delete(upload), UPLOAD_GONE_MS) })
+  }
+
+  /** The pieces that came so far; they are the caller's now. */
+  private takePieces(draftId: string, upload: string): Buffer[] {
+    const found = this.arriving.get(upload)
+    if (found?.draftId !== draftId) throw mailError('mail-file', 'The pieces of the file are no longer there')
+    clearTimeout(found.timer)
+    this.arriving.delete(upload)
+    return found.pieces
+  }
+
+  /** A file for the draft, whole — or its last piece (`upload`: the ones before it). */
+  async attach(draftId: string, filename: string, contentType: string | undefined, data: string, upload?: string): Promise<MailDraftAttachment> {
+    this.draft(draftId)
+    this.notGoing(draftId)
+    const before = upload === undefined ? [] : this.takePieces(draftId, upload)
+    return this.addAttachment(draftId, filename, contentType, Buffer.concat([...before, Buffer.from(data, 'base64')]))
   }
 
   /** A file of this machine (dropped, picked): a file, readable, not too big. */
@@ -546,7 +575,9 @@ export class MailWriter {
 
   dispose(): void {
     for (const t of [...this.timers.values(), ...this.uploadTimers.values()]) clearTimeout(t)
+    for (const { timer } of this.arriving.values()) clearTimeout(timer)
     this.timers.clear()
     this.uploadTimers.clear()
+    this.arriving.clear()
   }
 }

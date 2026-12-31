@@ -273,7 +273,10 @@ describe('mail against a real IMAP server', () => {
       const account = await mail.addAccount({ email: 'testuser@example.com', password: 'testpass', username: 'testuser', name: 'Test', ...servers(), imap: { host: 'localhost', port: plain.address().port, security: 'tls' } })
       await vi.waitFor(() => expect(mail.accounts()[0].status.syncedAt).toBeGreaterThan(0), { timeout: 10_000 })
       const draft = await mail.compose({ accountId: account.id })
-      await mail.attach(draft.id, 'Übersicht.txt', 'text/plain', Buffer.from('Zahlen für März').toString('base64'))
+      // In two pieces, as a phone sends a big one — cut in the middle of the ü.
+      const bytes = Buffer.from('Zahlen für März')
+      mail.attachPiece(draft.id, 'u1', 0, bytes.subarray(0, 9).toString('base64'))
+      await mail.attach(draft.id, 'Übersicht.txt', 'text/plain', bytes.subarray(9).toString('base64'), 'u1')
       await mail.saveDraft({ id: draft.id, to: [{ name: 'Jörg Müller', address: 'joerg@example.org' }], bcc: [{ address: 'chef@example.org' }], subject: 'Grüße aus Köln', text: 'Hallo **Jörg**', close: true })
       await vi.waitFor(() => expect(plain.getMailbox('Entwuerfe').messages).toHaveLength(1), { timeout: 5000 })
       // Changed once more: the copy is replaced, found without UIDPLUS.

@@ -27,7 +27,7 @@ import type {
   MailServer,
   MailSignInRequest
 } from '@shared/types/mail'
-import { MAIL_AGENTS, MAIL_CHUNK } from '@shared/types/mail'
+import { MAIL_AGENTS, MAIL_CHUNK, ruleFor } from '@shared/types/mail'
 import type { PushNotice } from '@shared/types/cloud'
 import { writeAtomic } from '../../lib/writeAtomic'
 import { AccountSync } from './AccountSync'
@@ -279,10 +279,7 @@ export class MailService {
 
   /** The project a sender's mail belongs to: by the address, else by its domain. */
   projectOf(address?: string): string | undefined {
-    const key = address?.toLowerCase()
-    if (!key) return undefined
-    const rule = this.mailRules.find((r) => r.from === key) ?? this.mailRules.find((r) => r.from === key.slice(key.lastIndexOf('@')))
-    return rule?.projectId
+    return ruleFor(this.mailRules, address)?.projectId
   }
 
   /** The projects' mail (one project's, or all): each conversation once, newest first. */
@@ -796,8 +793,12 @@ export class MailService {
     return this.writer.saveDraft(update)
   }
 
-  attach(draftId: string, filename: string, contentType: string | undefined, data: string): Promise<MailDraftAttachment> {
-    return this.writer.attach(draftId, filename, contentType, data)
+  attachPiece(draftId: string, upload: string, offset: number, data: string): void {
+    this.writer.attachPiece(draftId, upload, offset, data)
+  }
+
+  attach(draftId: string, filename: string, contentType: string | undefined, data: string, upload?: string): Promise<MailDraftAttachment> {
+    return this.writer.attach(draftId, filename, contentType, data, upload)
   }
 
   attachFile(draftId: string, path: string): Promise<MailDraftAttachment> {

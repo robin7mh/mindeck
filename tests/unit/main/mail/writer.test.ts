@@ -10,7 +10,7 @@ import { mailError } from '../../../../electron/main/services/mail/errors'
 import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
 import { parseMessage } from '../../../../electron/main/services/mail/parse'
 import type { SmtpEnvelope } from '../../../../electron/main/services/mail/types'
-import { SENT_LATER_MS, MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
+import { SENT_LATER_MS, MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_GONE_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
 import { rawMail } from './fixtures'
 
 const account = (extra: Partial<StoredAccount> = {}): StoredAccount => ({
@@ -412,6 +412,32 @@ describe('MailWriter', () => {
     await expect(w.attach('nope', 'a', undefined, '')).rejects.toMatchObject({ code: 'mail-draft-gone' })
     await expect(w.attachFile('nope', file)).rejects.toMatchObject({ code: 'mail-draft-gone' })
     expect((await w.saveDraft({ id: draft.id })).attachments).toHaveLength(2)
+  })
+
+  it('takes a big file in pieces, in order, for its own draft only — and forgets one nobody finishes', async () => {
+    const w = await make()
+    const draft = await w.compose({})
+    const other = await w.compose({})
+    const b64 = (s: string) => Buffer.from(s).toString('base64')
+    w.attachPiece(draft.id, 'u1', 0, b64('left over'))
+    // From the start again: what came before is gone.
+    w.attachPiece(draft.id, 'u1', 0, b64('eins '))
+    w.attachPiece(draft.id, 'u1', 5, b64('zwei '))
+    const file = await w.attach(draft.id, 'a.txt', undefined, b64('drei'), 'u1')
+    expect(file).toMatchObject({ filename: 'a.txt', size: 14 })
+    expect(await readFile(join(dir, 'drafts', draft.id, 'files', file.id), 'utf8')).toBe('eins zwei drei')
+    // Used up; a gap; another draft's; too much; one that broke off.
+    await expect(w.attach(draft.id, 'a.txt', undefined, '', 'u1')).rejects.toMatchObject({ code: 'mail-file' })
+    w.attachPiece(draft.id, 'u2', 0, b64('eins'))
+    expect(() => w.attachPiece(draft.id, 'u2', 9, b64('x'))).toThrow('do not fit')
+    w.attachPiece(draft.id, 'u3', 0, b64('eins'))
+    await expect(w.attach(other.id, 'a.txt', undefined, '', 'u3')).rejects.toMatchObject({ code: 'mail-file' })
+    expect(() => w.attachPiece(draft.id, 'u4', 0, Buffer.alloc(MAX_ATTACHMENTS + 1).toString('base64'))).toThrow('25 MB')
+    await vi.advanceTimersByTimeAsync(UPLOAD_GONE_MS)
+    await expect(w.attach(draft.id, 'a.txt', undefined, '', 'u3')).rejects.toMatchObject({ code: 'mail-file' })
+    expect(() => w.attachPiece('nope', 'u5', 0, '')).toThrow()
+    w.attachPiece(draft.id, 'u6', 0, b64('x'))
+    w.dispose()
   })
 
   it('sending is held back by a timer for Undo — a clock that jumps changes nothing; then SMTP, the copy in Sent with Bcc, the draft gone', async () => {

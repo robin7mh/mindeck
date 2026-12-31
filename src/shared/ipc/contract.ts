@@ -708,8 +708,10 @@ export interface IpcChannels {
   'mail:compose': { request: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }; response: MailDraft }
   /** Saved here at once, in the Drafts folder a moment later (at once with `close`). */
   'mail:saveDraft': { request: MailDraftUpdate; response: MailDraft }
-  /** A file for the draft, its bytes as base64. */
-  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string }; response: MailDraftAttachment }
+  /** A file for the draft, its bytes as base64 — or its last piece (`upload`: what the ones before it came as). */
+  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string; upload?: string }; response: MailDraftAttachment }
+  /** A piece of a file bigger than MAIL_CHUNK, from another device; in order, `upload` is the sender's own id for the file. */
+  'mail:attachPiece': { request: { draftId: string; upload: string; offset: number; data: string }; response: void }
   /** A file of this machine for the draft (dropped from Finder, Files or the editor). */
   'mail:attachFile': { request: { draftId: string; path: string }; response: MailDraftAttachment }
   /** The draft gone — here and in the Drafts folder. */
@@ -1216,6 +1218,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:compose': 'admin',
   'mail:saveDraft': 'admin',
   'mail:attach': 'admin',
+  'mail:attachPiece': 'admin',
   // A path of this machine: from the desktop only (a phone sends the file's bytes).
   'mail:attachFile': 'desktop',
   'mail:discardDraft': 'admin',

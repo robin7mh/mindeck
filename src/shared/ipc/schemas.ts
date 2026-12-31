@@ -718,8 +718,10 @@ export const REQUEST_SCHEMAS: Schemas = {
     draftId: id,
     filename: z.string().trim().min(1).max(255),
     contentType: z.string().max(200).regex(/^[\w.+-]+\/[\w.+-]+$/).optional(),
-    data: z.string().max(35_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/)
+    data: z.string().max(35_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    upload: id.optional()
   }),
+  'mail:attachPiece': z.object({ draftId: id, upload: id, offset: z.number().int().min(0).max(26_214_400), data: z.string().min(1).max(6_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/) }),
   'mail:attachFile': z.object({ draftId: id, path: z.string().min(1).max(4096) }),
   'mail:discardDraft': z.object({ id }),
   'mail:send': mailDraftUpdate,

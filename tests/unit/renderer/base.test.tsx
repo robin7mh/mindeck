@@ -413,8 +413,8 @@ describe('data & shared constants', () => {
     ])) {
       expect(Object.keys(mod)).toEqual([])
     }
-    // the mail types come with how much of an attachment one piece for the phone holds, and which agents may be given mail
-    expect(Object.keys(await import('@shared/types/mail')).sort()).toEqual(['MAIL_AGENTS', 'MAIL_CHUNK'])
+    // the mail types come with how much of an attachment one piece for the phone holds, which agents may be given mail, and whose mail is which project's
+    expect(Object.keys(await import('@shared/types/mail')).sort()).toEqual(['MAIL_AGENTS', 'MAIL_CHUNK', 'ruleFor', 'ruleKey'])
     // the agents' types come with where a plan stands
     expect(Object.keys(await import('@shared/types/agents'))).toEqual(['planPhase'])
     // the Terminal's types come with its defaults and bounds

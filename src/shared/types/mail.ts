@@ -188,7 +188,7 @@ export interface MailAttachmentChunk {
   eof: boolean
 }
 
-/** The most a `mail:attachmentRead` moves at once (a remote answer stays well below 8 MB). */
+/** The most one `mail:attachmentRead`, `mail:attachPiece` or `mail:attach` moves between devices (a request stays well below the core's 8 MB). */
 export const MAIL_CHUNK = 4 * 1024 * 1024
 
 /** Pushes for new mail to the phone: on or off, and whether they show the sender and subject. */
@@ -208,6 +208,22 @@ export type MailAgent = (typeof MAIL_AGENTS)[number]
 export interface MailRule {
   from: string
   projectId: string
+}
+
+/** Mailboxes anyone can have: there a rule holds for the address, elsewhere for the whole company. */
+const PUBLIC_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|icloud|me|mac|yahoo|web|gmx|t-online|freenet|posteo|mailbox|proton|protonmail|aol)\.[a-z.]+$/
+
+/** What a rule made from this sender holds for. */
+export function ruleKey(address: string): string {
+  const key = address.toLowerCase()
+  const domain = key.slice(key.lastIndexOf('@') + 1)
+  return PUBLIC_MAIL.test(domain) ? key : `@${domain}`
+}
+
+/** The rule that counts for a sender: the address's own, else its domain's. */
+export function ruleFor(rules: MailRule[], address?: string): MailRule | undefined {
+  const key = address?.toLowerCase()
+  return key ? (rules.find((r) => r.from === key) ?? rules.find((r) => r.from === key.slice(key.lastIndexOf('@')))) : undefined
 }
 
 /** A project's mail: the newest message of each conversation with its people. */
