@@ -144,6 +144,15 @@ describe('MailAssist', () => {
     expect(useAgents.getState().dialog?.prompt).toContain('(unknown sender)')
   })
 
+  it('asks for the projects when Mail is the first module opened', async () => {
+    useProjects.setState({ projects: [] })
+    installBridge({ 'projects:list': () => [project('p9')] })
+    render(<MailAssist env={mail} />)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    await settle()
+    expect(screen.getByRole('combobox', { name: 'This sender’s project' })).toBeInTheDocument()
+  })
+
   it('assigns the sender to a project, and takes it back', async () => {
     let rules: MailRule[] = []
     const setRule = vi.fn(({ from, projectId }: { from: string; projectId: string | null }): unknown => (rules = projectId ? [{ from, projectId }] : []))

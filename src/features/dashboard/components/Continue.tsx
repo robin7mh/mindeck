@@ -84,8 +84,11 @@ interface Row {
   turn?: boolean
 }
 
+/** Not loaded yet. */
+const NO_PROJECTS: Project[] = []
+
 /** What a row says. */
-function describe(item: ResumeItem, t: Dict): Row {
+function describe(item: ResumeItem, t: Dict, projects: Project[]): Row {
   const r = t.dashboard.resume
   if (item.type === 'project') {
     const { name, git } = item.project
@@ -96,8 +99,8 @@ function describe(item: ResumeItem, t: Dict): Row {
   if (item.type === 'terminal') return { title: item.program, detail: `${r.terminal} · ${item.terminal.title}`, state: r.running, tone }
   if (item.type === 'mail') {
     const { mail, projectId } = item.item
-    const project = useProjects.getState().projects.find((p) => p.id === projectId)?.name
-    return { title: mail.subject || t.mail.noSubject, detail: [mail.from!.name || mail.from!.address, project].filter(Boolean).join(' · '), state: r.unanswered, tone, turn: true }
+    const project = projects.find((p) => p.id === projectId)!.name
+    return { title: mail.subject || t.mail.noSubject, detail: `${mail.from!.name || mail.from!.address} · ${project}`, state: r.unanswered, tone, turn: true }
   }
   const turn = item.state === 'approval' || item.state === 'waiting' || item.state === 'error'
   if (item.type === 'chat') return { title: item.approval.summary, detail: item.approval.agentName, state: r.approval, tone, turn }
@@ -175,7 +178,8 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
   const approvals = useAssistant((s) => s.pending)
   const terminals = useShells(active)
   const mail = useProjectMail(active)
-  const { items, more } = useMemo(() => resumeList({ sessions, approvals, terminals, projects: projects ?? [], mail }), [sessions, approvals, terminals, projects, mail])
+  const known = projects ?? NO_PROJECTS
+  const { items, more } = useMemo(() => resumeList({ sessions, approvals, terminals, projects: known, mail }), [sessions, approvals, terminals, known, mail])
 
   return (
     <section aria-label={r.title} className="@container rounded-lg border border-hud/45 bg-surface px-5 pb-2.5 pt-4 pane-short:px-3.5 pane-short:pb-1 pane-short:pt-1.5">
@@ -210,7 +214,7 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
       <ul style={{ '--rows': RESUME_ROWS } as CSSProperties} className="min-h-[calc(var(--rows)*39px)] pane-short:min-h-[calc(var(--rows)*33px)]">
         {items.map((item) => (
           <li key={item.key} className="border-t border-hud/35">
-            <ResumeRow row={describe(item, t)} at={item.type === 'terminal' ? undefined : item.at} action={(turn) => (turn ? r.look : r.go)} onOpen={() => void openItem(item, onNavigate)} />
+            <ResumeRow row={describe(item, t, known)} at={item.type === 'terminal' ? undefined : item.at} action={(turn) => (turn ? r.look : r.go)} onOpen={() => void openItem(item, onNavigate)} />
           </li>
         ))}
         {projects && !items.length && <li className="border-t border-hud/35 py-3 font-sans text-[13px] text-text-secondary">{r.empty}</li>}

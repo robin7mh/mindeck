@@ -51,6 +51,11 @@ export function MailAssist({ env, onNavigate }: { env: MailEnvelope; onNavigate?
   // Gone from the screen while the model works: it stops.
   const working = useRef(false)
 
+  // Mail may be the first module opened: nobody has asked for the projects yet.
+  useEffect(() => {
+    if (!useProjects.getState().projects.length) void useProjects.getState().load()
+  }, [])
+
   useEffect(() => {
     void ipc('mail:rules').then((list) => setRules(list ?? []), () => {})
     return () => {

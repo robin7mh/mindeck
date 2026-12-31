@@ -267,7 +267,6 @@ describe('Continue with mail', () => {
     const route = vi.fn(() => mail)
     const bridge = installBridge({ 'terminal:list': () => [], 'mail:projects': route })
     const projects = [project('p', 5)]
-    useProjects.setState({ projects })
     const go = vi.fn()
     const view = render(<Continue projects={projects} onNavigate={go} active />)
     await settle()

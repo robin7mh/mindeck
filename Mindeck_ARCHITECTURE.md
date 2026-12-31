@@ -468,6 +468,7 @@ Everything Mindeck keeps lives under one user-visible root, **`~/Mindeck/`** (ov
 |---|---|---|---|
 | Markdown vault | `~/Mindeck/vault` (default; configurable via settings) | the memory notes, Obsidian-compatible (§12.3) | **is** the source of truth |
 | JSON | `~/Mindeck/data/` | `settings.json`, `projects.json`, `context/<id>.json`, `agents/`, `conversations/`, `grants.json`, `runs.json` | context cache: yes |
+| Mail | `~/Mindeck/data/mail/` | accounts, message cache, drafts, waiting mail, settings (§12.11) | message cache: yes |
 | JSON lines | `~/Mindeck/data/events.jsonl` | the activity log, newest 1000 events (compacted at 2000) | no — history |
 | safeStorage | OS keychain | LLM API keys (P6) | — |
 
@@ -687,3 +688,13 @@ Phase 1 of [`docs/ANYWHERE_PLAN.md`](docs/ANYWHERE_PLAN.md): the phone reaches t
   - Allowed only with remote shells, only to loopback, never the core's own ports. The tunnels end with the device or the shells.
   - The phone listens on the same port and its browser loads `localhost:<port>`, so module scripts and HMR sockets work unchanged.
 - **Phone:** a native loopback forwarder (`mindeck-net`) carries both, the relay and the tunnels. Wi-Fi and relay are raced (`link.ts`), and a switch moves the transport's base URL with replay (`RemoteTransport.reconnect`).
+
+### 12.11 Mail (2027-01-01)
+
+Plan, decisions and what is still open: [`docs/MAIL_PLAN.md`](docs/MAIL_PLAN.md).
+
+- **`MailService`** (`electron/main/services/mail/`): IMAP (`imapflow`) and SMTP (`nodemailer`) per account, TLS only. Sign-in with a password or with Google/Microsoft in the system browser (`oauth.ts`: loopback + PKCE, XOAUTH2). Credentials are encrypted in the core and never part of an answer.
+- **Persistence:** `~/Mindeck/data/mail/` (0600 in 0700). The cache can be fetched again from the server; drafts, waiting mail and `settings.json` (images, agents, sender → project) cannot.
+- **Access:** `admin` — the desktop and the owner's devices. Adding accounts, signing in and turning mail on for an agent: the desktop only.
+- **Agents** (`ai/tools/mail.ts`): offered per agent, off by default. Mail reaches a model as untrusted data; `mail_send` is `execute` and asked every time with the whole mail. `MailAssist` (summary, reply) gives the model no tools.
+- **Limit:** a coding agent with a shell runs as the user and can read the cache files itself.
