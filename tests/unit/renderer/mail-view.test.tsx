@@ -100,6 +100,17 @@ describe('MailView', () => {
     expect(head('b@example.com')).toHaveAttribute('aria-expanded', 'true')
   })
 
+  it('a sign-in that no longer counts leads to signing in again', async () => {
+    mailbox([account({ id: 'a', email: 'a@gmail.com', oauth: 'google', status: { state: 'error', error: 'mail-signin' } })], { a: [inboxOf('a')] }, [])
+    render(<MailView />)
+    await settle()
+    expect(screen.getByText('Your sign-in no longer counts — sign in again.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    expect(useMail.getState().setup).toBe('a')
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument()
+  })
+
   it('shows All Inboxes, each account’s folders and how it is doing', async () => {
     const accounts = [
       account({ id: 'a', hint: 'gmail-app-password' }),

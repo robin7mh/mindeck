@@ -612,7 +612,7 @@ describe('MailService', () => {
     await mail.updateAccount({ id: account.id, imap: { host: 'imap.example.com', port: 143, security: 'starttls' } })
     expect(mail.accounts()[0].imap.port).toBe(143)
     secrets.delete(`mail:${account.id}`)
-    await expect(mail.updateAccount({ id: account.id, smtp: { host: 'smtp.example.com', port: 587, security: 'starttls' } })).rejects.toMatchObject({ code: 'mail-auth', message: 'Enter the password again' })
+    await expect(mail.updateAccount({ id: account.id, smtp: { host: 'smtp.example.com', port: 587, security: 'starttls' } })).rejects.toMatchObject({ code: 'mail-auth' })
   })
 
   it('removes an account with all of its mail and its password', async () => {

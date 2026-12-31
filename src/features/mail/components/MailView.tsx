@@ -76,7 +76,12 @@ function StatusLine({ account }: { account: MailAccount }) {
         {status.error && status.state !== 'connecting' ? (m.errors[status.error] ?? m.status[status.state]) : m.status[status.state]}
       </span>
       {bad && account.hint && <span className="text-text-muted">{m.hints[account.hint]}</span>}
-      {status.state !== 'connecting' && (
+      {status.error === 'mail-signin' && (
+        <button type="button" onClick={() => useMail.setState({ setup: account.id, compose: undefined })} className="self-start font-semibold text-cyan hover:underline">
+          {m.setup.again}
+        </button>
+      )}
+      {status.state !== 'connecting' && status.error !== 'mail-signin' && (
         <button type="button" onClick={() => void ipc('mail:sync', { accountId: account.id }).catch(() => {})} className="self-start text-cyan hover:underline">
           {m.retry}
         </button>

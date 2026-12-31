@@ -6,6 +6,8 @@ export function registerMailIpc(router: Router, mail: MailService): void {
   router.register('mail:accounts', () => mail.accounts())
   router.register('mail:discover', ({ email }) => mail.discover(email))
   router.register('mail:addAccount', (input) => mail.addAccount(input))
+  router.register('mail:signIn', (req) => mail.signIn(req))
+  router.register('mail:cancelSignIn', () => mail.cancelSignIn())
   router.register('mail:updateAccount', (update) => mail.updateAccount(update))
   router.register('mail:removeAccount', ({ id }) => mail.removeAccount(id))
   router.register('mail:sync', ({ accountId, folder }) => mail.syncNow(accountId, folder))

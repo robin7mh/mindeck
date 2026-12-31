@@ -16,7 +16,7 @@ type Found = Pick<MailDiscovery, 'imap' | 'smtp' | 'username' | 'providerName'>
 const ISPDB = 'https://autoconfig.thunderbird.net/v1.1/'
 
 function fromProvider(base: Pick<MailDiscovery, 'email' | 'username'>, p: MailProvider): MailDiscovery {
-  return { ...base, imap: p.imap, smtp: p.smtp, source: 'known', provider: p.id, providerName: p.name, hint: p.hint, help: p.help }
+  return { ...base, imap: p.imap, smtp: p.smtp, source: 'known', provider: p.id, providerName: p.name, ...(p.oauth ? { oauth: p.oauth } : {}), hint: p.hint, help: p.help }
 }
 
 /** `s12.mail.example.host` → `example.host` (Thunderbird asks its list for a hoster's domain, too). */

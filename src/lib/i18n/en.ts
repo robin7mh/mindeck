@@ -181,6 +181,12 @@ export const en = {
     noAccountsHint: 'Add your accounts — Gmail, web.de, your own domain — and read your mail right here. Mindeck keeps it on this machine.',
     setup: {
       title: 'Add a mail account',
+      again: 'Sign in again',
+      signInWith: (provider: string) => `Sign in with ${provider}`,
+      browserWait: (provider: string) => `Sign in to ${provider} in your browser — it goes on here by itself.`,
+      browserCancel: 'Cancel sign-in',
+      usePassword: 'Use an app password instead',
+      privacyOauth: (provider: string) => `You type your password only at ${provider}. Mindeck gets access, encrypts it on this computer, and you can take it back there at any time.`,
       editTitle: 'Account settings',
       email: 'Email address',
       password: 'Password',
@@ -238,6 +244,10 @@ export const en = {
       'mail-sent-already': 'Too late — the message is already on its way.',
       'mail-draft-gone': 'This draft no longer exists.',
       'mail-unknown': 'Unclear whether it went out: the connection broke off while sending. Check Sent before you send it again.',
+      'mail-signin': 'Your sign-in no longer counts — sign in again.',
+      'mail-smtp-off': 'Microsoft doesn’t allow this account to send through SMTP. For a work account your admin can turn on “Authenticated SMTP”.',
+      'mail-signin-cancelled': 'The sign-in was cancelled.',
+      'mail-other-account': 'You signed in with another account. Pick the one with this address in the browser.',
       'mail-not-in-trash': 'Only mail in the Trash can be deleted for good.',
       'mail-file': 'The file could not be read.'
     } as Record<string, string>

@@ -1,9 +1,10 @@
 import type { MailAddress, MailFolderRole, MailServer } from '@shared/types/mail'
 
-/** How the core signs in (a password or an app password — OAuth tokens come in phase 4). */
+/** How the core signs in: with a password (an app password), or with an access token ("Sign in with …", XOAUTH2). */
 export interface MailCredentials {
   username: string
-  password: string
+  password?: string
+  accessToken?: string
 }
 
 /** A folder as the server lists it. */

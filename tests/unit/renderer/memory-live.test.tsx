@@ -44,8 +44,9 @@ function hooks(over: Partial<LiveHooks> = {}): LiveHooks {
 
 function stateOf(doc: string, cursor = doc.length, extra: Extension[] = []) {
   const state = EditorState.create({ doc, selection: EditorSelection.cursor(cursor), extensions: [lang(), ...extra] })
+  // Parsed to the end, and the state that knows it: the first one keeps the tree of its first 20 ms (cut short on a busy machine).
   ensureSyntaxTree(state, state.doc.length, 1e9)
-  return state
+  return state.update({}).state
 }
 
 /** The decorations as readable strings: `hide 0-2`, `mark cm-md-strong 4-12`, `line cm-md-h1 @0`, `widget Bullet 0-1`. */

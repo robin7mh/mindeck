@@ -387,7 +387,7 @@ describe('data & shared constants', () => {
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('music:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('admin')
     // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
     // this machine's files by path: the desktop.
-    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
+    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:signIn', 'mail:cancelSignIn', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('mail:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopMail.includes(channel) ? 'desktop' : 'admin')
     // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
     // the device list and the desktop browser's bars never leave the desktop — nor do their events.

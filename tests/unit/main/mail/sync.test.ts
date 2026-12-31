@@ -55,7 +55,7 @@ describe('AccountSync', () => {
     const news: [string, CachedEnvelope[]][] = []
     const sync = new AccountSync({
       account,
-      password: async () => 'pw',
+      credentials: async () => ({ username: account.username, password: 'pw' }),
       transport: server.transport(),
       cache,
       onStatus: (s) => status.push(s),
@@ -440,7 +440,7 @@ describe('AccountSync', () => {
     ])
     gmail.gmail = true
     gmail.deliver('[Gmail]/Alle Nachrichten', { subject: 'Steuer 2025' })
-    const g = new AccountSync({ account: { ...account, provider: 'gmail' }, password: async () => 'pw', transport: gmail.transport(), cache: new MailCache(join(dir, 'g')), onStatus: () => {}, onChanged: () => {}, onNew: () => {} })
+    const g = new AccountSync({ account: { ...account, provider: 'gmail' }, credentials: async () => ({ username: account.username, password: 'pw' }), transport: gmail.transport(), cache: new MailCache(join(dir, 'g')), onStatus: () => {}, onChanged: () => {}, onNew: () => {} })
     syncs.push(g)
     expect(g.gmail).toBe(true)
     await g.connect()
@@ -453,7 +453,7 @@ describe('AccountSync', () => {
   })
 
   it('waits for the user when signing in is refused, and tries again with growing pauses when the server is away', async () => {
-    const locked = make({ password: async () => undefined })
+    const locked = make({ credentials: async () => undefined })
     await locked.sync.connect()
     expect(locked.status.at(-1)).toMatchObject({ state: 'error', error: 'mail-auth' })
     server.password = 'anderes'

@@ -258,7 +258,7 @@ export function createImapTransport(opts: { tls?: ConnectionOptions } = {}): Mai
         doSTARTTLS: server.security === 'starttls' ? true : undefined,
         servername: server.host,
         tls: { ...opts.tls, rejectUnauthorized: true },
-        auth: { user: credentials.username, pass: credentials.password },
+        auth: credentials.accessToken === undefined ? { user: credentials.username, pass: credentials.password } : { user: credentials.username, accessToken: credentials.accessToken },
         logger: false,
         clientInfo: { name: 'Mindeck' },
         // IDLE again every few minutes — servers drop it after ~30 (RFC 2177).
@@ -309,7 +309,7 @@ export function createImapTransport(opts: { tls?: ConnectionOptions } = {}): Mai
       secure: server.security === 'tls',
       requireTLS: server.security === 'starttls',
       tls: { ...opts.tls, rejectUnauthorized: true, servername: server.host },
-      auth: { user: credentials.username, pass: credentials.password },
+      auth: credentials.accessToken === undefined ? { user: credentials.username, pass: credentials.password } : { type: 'OAuth2', user: credentials.username, accessToken: credentials.accessToken },
       connectionTimeout: TIMEOUTS.connectionTimeout,
       greetingTimeout: TIMEOUTS.greetingTimeout,
       // A large attachment over a slow line: minutes, not the default 10.

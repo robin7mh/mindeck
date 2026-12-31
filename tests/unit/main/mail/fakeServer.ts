@@ -43,6 +43,8 @@ export class FakeMailServer {
   /** APPEND tells the new UID (UIDPLUS). */
   uidplus = true
   password = 'pw'
+  /** What a sign-in with a provider gives (XOAUTH2). */
+  accessToken = 'token'
   /** What was sent through SMTP. */
   sent: SentMail[] = []
   username = 'max@example.com'
@@ -118,24 +120,28 @@ export class FakeMailServer {
     }
   }
 
+  private knows(creds: MailCredentials): boolean {
+    return creds.accessToken === undefined ? creds.password === this.password : creds.accessToken === this.accessToken
+  }
+
   transport(): MailTransport & { smtp: MailCredentials[] } {
     const smtp: MailCredentials[] = []
     return {
       smtp,
       connect: async (_server: MailServer, creds: MailCredentials) => {
         await this.step('connect')
-        if (creds.password !== this.password || creds.username !== this.username) throw Object.assign(new Error('Invalid credentials'), { authenticationFailed: true, responseText: 'Invalid credentials (Failure)' })
+        if (!this.knows(creds) || creds.username !== this.username) throw Object.assign(new Error('Invalid credentials'), { authenticationFailed: true, responseText: 'Invalid credentials (Failure)' })
         const session = new FakeSession(this)
         this.sessions.push(session)
         return session
       },
       verifySmtp: async (_server: MailServer, creds: MailCredentials) => {
         smtp.push(creds)
-        if (creds.password !== this.password) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
+        if (!this.knows(creds)) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
       },
       send: async (server: MailServer, creds: MailCredentials, envelope: SmtpEnvelope, raw: Buffer) => {
         await this.step('send', envelope.to.join(','))
-        if (creds.password !== this.password) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
+        if (!this.knows(creds)) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
         this.sent.push({ server, envelope, raw })
       }
     }

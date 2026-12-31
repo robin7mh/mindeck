@@ -10,7 +10,7 @@ import { mailError } from '../../../../electron/main/services/mail/errors'
 import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
 import { parseMessage } from '../../../../electron/main/services/mail/parse'
 import type { SmtpEnvelope } from '../../../../electron/main/services/mail/types'
-import { MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
+import { SENT_LATER_MS, MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
 import { rawMail } from './fixtures'
 
 const account = (extra: Partial<StoredAccount> = {}): StoredAccount => ({
@@ -67,7 +67,7 @@ describe('MailWriter', () => {
     dir,
     account: (id) => accounts.find((a) => a.id === id),
     accounts: () => accounts,
-    password: async () => password,
+    credentials: async (id) => (password === undefined ? undefined : { username: accounts.find((a) => a.id === id)!.username, password }),
     sync: (id) => {
       if (!accounts.some((a) => a.id === id)) throw mailError('mail-unknown-account', 'gone')
       return sync as unknown as AccountSync
@@ -174,7 +174,7 @@ describe('MailWriter', () => {
     expect(mail.text).toContain('> Wie findest du ihn?')
     expect(mail.html).toContain('<blockquote type="cite"')
     expect(mail.html).toContain('<img src="https://example.org/t.png" />')
-    expect(mark).toHaveBeenCalledWith(id, '\\Answered')
+    await vi.waitFor(() => expect(mark).toHaveBeenCalledWith(id, '\\Answered'))
   })
 
   it('a forward: "Fwd:", nobody yet, the header lines and the original’s attachments; sent, the original is marked forwarded', async () => {
@@ -224,7 +224,7 @@ describe('MailWriter', () => {
     const mail = await parsed(sent[0].raw)
     expect(mail.inReplyTo).toBeUndefined()
     expect(mail.attachments.map((a) => [a.filename, a.content.toString()])).toEqual([['Rechnung.pdf', '%PDF-1.4']])
-    expect(mark).toHaveBeenCalledWith(id, '$Forwarded')
+    await vi.waitFor(() => expect(mark).toHaveBeenCalledWith(id, '$Forwarded'))
     // An original that is gone: nothing to answer.
     await expect(w.compose({ reply: { id: mailId({ accountId: 'a1', path: 'INBOX', uidValidity: '1', uid: 99 }), kind: 'reply' } })).rejects.toMatchObject({ code: 'mail-gone' })
   })
@@ -465,6 +465,27 @@ describe('MailWriter', () => {
     expect(w.suggest('lena', 1)).toEqual([{ name: 'Lena Berger', address: 'lena@example.org' }])
     await expect(w.undoSend(draft.id)).rejects.toMatchObject({ code: 'mail-sent-already' })
     expect(w.outboxList()).toEqual([])
+  })
+
+  it('Microsoft may put it into Sent itself: our copy follows a minute later, only where none is there', async () => {
+    accounts = [account({ provider: 'microsoft365' })]
+    const w = await make()
+    const d = await w.compose({})
+    await w.send({ id: d.id, to: [{ address: 'lena@example.org' }] })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(() => expect(states()).toContain('sent'))
+    const copies = () => readdir(join(dir, 'copies'))
+    const toSent = () => sync.append.mock.calls.filter(([path]) => path === 'Sent')
+    clock += SENT_LATER_MS - 1
+    w.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    await new Promise((r) => setImmediate(r))
+    expect(await copies()).toHaveLength(1)
+    expect(toSent()).toEqual([])
+    clock += 1
+    w.online('a1')
+    await vi.waitFor(async () => expect(await copies()).toEqual([]))
+    expect(toSent()).toEqual([['Sent', expect.any(Buffer), ['\\Seen'], (await parsed(sent[0].raw)).messageId, true]])
   })
 
   it('a copy in Sent: none where the provider keeps one (Gmail), none without a Sent folder; an account without a name sends without one', async () => {

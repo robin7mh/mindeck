@@ -679,6 +679,8 @@ export const REQUEST_SCHEMAS: Schemas = {
     imap: mailServer.optional(),
     smtp: mailServer.optional()
   }),
+  'mail:signIn': z.object({ provider: z.enum(['google', 'microsoft']), email: mailAddress.optional(), name: z.string().max(200).optional(), accountId: id.optional() }),
+  'mail:cancelSignIn': none,
   'mail:removeAccount': z.object({ id }),
   'mail:sync': z
     .object({ accountId: id.optional(), folder: text(1000).optional() })

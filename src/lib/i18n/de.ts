@@ -175,6 +175,12 @@ export const de: Dict = {
     noAccountsHint: 'Füge deine Konten hinzu – Gmail, web.de, deine eigene Domain – und lies deine E-Mails direkt hier. Mindeck behält sie auf diesem Rechner.',
     setup: {
       title: 'E-Mail-Konto hinzufügen',
+      again: 'Neu anmelden',
+      signInWith: (provider: string) => `Mit ${provider} anmelden`,
+      browserWait: (provider: string) => `Melde dich im Browser bei ${provider} an – hier geht es danach von selbst weiter.`,
+      browserCancel: 'Anmeldung abbrechen',
+      usePassword: 'Lieber mit einem App-Passwort',
+      privacyOauth: (provider: string) => `Dein Passwort gibst du nur bei ${provider} ein. Mindeck bekommt einen Zugang, verschlüsselt ihn auf diesem Computer, und du kannst ihn dort jederzeit widerrufen.`,
       editTitle: 'Kontoeinstellungen',
       email: 'E-Mail-Adresse',
       password: 'Passwort',
@@ -232,6 +238,10 @@ export const de: Dict = {
       'mail-sent-already': 'Zu spät – die E-Mail ist schon unterwegs.',
       'mail-draft-gone': 'Diesen Entwurf gibt es nicht mehr.',
       'mail-unknown': 'Unklar, ob sie rausging: Die Verbindung brach beim Senden ab. Sieh in „Gesendet“ nach, bevor du sie noch mal sendest.',
+      'mail-signin': 'Deine Anmeldung gilt nicht mehr – melde dich neu an.',
+      'mail-smtp-off': 'Microsoft erlaubt diesem Konto das Senden über SMTP nicht. Bei einem Firmenkonto kann dein Admin „Authentifiziertes SMTP“ einschalten.',
+      'mail-signin-cancelled': 'Die Anmeldung wurde abgebrochen.',
+      'mail-other-account': 'Du hast dich mit einem anderen Konto angemeldet. Wähle im Browser das Konto mit dieser Adresse.',
       'mail-not-in-trash': 'Endgültig löschen geht nur im Papierkorb.',
       'mail-file': 'Die Datei ließ sich nicht lesen.'
     }

@@ -18,13 +18,18 @@ export type MailErrorCode =
   | 'mail-auth' // user name or password refused
   | 'mail-app-password' // the provider wants an app password (Gmail, iCloud …)
   | 'mail-imap-off' // IMAP is turned off in the provider's settings (web.de, GMX …)
-  | 'mail-oauth' // the provider allows no password at all (Google Workspace, Microsoft): "Sign in with …" (phase 4)
+  | 'mail-oauth' // the provider allows no password at all (Google Workspace, Microsoft): "Sign in with …"
+  | 'mail-signin' // "Sign in with …" no longer counts (revoked, ended, a new password): once more
+  | 'mail-smtp-off' // Microsoft 365: sending through SMTP is turned off for the account or its organisation
   | 'mail-tls' // no secure connection (the certificate is wrong or missing)
   | 'mail-unreachable' // the server can't be reached (offline, wrong name)
   | 'mail-timeout'
   | 'mail-server' // the server answered with an error
   | 'mail-too-large' // the mail is bigger than the server takes
   | 'mail-rejected' // the server refused a recipient or the mail
+
+/** Providers one signs in with on their own page, without a password in Mindeck. */
+export type MailOAuthProvider = 'google' | 'microsoft'
 
 export interface MailAccountStatus {
   state: 'connecting' | 'online' | 'offline' | 'error'
@@ -45,6 +50,8 @@ export interface MailAccount {
   smtp: MailServer
   /** Which known provider (`gmail`, `webde` …), if one. */
   provider?: string
+  /** Signed in with the provider ("Sign in with Google"): there is no password. */
+  oauth?: MailOAuthProvider
   /** What the provider needs (an app password, IMAP turned on) — explained when signing in fails. */
   hint?: MailHint
   help?: string
@@ -63,6 +70,15 @@ export interface MailAccountInput {
   /** Default: what `mail:discover` finds. */
   imap?: MailServer
   smtp?: MailServer
+}
+
+/** "Sign in with …": a new account, or (`accountId`) one whose sign-in no longer counts. */
+export interface MailSignInRequest {
+  provider: MailOAuthProvider
+  /** Filled in on the provider's page. */
+  email?: string
+  name?: string
+  accountId?: string
 }
 
 export interface MailAccountUpdate {
@@ -96,6 +112,8 @@ export interface MailDiscovery {
   source: 'known' | 'ispdb' | 'autoconfig' | 'srv' | 'guess' | 'none'
   provider?: string
   providerName?: string
+  /** "Sign in with …" works for this address. */
+  oauth?: MailOAuthProvider
   hint?: MailHint
   /** The provider's page for the hint (create an app password, turn IMAP on). */
   help?: string

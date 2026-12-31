@@ -46,6 +46,7 @@ import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
 import { PasswordService } from '../services/passwords/PasswordService'
 import { MailService } from '../services/mail/MailService'
+import { mailClients } from '../services/mail/clients'
 import { MusicService } from '../services/music/MusicService'
 import { mediaRemoteAdapter } from '../services/music/adapter'
 import { registerMusicIpc } from '../../ipc/music.ipc'
@@ -610,6 +611,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     notify: opts.notify,
     locale: browser.hostEvents().locale,
     openPath: platform.openPath,
+    openExternal: platform.openExternal,
+    oauthClients: mailClients(),
     // New mail on the phone: through the same pushes as the agents' (off with them, quiet while Mindeck is in front).
     push: push.send.bind(push),
     signedIn: async () => !!(await cloud.sessionToken())

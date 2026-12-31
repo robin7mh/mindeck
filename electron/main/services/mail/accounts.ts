@@ -1,6 +1,6 @@
 import { readJsonOrThrow } from '../../lib/jsonFile'
 import { writeAtomic } from '../../lib/writeAtomic'
-import type { MailServer } from '@shared/types/mail'
+import type { MailOAuthProvider, MailServer } from '@shared/types/mail'
 
 /** An account as it is kept: no password — that is in the secrets (the OS keychain encrypts it). */
 export interface StoredAccount {
@@ -11,6 +11,8 @@ export interface StoredAccount {
   imap: MailServer
   smtp: MailServer
   provider?: string
+  /** Signed in with the provider: the secret is its refresh token, not a password. */
+  oauth?: MailOAuthProvider
   signature?: string
   added: number
 }
@@ -56,10 +58,15 @@ export class MailAccounts {
     return this.secrets.get(secretName(id))
   }
 
+  /** A new password (or refresh token) alone. */
+  setPassword(id: string, password: string): Promise<void> {
+    return this.secrets.set(secretName(id), password)
+  }
+
   /** Added or changed; the password too, when one is given. */
   async save(account: StoredAccount, password?: string): Promise<void> {
     if (!this.loaded) await this.load()
-    if (password !== undefined) await this.secrets.set(secretName(account.id), password)
+    if (password !== undefined) await this.setPassword(account.id, password)
     const i = this.accounts.findIndex((a) => a.id === account.id)
     this.accounts = i < 0 ? [...this.accounts, account] : this.accounts.map((a, j) => (j === i ? account : a))
     await this.write()

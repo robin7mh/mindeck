@@ -1,6 +1,7 @@
 import type { MailAccountStatus, MailFolderRole } from '@shared/types/mail'
 import type { StoredAccount } from './accounts'
 import type { CachedEnvelope, MailCache, QueuedOp } from './cache'
+import { withCredentials, type GetCredentials } from './credentials'
 import { classify, mailError } from './errors'
 import { parseMessage, previewOf } from './parse'
 import type { MailSession, MailTransport, RemoteEnvelope } from './types'
@@ -22,11 +23,11 @@ const COUNTS_DELAY_MS = 1500
 export const ALIVE_MS = 10_000
 const BACKOFF_S = [2, 5, 15, 30, 60, 120, 300]
 /** What another try won't fix: the password, the provider's settings, the certificate — the user has to. */
-const FINAL = new Set(['mail-auth', 'mail-app-password', 'mail-imap-off', 'mail-oauth', 'mail-tls'])
+const FINAL = new Set(['mail-auth', 'mail-app-password', 'mail-imap-off', 'mail-oauth', 'mail-signin', 'mail-tls'])
 
 export interface AccountSyncDeps {
   account: StoredAccount
-  password(): Promise<string | undefined>
+  credentials: GetCredentials
   transport: MailTransport
   cache: MailCache
   onStatus(status: MailAccountStatus): void
@@ -117,9 +118,7 @@ export class AccountSync {
     this.setStatus({ state: 'connecting', syncedAt: this.status.syncedAt })
     let session: MailSession
     try {
-      const password = await this.deps.password()
-      if (password === undefined) throw Object.assign(new Error('The password is not available (the keychain is locked) — enter it again'), { authenticationFailed: true })
-      session = await this.deps.transport.connect(this.deps.account.imap, { username: this.deps.account.username, password })
+      session = await withCredentials(this.deps.credentials, (credentials) => this.deps.transport.connect(this.deps.account.imap, credentials))
     } catch (err) {
       return this.failed(err)
     }

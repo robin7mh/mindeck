@@ -212,12 +212,17 @@ describe('createImapTransport', () => {
     expect(flow.instances[0].opts).toMatchObject({ secure: true, doSTARTTLS: undefined, servername: 'imap.example.com', tls: { ca: 'CA', rejectUnauthorized: true }, auth: { user: 'max', pass: 'pw' }, autoIdleDelay: 1000 })
     expect(flow.instances[1].opts).toMatchObject({ secure: false, doSTARTTLS: true })
 
+    await transport.connect({ host: 'imap.gmail.com', port: 993, security: 'tls' }, { username: 'max', accessToken: 'token' })
+    expect(flow.instances[2].opts).toMatchObject({ auth: { user: 'max', accessToken: 'token' } })
+
     await transport.verifySmtp({ host: 'smtp.example.com', port: 587, security: 'starttls' }, creds)
     expect(mailer.opts[0]).toMatchObject({ secure: false, requireTLS: true, tls: { ca: 'CA', rejectUnauthorized: true, servername: 'smtp.example.com' } })
     mailer.verify.mockRejectedValueOnce(new Error('535'))
     await expect(createImapTransport().verifySmtp({ host: 'smtp.example.com', port: 465, security: 'tls' }, creds)).rejects.toThrow('535')
     expect(mailer.opts[1]).toMatchObject({ secure: true, requireTLS: false, tls: { rejectUnauthorized: true } })
     expect(mailer.close).toHaveBeenCalledTimes(2)
+    await transport.verifySmtp({ host: 'smtp.gmail.com', port: 465, security: 'tls' }, { username: 'max', accessToken: 'token' })
+    expect(mailer.opts[2]).toMatchObject({ auth: { type: 'OAuth2', user: 'max', accessToken: 'token' } })
   })
 
   it('sends a finished mail as it is, to every recipient of the envelope — the connection closed, also when it fails', async () => {

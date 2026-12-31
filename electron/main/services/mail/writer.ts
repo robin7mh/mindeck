@@ -9,11 +9,12 @@ import type { AccountSync } from './AccountSync'
 import { buildMime, forwardSubject, newMessageId, outgoingHtml, quoteHeader, replyRecipients, replySubject, threadHeaders, uniqueAddresses } from './compose'
 import { MailContacts, type SeenAddress } from './contacts'
 import { SentCopies } from './copies'
+import { withCredentials } from './credentials'
 import { DraftStore, type StoredDraft } from './drafts'
 import { classify, mailError } from './errors'
 import { safeFileName, type MailRef } from './ids'
 import type { ParsedMessage } from './parse'
-import type { MailTransport } from './types'
+import type { MailCredentials, MailTransport } from './types'
 
 /** How long "Undo" holds a mail back. */
 export const UNDO_MS = 10_000
@@ -25,6 +26,9 @@ export const MAX_ATTACHMENTS = 25 * 1024 * 1024
 const PASSING = new Set(['mail-unreachable', 'mail-timeout'])
 /** Their SMTP server puts what it sends into Sent itself: no copy of ours (it would be there twice). */
 const SAVES_SENT = new Set(['gmail', 'workspace'])
+/** Microsoft is said to do so, too, but nowhere promises it: ours follows a little later, only if none is there. */
+const MAY_SAVE_SENT = new Set(['outlook', 'microsoft365'])
+export const SENT_LATER_MS = 60_000
 
 /** A draft's copy in the Drafts folder is known again by its Message-ID. */
 const DRAFT_ID = /^<draft\.\d+\.([0-9a-f-]{36})@mindeck\.invalid>$/
@@ -48,7 +52,8 @@ export interface WriterDeps {
   dir: string
   account(id: string): StoredAccount | undefined
   accounts(): StoredAccount[]
-  password(id: string): Promise<string | undefined>
+  /** How the account signs in now (`fresh`: its last access token was refused). */
+  credentials(id: string, fresh?: boolean): Promise<MailCredentials | undefined>
   /** The account's sync (throws for one that isn't there). */
   sync(id: string): AccountSync
   /** A message answered, forwarded or continued: where it is, and what it says. */
@@ -70,18 +75,11 @@ function view(d: StoredDraft): MailDraft {
   return { id: d.id, accountId: d.accountId, kind: d.kind, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, text: d.text, quote: d.quote, attachments: d.attachments, saved: d.saved, onServer: d.onServer }
 }
 
-/** Our own failures keep their code; the servers' are classified. */
-function failure(err: unknown): { code: string; message: string } {
-  const code = (err as { code?: unknown }).code
-  if (typeof code === 'string' && code.startsWith('mail-')) return { code, message: (err as Error).message }
-  return classify(err)
-}
-
 async function quietly(what: string, fn: () => unknown): Promise<void> {
   try {
     await fn()
   } catch (err) {
-    console.warn(`[mail] ${what}:`, failure(err).message)
+    console.warn(`[mail] ${what}:`, classify(err).message)
   }
 }
 
@@ -465,18 +463,21 @@ export class MailWriter {
     this.deps.publish(this.outgoing(going))
     const date = new Date(this.deps.now())
     let copy: Buffer | undefined
+    let copyAfter = 0
     try {
       const account = this.account(draft.accountId)
-      const password = await this.deps.password(account.id)
-      if (password === undefined) throw Object.assign(new Error('The password is not available (the keychain is locked) — enter it again'), { authenticationFailed: true })
       const raw = await this.mime(draft, entry.messageId, date)
       // The copy for Sent (with the Bcc only the sender sees) — unless the provider keeps one itself (Gmail).
       const sync = this.deps.sync(account.id)
       if (sync.role('sent') && !SAVES_SENT.has(account.provider ?? '') && !sync.gmail) copy = await this.mime(draft, entry.messageId, date, true)
+      if (MAY_SAVE_SENT.has(account.provider ?? '')) copyAfter = SENT_LATER_MS
       const to = uniqueAddresses([...draft.to, ...draft.cc, ...draft.bcc]).map((a) => a.address)
-      await this.deps.transport.send(account.smtp, { username: account.username, password }, { from: account.email, to }, raw)
+      await withCredentials(
+        (fresh) => this.deps.credentials(account.id, fresh),
+        (credentials) => this.deps.transport.send(account.smtp, credentials, { from: account.email, to }, raw)
+      )
     } catch (err) {
-      const { code, message } = failure(err)
+      const { code, message } = classify(err)
       const failed: OutboxEntry = { ...going, state: 'failed', error: code, message }
       this.outbox.set(id, failed)
       await quietly('the outbox could not be saved', () => this.persist())
@@ -486,7 +487,7 @@ export class MailWriter {
       return
     }
     // Sent: from here on nothing makes it fail — the rest is done as far as it goes. The copy for Sent first, on disk.
-    if (copy) await quietly('the copy for Sent could not be kept', () => this.copies.add(draft.accountId, copy))
+    if (copy) await quietly('the copy for Sent could not be kept', () => this.copies.add(draft.accountId, copy, this.deps.now() + copyAfter))
     this.deps.publish({ ...this.outgoing(going), state: 'sent' })
     this.outbox.delete(id)
     this.edited.delete(id)
@@ -505,7 +506,7 @@ export class MailWriter {
         const sync = this.deps.sync(accountId)
         const path = sync.role('sent')
         if (!path) return
-        for (const copy of await this.copies.list(accountId)) {
+        for (const copy of await this.copies.list(accountId, this.deps.now())) {
           await sync.append(path, copy.raw, ['\\Seen'], copy.messageId, true)
           await this.copies.remove(copy.id)
         }

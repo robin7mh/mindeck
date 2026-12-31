@@ -25,6 +25,7 @@ import type {
   MailAccountInput,
   MailAccountStatus,
   MailAccountUpdate,
+  MailSignInRequest,
   MailAddress,
   MailAttachmentChunk,
   MailDiscovery,
@@ -649,6 +650,9 @@ export interface IpcChannels {
   'mail:discover': { request: { email: string }; response: MailDiscovery }
   /** Signs in once to check (IMAP and SMTP), then keeps the account and starts its sync. */
   'mail:addAccount': { request: MailAccountInput; response: MailAccount }
+  /** "Sign in with Google / Microsoft": opens the system's browser and answers once the user is done there. */
+  'mail:signIn': { request: MailSignInRequest; response: MailAccount }
+  'mail:cancelSignIn': { request: void; response: void }
   'mail:updateAccount': { request: MailAccountUpdate; response: MailAccount }
   /** The account, its password and everything cached of it. */
   'mail:removeAccount': { request: { id: string }; response: void }
@@ -1165,6 +1169,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:accounts': 'admin',
   'mail:discover': 'desktop',
   'mail:addAccount': 'desktop',
+  'mail:signIn': 'desktop',
+  'mail:cancelSignIn': 'desktop',
   'mail:updateAccount': 'desktop',
   'mail:removeAccount': 'desktop',
   'mail:sync': 'admin',
