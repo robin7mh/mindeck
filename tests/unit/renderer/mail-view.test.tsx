@@ -290,7 +290,7 @@ describe('MailView', () => {
     expect(rows.getByRole('button', { name: 'Older messages' })).toBeDisabled()
     expect(rows.queryByText('No messages')).toBeNull() // loading: not "empty"
     await settle()
-    expect(routes['mail:list']).toHaveBeenLastCalledWith({ accountId: 'b', folder: 'INBOX', before: 42, limit: 50 })
+    expect(routes['mail:list']).toHaveBeenLastCalledWith({ accountId: 'b', folder: 'INBOX', before: 42, beforeId: '1', limit: 50 })
     expect(rows.queryByRole('button', { name: 'Older messages' })).toBeNull()
     expect(document.querySelector('[data-mail="2"]')).not.toBeNull()
   })

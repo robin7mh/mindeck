@@ -21,6 +21,7 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "mail:attachmentRead",
     "mail:compose",
     "mail:contacts",
+    "mail:delete",
     "mail:discardDraft",
     "mail:flag",
     "mail:folders",

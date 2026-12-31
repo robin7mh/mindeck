@@ -109,6 +109,8 @@ export const de: Dict = {
     newMail: 'Neue E-Mail',
     archive: 'Archivieren',
     trash: 'Löschen',
+    deleteForever: 'Endgültig löschen',
+    deleteForeverSure: 'Diese E-Mail endgültig löschen? Das lässt sich nicht rückgängig machen.',
     junk: 'Werbung',
     notJunk: 'Keine Werbung',
     markRead: 'Als gelesen markieren',
@@ -229,7 +231,8 @@ export const de: Dict = {
       'mail-rejected': 'Der Server hat einen Empfänger oder die E-Mail abgelehnt.',
       'mail-sent-already': 'Zu spät – die E-Mail ist schon unterwegs.',
       'mail-draft-gone': 'Diesen Entwurf gibt es nicht mehr.',
-      'mail-unknown': 'Unklar, ob sie rausging: Mindeck wurde beim Senden beendet. Sieh in „Gesendet“ nach, bevor du sie noch mal sendest.',
+      'mail-unknown': 'Unklar, ob sie rausging: Die Verbindung brach beim Senden ab. Sieh in „Gesendet“ nach, bevor du sie noch mal sendest.',
+      'mail-not-in-trash': 'Endgültig löschen geht nur im Papierkorb.',
       'mail-file': 'Die Datei ließ sich nicht lesen.'
     }
   },

@@ -367,13 +367,13 @@ export class MailService {
   }
 
   /** A folder's messages, newest first: from the cache — synced first if it never was, older ones fetched when the page reaches them. */
-  async list(req: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }): Promise<MailList> {
+  async list(req: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; beforeId?: string; limit?: number }): Promise<MailList> {
     const limit = req.limit ?? 50
     if (req.accountId === 'all') {
       const lists = await Promise.all([...this.syncs.keys()].map((accountId) => this.list({ ...req, accountId, folder: undefined, role: req.role ?? 'inbox' }).catch(() => ({ items: [], more: false }))))
       const items = lists
         .flatMap((l) => l.items)
-        .sort((a, b) => b.date - a.date)
+        .sort((a, b) => b.date - a.date || a.accountId.localeCompare(b.accountId))
         .slice(0, limit)
       return { items, more: lists.some((l) => l.more) || lists.reduce((n, l) => n + l.items.length, 0) > limit }
     }
@@ -381,13 +381,20 @@ export class MailService {
     const cache = this.cache(req.accountId)
     const path = this.pathOf(req.accountId, req.folder, req.role)
     if (!cache.folder(path) && sync.online) await sync.syncFolder(path)
+    // Mail of the same second goes on after the last one shown, in the list's own order (UID, then account).
+    const cursor = req.beforeId ? parseMailId(req.beforeId) : null
+    const past = (e: CachedEnvelope): boolean => {
+      if (req.before === undefined || e.date < req.before) return true
+      if (e.date > req.before || !cursor) return false
+      return cursor.accountId === req.accountId ? e.uid < cursor.uid : req.accountId.localeCompare(cursor.accountId) > 0
+    }
     const page = (): { items: CachedEnvelope[]; older: number } => {
-      const all = [...(cache.folder(path)?.items.values() ?? [])].filter((e) => req.before === undefined || e.date < req.before).sort((a, b) => b.date - a.date || b.uid - a.uid)
+      const all = [...(cache.folder(path)?.items.values() ?? [])].filter(past).sort((a, b) => b.date - a.date || b.uid - a.uid)
       return { items: all.slice(0, limit), older: all.length - limit }
     }
     let { items, older } = page()
-    // The page goes past what is cached: older ones from the server, if it has any.
-    if (older < 0 && sync.online && req.before !== undefined && (await sync.loadOlder(path).catch(() => false))) ({ items, older } = page())
+    // The page goes past what is cached (or there is nothing newer at all): older ones from the server, if it has any.
+    if (older < 0 && sync.online && (req.before !== undefined || !items.length) && (await sync.loadOlder(path).catch(() => false))) ({ items, older } = page())
     const folder = cache.folder(path)
     const uidValidity = folder?.meta.uidValidity ?? ''
     return { items: items.map((e) => this.toEnvelope(req.accountId, path, uidValidity, e)), more: older > 0 || (!!folder && !folder.meta.complete) }
@@ -468,6 +475,9 @@ export class MailService {
     const groups = new Map<string, { accountId: string; path: string; uids: number[] }>()
     for (const id of ids) {
       const ref = this.ref(id)
+      const now = this.cache(ref.accountId).folder(ref.path)?.meta.uidValidity
+      // The folder started over since the app got this id: its UID may be another message now.
+      if (now !== undefined && now !== ref.uidValidity) throw mailError('mail-gone', 'This message is no longer there')
       const key = JSON.stringify([ref.accountId, ref.path])
       const group = groups.get(key) ?? { accountId: ref.accountId, path: ref.path, uids: [] }
       group.uids.push(ref.uid)
@@ -493,6 +503,13 @@ export class MailService {
     }
   }
 
+  /** Messages in the Trash gone for good; from anywhere else nothing goes this way. */
+  remove(ids: string[]): void {
+    const groups = this.grouped(ids).map((g) => ({ ...g, sync: this.sync(g.accountId), uidValidity: this.cache(g.accountId).folder(g.path)?.meta.uidValidity }))
+    if (groups.some((g) => g.uidValidity === undefined || g.sync.role('trash') !== g.path)) throw mailError('mail-not-in-trash', 'Only messages in the Trash can be deleted for good')
+    for (const g of groups) g.sync.expunge(g.path, g.uidValidity!, g.uids)
+  }
+
   /** The cache first (every word in subject, people or preview), then the servers; one message once, newest first. */
   async search(query: string, accountId?: string): Promise<MailEnvelope[]> {
     const terms = searchTerms(query)
@@ -515,7 +532,6 @@ export class MailService {
     return [...hits.values()].sort((a, b) => b.date - a.date).slice(0, 200)
   }
 
-  /** An attachment saved to Downloads (a free name) or opened with its app (from a folder of its own in the temp dir). */
   /** An attachment's name, type and bytes. */
   private async attachmentOf(id: string, part: string): Promise<{ filename: string; contentType: string; content: Buffer }> {
     const ref = this.ref(id)
@@ -539,6 +555,7 @@ export class MailService {
     return { filename: file.filename, contentType: file.contentType, size: file.content.length, data: data.toString('base64'), eof }
   }
 
+  /** An attachment saved to Downloads (a free name) or opened with its app (from a folder of its own in the temp dir). */
   async attachment(id: string, part: string, action: 'open' | 'save'): Promise<string> {
     const { filename: name, content } = await this.attachmentOf(id, part)
     let file: string

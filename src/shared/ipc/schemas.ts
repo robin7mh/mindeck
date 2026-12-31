@@ -690,6 +690,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     folder: z.string().min(1).max(1000).optional(),
     role: mailRole.optional(),
     before: epochMs.optional(),
+    beforeId: mailId.optional(),
     limit: z.number().int().min(1).max(200).optional()
   }),
   'mail:thread': z.object({ id: mailId }),
@@ -699,6 +700,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     ids: mailIds,
     to: z.union([z.enum(['archive', 'trash', 'junk', 'inbox']), z.object({ folder: z.string().min(1).max(1000) })])
   }),
+  'mail:delete': z.object({ ids: mailIds }),
   'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
   'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
   'mail:attachmentRead': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }),

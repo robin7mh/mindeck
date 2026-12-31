@@ -20,7 +20,7 @@ export interface FakeFolder {
   messages: Map<number, Stored>
 }
 
-type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'append' | 'expunge' | 'watch' | 'settle' | 'send'
+type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'append' | 'expunge' | 'watch' | 'settle' | 'ping' | 'send'
 
 /** A mail the SMTP side took. */
 export interface SentMail {
@@ -296,7 +296,16 @@ export class FakeSession implements MailSession {
     await this.server.step('settle')
   }
 
+  async ping(): Promise<void> {
+    await this.server.step('ping')
+    this.alive()
+  }
+
   async close(): Promise<void> {
     this.drop()
+  }
+
+  abort(err: Error): void {
+    this.drop(err)
   }
 }

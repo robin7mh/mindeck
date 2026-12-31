@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MailAccountStatus } from '@shared/types/mail'
-import { AccountSync, type AccountSyncDeps } from '../../../../electron/main/services/mail/AccountSync'
+import { AccountSync, ALIVE_MS, type AccountSyncDeps } from '../../../../electron/main/services/mail/AccountSync'
 import type { StoredAccount } from '../../../../electron/main/services/mail/accounts'
 import { MailCache, type CachedEnvelope } from '../../../../electron/main/services/mail/cache'
 import { FakeMailServer } from './fakeServer'
@@ -220,12 +220,38 @@ describe('AccountSync', () => {
     expect(subjects('INBOX')).toEqual(['Neu'])
     expect(await sync.loadOlder('INBOX')).toBe(true)
     expect(subjects('INBOX')).toEqual(['Sehr alt', 'Alt', 'Neu'])
-    expect(cache.folder('INBOX')!.meta.since).toBe(now - 300 * DAY)
-    expect(await sync.loadOlder('INBOX')).toBe(false)
     expect(cache.folder('INBOX')!.meta.complete).toBe(true)
     server.log.length = 0
     expect(await sync.loadOlder('INBOX')).toBe(false)
     expect(server.log).toEqual([])
+  })
+
+  it('loads older messages by date, not by UID: mail moved into Archive in any order leaves no holes', async () => {
+    const now = Date.now()
+    // Moved there last (the highest UIDs), but the oldest of all.
+    for (let i = 0; i < 230; i++) server.deliver('Archiv', { subject: `Neuer ${i}`, date: now - (600 + (i % 50)) * DAY })
+    for (let i = 0; i < 210; i++) server.deliver('Archiv', { subject: `Uralt ${i}`, date: now - 4000 * DAY })
+    const { sync } = make()
+    await sync.connect()
+    await sync.syncFolder('Archiv')
+    expect(subjects('Archiv')).toEqual([])
+    expect(await sync.loadOlder('Archiv')).toBe(true)
+    expect(subjects('Archiv')).toHaveLength(230)
+    expect(subjects('Archiv').every((s) => s.startsWith('Neuer'))).toBe(true)
+    expect(cache.folder('Archiv')!.meta.complete).toBeUndefined()
+    while (await sync.loadOlder('Archiv'));
+    expect(subjects('Archiv')).toHaveLength(440)
+    expect(cache.folder('Archiv')!.meta.complete).toBe(true)
+  })
+
+  it('loads everything older when more than a page has no date to go by', async () => {
+    for (let i = 0; i < 201; i++) server.deliver('Archiv', { subject: `Ohne Datum ${i}`, date: -1 })
+    const { sync } = make()
+    await sync.connect()
+    await sync.syncFolder('Archiv')
+    expect(await sync.loadOlder('Archiv')).toBe(true)
+    expect(subjects('Archiv')).toHaveLength(201)
+    expect(cache.folder('Archiv')!.meta).toMatchObject({ complete: true, since: 0 })
   })
 
   it('reads a message from the cache, or from the server (kept when it is a cached one)', async () => {
@@ -526,10 +552,12 @@ describe('AccountSync', () => {
     expect(warn).toHaveBeenCalledWith('[mail] Temp could not be synced:', 'NONEXISTENT')
     expect(subjects('Sent')).toEqual(['Später'])
 
+    await sync.stop()
     const second = make({ cache: new MailCache(join(dir, 'b')) })
     const release = server.gate('search')
+    server.log.length = 0
     const connecting = second.sync.connect()
-    await vi.waitFor(() => expect(server.log.at(-1)).toMatch(/^search INBOX/))
+    await vi.waitFor(() => expect(server.log.some((l) => l.startsWith('search INBOX'))).toBe(true))
     server.session!.drop(refused('read ECONNRESET'))
     release()
     await connecting
@@ -574,6 +602,116 @@ describe('AccountSync', () => {
     release()
     await ticking
     expect(status.slice(before).map((s) => s.state)).toEqual(['offline'])
+  })
+
+  it('a change the server refuses is taken back: the mail shows again, the flags as they are there', async () => {
+    server.deliver('INBOX', { subject: 'Eins' })
+    server.deliver('INBOX', { subject: 'Zwei' })
+    const { sync } = make()
+    await sync.connect()
+    server.fail('move', new Error('NO [OVERQUOTA] the folder is full'))
+    sync.move('INBOX', [1], 'Archiv')
+    expect(subjects('INBOX')).toEqual(['Zwei'])
+    await vi.waitFor(() => expect(subjects('INBOX')).toEqual(['Eins', 'Zwei']))
+    server.fail('expunge', new Error('NO not permitted'))
+    sync.expunge('INBOX', '1', [2])
+    await vi.waitFor(() => expect(subjects('INBOX')).toEqual(['Eins', 'Zwei']))
+    // (A cache from before this Mindeck knew what is still to fetch; and a change for a folder it doesn't hold.)
+    cache.setMeta('INBOX', { pending: undefined })
+    cache.setQueue([{ kind: 'flag', path: 'Papierkorb', uidValidity: '1', uids: [1], add: ['\\Seen'], remove: [] }])
+    server.fail('setFlags', new Error('NO read-only'), 2)
+    sync.flag('INBOX', [1], ['\\Flagged'], [])
+    await vi.waitFor(() => expect(cache.queued()).toEqual([]))
+    await vi.waitFor(() => expect(cache.folder('INBOX')!.items.get(1)!.flags).toEqual([]))
+  })
+
+  it('syncs two folders that change in the same moment', async () => {
+    const { sync } = make()
+    await sync.connect()
+    await sync.syncFolder('Archiv')
+    server.deliver('INBOX', { subject: 'Neu' })
+    server.deliver('Archiv', { subject: 'Abgelegt' })
+    server.session!.change('INBOX')
+    server.session!.change('Archiv')
+    await vi.waitFor(() => expect([subjects('INBOX'), subjects('Archiv')]).toEqual([['Neu'], ['Abgelegt']]))
+  })
+
+  it('after sleep: a connection that no longer answers is given up at once, and mail comes over a new one', async () => {
+    const { sync, status } = make()
+    await sync.connect()
+    vi.useFakeTimers()
+    const dead = server.session!
+    server.gate('ping')
+    server.deliver('INBOX', { subject: 'Über Nacht' })
+    sync.resume()
+    await vi.advanceTimersByTimeAsync(ALIVE_MS)
+    expect(dead.closed).toBe(true)
+    await vi.waitFor(() => expect(status.at(-1)).toMatchObject({ state: 'online' }))
+    expect(server.session).not.toBe(dead)
+    await vi.waitFor(() => expect(subjects('INBOX')).toEqual(['Über Nacht']))
+  })
+
+  it('stopped while a new connection reads its folders: the connection is let go', async () => {
+    const { sync } = make()
+    const release = server.gate('watch')
+    const connecting = sync.connect()
+    await vi.waitFor(() => expect(server.log.at(-1)).toBe('watch INBOX'))
+    await sync.stop()
+    release()
+    await connecting
+    expect(sync.online).toBe(false)
+    expect(server.session).toBeUndefined()
+  })
+
+  it('gives mail that came later its preview too, also while previews load; a refused body is not asked for again', async () => {
+    const { sync } = make()
+    await sync.connect()
+    const preview = (uid: number) => cache.folder('INBOX')!.items.get(uid)?.preview
+    server.deliver('INBOX', { subject: 'Eins' }, rawMail({ text: 'eins' }))
+    const release = server.gate('source')
+    await sync.syncNow('INBOX')
+    await vi.waitFor(() => expect(server.log).toContain('source INBOX 1'))
+    // The second one's sync waits behind the first one's body on the one connection.
+    server.deliver('INBOX', { subject: 'Zwei' }, rawMail({ text: 'zwei' }))
+    server.deliver('INBOX', { subject: 'Leer' })
+    const syncing = sync.syncNow('INBOX')
+    void sync.prefetch()
+    release()
+    await syncing
+    await vi.waitFor(() => expect([preview(1), preview(2)]).toEqual(['eins', 'zwei']))
+    expect(server.log.filter((l) => l === 'source INBOX 1')).toHaveLength(1)
+  })
+
+  it('a message moved away while it comes in is no news', async () => {
+    const { sync, news } = make()
+    await sync.connect()
+    server.deliver('INBOX', { subject: 'Kurz da' })
+    const release = server.gate('envelopes')
+    server.session!.change('INBOX')
+    await vi.waitFor(() => expect(server.log.at(-1)).toMatch(/^envelopes INBOX/))
+    sync.move('INBOX', [1], 'Archiv')
+    release()
+    await vi.waitFor(() => expect(server.folder('Archiv').messages.size).toBe(1))
+    expect(news).toEqual([])
+  })
+
+  it('a wake while the connection just closes starts a new one, once', async () => {
+    const { sync } = make()
+    await sync.connect()
+    vi.useFakeTimers()
+    server.fail('ping', refused('read ECONNRESET'))
+    sync.resume()
+    await vi.advanceTimersByTimeAsync(ALIVE_MS * 2)
+    expect(server.sessions).toHaveLength(1)
+  })
+
+  it('puts a copy into a folder once: one that is there already stays the only one', async () => {
+    const { sync } = make()
+    await sync.connect()
+    const raw = Buffer.from('Message-ID: <x@example.com>\r\n\r\nHallo')
+    expect(await sync.append('Sent', raw, ['\\Seen'], '<x@example.com>', true)).toMatchObject({ uid: 1 })
+    expect(await sync.append('Sent', raw, ['\\Seen'], '<x@example.com>', true)).toMatchObject({ uid: 1 })
+    expect(server.folder('Sent').messages.size).toBe(1)
   })
 
   it('stops: no session, no timers, the cache written', async () => {

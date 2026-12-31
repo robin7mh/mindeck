@@ -15,6 +15,7 @@ export function registerMailIpc(router: Router, mail: MailService): void {
   router.register('mail:message', ({ id, images }) => mail.message(id, images))
   router.register('mail:flag', ({ ids, seen, flagged }) => mail.flag(ids, seen, flagged))
   router.register('mail:move', ({ ids, to }) => mail.move(ids, to))
+  router.register('mail:delete', ({ ids }) => mail.remove(ids))
   router.register('mail:search', ({ query, accountId }) => mail.search(query, accountId))
   router.register('mail:attachment', ({ id, part, action }) => mail.attachment(id, part, action))
   router.register('mail:attachmentRead', ({ id, part, offset }) => mail.attachmentRead(id, part, offset))

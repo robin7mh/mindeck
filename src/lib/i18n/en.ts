@@ -115,6 +115,8 @@ export const en = {
     newMail: 'New Message',
     archive: 'Archive',
     trash: 'Delete',
+    deleteForever: 'Delete for good',
+    deleteForeverSure: 'Delete this mail for good? This can’t be undone.',
     junk: 'Junk',
     notJunk: 'Not junk',
     markRead: 'Mark as read',
@@ -235,7 +237,8 @@ export const en = {
       'mail-rejected': 'The server refused a recipient or the message.',
       'mail-sent-already': 'Too late — the message is already on its way.',
       'mail-draft-gone': 'This draft no longer exists.',
-      'mail-unknown': 'Unclear whether it went out: Mindeck was closed while sending. Check Sent before you send it again.',
+      'mail-unknown': 'Unclear whether it went out: the connection broke off while sending. Check Sent before you send it again.',
+      'mail-not-in-trash': 'Only mail in the Trash can be deleted for good.',
       'mail-file': 'The file could not be read.'
     } as Record<string, string>
   },

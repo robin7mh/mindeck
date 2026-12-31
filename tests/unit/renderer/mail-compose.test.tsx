@@ -500,7 +500,8 @@ describe('Outbox', () => {
   })
 
   it('too late to undo, going, sent (gone after a moment), not sent — with why and a way back', async () => {
-    const { routes } = core({ 'mail:saveDraft': vi.fn(() => draft({ id: 'f1' })) })
+    const undoSend = vi.fn(() => draft({ id: 'f1' }))
+    core({ 'mail:undoSend': undoSend })
     show([
       out({ id: 'late', error: 'mail-sent-already', undoMs: 0 }),
       out({ id: 'going', state: 'sending' }),
@@ -527,7 +528,7 @@ describe('Outbox', () => {
     expect(useMail.getState().outgoing.map((o) => o.id)).toEqual(['going', 'f1', 'f2', 'f3'])
     fireEvent.click(within(screen.getAllByRole('status')[1]).getByRole('button', { name: 'Open' }))
     await settle()
-    expect(routes['mail:saveDraft']).toHaveBeenCalledWith({ id: 'f1' })
+    expect(undoSend).toHaveBeenCalledWith({ id: 'f1' })
     expect(useMail.getState().compose).toMatchObject({ id: 'f1' })
     expect(useMail.getState().outgoing.map((o) => o.id)).toEqual(['going', 'f2', 'f3'])
   })

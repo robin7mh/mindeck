@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { errorMessage, ipc, onEvent } from '@shared/ipc/client'
-import type { MailAccount, MailDraft, MailEnvelope, MailFolder, MailFolderRole, MailMoveTarget, MailOutgoing } from '@shared/types/mail'
+import type { MailAccount, MailDraft, MailEnvelope, MailFolder, MailFolderRole, MailList, MailMoveTarget, MailOutgoing } from '@shared/types/mail'
 import { getT } from '@/lib/i18n'
 
 /** What the list shows: one account's folder, or every account's (All Inboxes: `accountId: 'all'`). */
@@ -9,6 +9,9 @@ export interface Mailbox {
   folder?: string
   role?: MailFolderRole
 }
+
+/** The most messages `mail:list` gives at once. */
+const PAGE_MAX = 200
 
 export const ALL_INBOXES: Mailbox = { accountId: 'all', role: 'inbox' }
 
@@ -46,6 +49,12 @@ interface MailState {
   search: (query: string) => Promise<void>
   flag: (ids: string[], change: { seen?: boolean; flagged?: boolean }) => Promise<void>
   move: (ids: string[], to: MailMoveTarget) => Promise<void>
+  /** A message in the Trash about to go for good: the reader asks first. */
+  deleting?: string
+  /** Into the Trash; one that is there already: asks whether it goes for good. */
+  trash: (id: string) => void
+  /** Gone for good (from the Trash). */
+  remove: (id: string) => Promise<void>
   /** A new mail, a reply (to all), a forward, or a draft from Drafts to go on writing — opened in the composer. */
   write: (req: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }) => Promise<void>
   /** A mail went to the core to be sent (or changed on its way): shown, or updated. */
@@ -75,6 +84,14 @@ function locally(items: MailEnvelope[], ids: string[], change: { seen?: boolean;
   return items.map((e) => (set.has(e.id) ? { ...e, seen: change.seen ?? e.seen, flagged: change.flagged ?? e.flagged } : e))
 }
 
+/** The core gives 200 at most: what was loaded below that stays (the list doesn't jump back while one scrolls). */
+export function keepOlder(page: MailList, items: MailEnvelope[]): MailEnvelope[] {
+  const last = page.items.at(-1)
+  if (!page.more || !last) return page.items
+  const known = new Set(page.items.map((e) => e.id))
+  return [...page.items, ...items.slice(PAGE_MAX).filter((e) => e.date <= last.date && !known.has(e.id))]
+}
+
 /** Mail in Mindeck, as the UI sees it. Lists and messages come from the core's cache; it tells when they change. */
 export const useMail = create<MailState>((set, get) => {
   let reload: number | undefined
@@ -82,6 +99,22 @@ export const useMail = create<MailState>((set, get) => {
   const later = () => {
     window.clearTimeout(reload)
     reload = window.setTimeout(() => void get().load(), 150)
+  }
+  /** Messages leave the list at once; the core says no: the list as it has it, and why. */
+  const takeOut = async (ids: string[], run: () => Promise<unknown>): Promise<void> => {
+    const { items, results, selected } = get()
+    // The next message takes the place of the one that went (as in Apple Mail).
+    const list = results ?? items
+    const at = list.findIndex((e) => e.id === selected)
+    const rest = locally(list, ids, 'gone')
+    const next = selected && ids.includes(selected) ? rest[Math.min(Math.max(at, 0), rest.length - 1)]?.id : selected
+    set({ items: locally(items, ids, 'gone'), results: results && rest, selected: next })
+    try {
+      await run()
+    } catch (err) {
+      await get().load()
+      set({ error: mailError(err) })
+    }
   }
   return {
     accounts: [],
@@ -164,8 +197,8 @@ export const useMail = create<MailState>((set, get) => {
       const mine = ++generation
       set({ loading: true })
       try {
-        const page = await ipc('mail:list', { ...box, limit: Math.max(50, get().items.length) })
-        if (mine === generation) set({ items: page.items, more: page.more, loading: false, error: undefined })
+        const page = await ipc('mail:list', { ...box, limit: Math.min(PAGE_MAX, Math.max(50, get().items.length)) })
+        if (mine === generation) set({ items: keepOlder(page, get().items), more: page.more, loading: false, error: undefined })
       } catch (err) {
         if (mine === generation) set({ loading: false, error: mailError(err) })
       }
@@ -177,7 +210,7 @@ export const useMail = create<MailState>((set, get) => {
       const mine = ++generation
       set({ loading: true })
       try {
-        const page = await ipc('mail:list', { ...box, before: items[items.length - 1].date, limit: 50 })
+        const page = await ipc('mail:list', { ...box, before: items[items.length - 1].date, beforeId: items[items.length - 1].id, limit: 50 })
         if (mine !== generation) return
         const known = new Set(items.map((e) => e.id))
         set({ items: [...items, ...page.items.filter((e) => !known.has(e.id))], more: page.more, loading: false })
@@ -187,7 +220,7 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     // A message to read: the composer closes (it saves itself as it goes).
-    select: (id) => set({ selected: id, setup: undefined, compose: undefined }),
+    select: (id) => set({ selected: id, setup: undefined, compose: undefined, deleting: undefined }),
 
     search: async (query) => {
       set({ query })
@@ -241,7 +274,7 @@ export const useMail = create<MailState>((set, get) => {
 
     reopen: async (id) => {
       try {
-        const draft = await ipc('mail:saveDraft', { id })
+        const draft = await ipc('mail:undoSend', { id })
         set((s) => ({ compose: draft, setup: undefined, outgoing: s.outgoing.filter((o) => o.id !== id) }))
       } catch (err) {
         set((s) => ({ error: mailError(err), outgoing: s.outgoing.filter((o) => o.id !== id) }))
@@ -250,21 +283,19 @@ export const useMail = create<MailState>((set, get) => {
 
     dismiss: (id) => set((s) => ({ outgoing: s.outgoing.filter((o) => o.id !== id) })),
 
-    move: async (ids, to) => {
-      const { items, results, selected } = get()
-      // The next message takes the place of the one that went (as in Apple Mail).
-      const list = results ?? items
-      const at = list.findIndex((e) => e.id === selected)
-      const rest = locally(list, ids, 'gone')
-      const next = selected && ids.includes(selected) ? rest[Math.min(Math.max(at, 0), rest.length - 1)]?.id : selected
-      set({ items: locally(items, ids, 'gone'), results: results && rest, selected: next })
-      try {
-        await ipc('mail:move', { ids, to })
-      } catch (err) {
-        await get().load()
-        set({ error: mailError(err) })
-      }
+    move: (ids, to) => takeOut(ids, () => ipc('mail:move', { ids, to })),
+
+    trash: (id) => {
+      const { items, results, folders } = get()
+      const env = [...(results ?? []), ...items].find((e) => e.id === id)
+      const inTrash = !!env && folders[env.accountId]?.find((f) => f.path === env.folder)?.role === 'trash'
+      if (inTrash) set({ deleting: id })
+      else void get().move([id], 'trash')
+    },
+
+    remove: (id) => {
+      set({ deleting: undefined })
+      return takeOut([id], () => ipc('mail:delete', { ids: [id] }))
     }
   }
 })
-

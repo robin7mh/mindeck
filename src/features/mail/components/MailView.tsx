@@ -224,8 +224,8 @@ function MessageList({ focus }: { focus: RefObject<HTMLDivElement> }) {
       k: () => step(-1),
       ArrowUp: () => step(-1),
       e: () => selected && void store.move([selected], 'archive'),
-      Backspace: () => selected && void store.move([selected], 'trash'),
-      Delete: () => selected && void store.move([selected], 'trash'),
+      Backspace: () => selected && store.trash(selected),
+      Delete: () => selected && store.trash(selected),
       u: () => {
         const env = list[at]
         if (env) void store.flag([env.id], { seen: !env.seen })

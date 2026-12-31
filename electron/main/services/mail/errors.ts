@@ -13,6 +13,8 @@ export type MailFailure =
   | 'mail-sent-already'
   | 'mail-draft-gone'
   | 'mail-file'
+  | 'mail-unknown'
+  | 'mail-not-in-trash'
 
 export function mailError(code: MailFailure, message: string): Error {
   return Object.assign(new Error(message), { code })

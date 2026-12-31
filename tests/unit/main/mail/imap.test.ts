@@ -94,6 +94,7 @@ function fakeClient() {
     messageMove: vi.fn(async () => ({})),
     append: vi.fn(async (): Promise<unknown> => ({ destination: 'Drafts', uid: 12, uidValidity: 7n })),
     messageDelete: vi.fn(async () => true),
+    noop: vi.fn(async () => {}),
     logout: vi.fn(async () => {}),
     close: vi.fn()
   })
@@ -185,11 +186,19 @@ describe('ImapSession', () => {
     client.emit('close')
     expect(closes).toEqual([new Error('reset')])
 
+    await session.ping()
+    expect(client.noop).toHaveBeenCalledTimes(1)
+    // Given up: closed without a word, the reason told.
+    session.abort(new Error('silent'))
+    expect(client.close).toHaveBeenCalledTimes(1)
+    client.emit('close')
+    expect(closes.at(-1)).toEqual(new Error('silent'))
+
     await session.close()
     expect(client.logout).toHaveBeenCalled()
     client.logout.mockRejectedValueOnce(new Error('gone'))
     await session.close()
-    expect(client.close).toHaveBeenCalled()
+    expect(client.close).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -221,5 +230,30 @@ describe('createImapTransport', () => {
     const closed = mailer.close.mock.calls.length
     await expect(transport.send(server, creds, { from: 'max@example.com', to: ['a@example.org'] }, Buffer.from('raw'))).rejects.toThrow('552')
     expect(mailer.close).toHaveBeenCalledTimes(closed + 1)
+  })
+
+  it('says "unknown" when the server had the whole mail and never answered — a refusal stays a refusal', async () => {
+    const transport = createImapTransport()
+    const server = { host: 'smtp.example.com', port: 465, security: 'tls' as const }
+    const handOver = () => (mailer.opts.at(-1) as { logger: { info(e: object): void; debug(e: object): void } }).logger
+    const go = () => transport.send(server, creds, { from: 'max@example.com', to: ['a@example.org'] }, Buffer.from('raw'))
+    mailer.sendMail.mockImplementationOnce(async () => {
+      handOver().debug({ tnx: 'server' })
+      handOver().info({ tnx: 'message' })
+      throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT' })
+    })
+    await expect(go()).rejects.toMatchObject({ code: 'mail-unknown', message: 'Timeout' })
+    mailer.sendMail.mockImplementationOnce(async () => {
+      handOver().info({ tnx: 'message' })
+      throw Object.assign(new Error('554 spam'), { code: 'EMESSAGE', responseCode: 554 })
+    })
+    await expect(go()).rejects.toMatchObject({ code: 'EMESSAGE' })
+    mailer.sendMail.mockImplementationOnce(async () => {
+      handOver().info({ tnx: 'smtp' })
+      throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT' })
+    })
+    await expect(go()).rejects.toMatchObject({ code: 'ETIMEDOUT' })
+    await transport.verifySmtp(server, creds)
+    handOver().info({ tnx: 'message' }) // nobody asked: nothing happens
   })
 })

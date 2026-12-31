@@ -498,6 +498,31 @@ describe('MailWriter', () => {
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalledWith('[mail] the original could not be marked:', 'The folder is not synced'))
     expect(console.warn).toHaveBeenCalledWith('[mail] the copy for Sent could not be saved:', 'offline')
     expect(published.at(-1)?.state).toBe('sent')
+
+    // The copy waits on this machine — also over a quit — and goes once the account is back.
+    const copies = () => readdir(join(dir, 'copies'))
+    expect(await copies()).toHaveLength(1)
+    expect((await stat(join(dir, 'copies', (await copies())[0]))).mode & 0o777).toBe(0o600)
+    w.dispose()
+    const again = await make()
+    sync.roles.sent = undefined
+    again.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await copies()).toHaveLength(1)
+    sync.roles.sent = 'Sent'
+    again.online('a1')
+    await vi.waitFor(async () => expect(await copies()).toEqual([]))
+    const messageId = (await parsed(sent.at(-1)!.raw)).messageId
+    expect(sync.append).toHaveBeenLastCalledWith('Sent', expect.any(Buffer), ['\\Seen'], messageId, true)
+
+    // The account removed: its copies go, too.
+    sync.append.mockRejectedValueOnce(new Error('offline'))
+    const last = await again.compose({})
+    await again.send({ id: last.id, to: [{ address: 'a@example.org' }] })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(async () => expect(await copies()).toHaveLength(1))
+    await again.removeAccount('a1')
+    expect(await copies()).toEqual([])
   })
 
   it('not sent: failed with the reason, kept (in Drafts too); a passing reason goes again once the account is back — with the same Message-ID', async () => {
@@ -528,6 +553,47 @@ describe('MailWriter', () => {
     expect(send).toHaveBeenCalledTimes(3)
     const ids = await Promise.all(send.mock.calls.map(async (c) => (await parsed(c[3] as Buffer)).messageId))
     expect(new Set(ids).size).toBe(1)
+  })
+
+  it('a mail that wasn’t sent and is open again (or changed) waits for the user: never sent half-written once the account is back', async () => {
+    const w = await make()
+    const fail = async () => {
+      const draft = await w.compose({})
+      send.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
+      await w.send({ id: draft.id, to: [{ address: 'a@example.org' }], text: 'Hallo' })
+      await vi.advanceTimersByTimeAsync(UNDO_MS)
+      await vi.waitFor(() => expect(published.at(-1)).toMatchObject({ id: draft.id, state: 'failed' }))
+      return draft.id
+    }
+    const opened = await fail()
+    await w.undoSend(opened)
+    const changed = await fail()
+    await w.saveDraft({ id: changed, text: 'Hallo, ich schreibe noch' })
+    w.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(2)
+    // Also after a restart.
+    w.dispose()
+    const again = await make()
+    again.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(2)
+    // Sent by hand it goes, as the same mail.
+    await again.send({ id: opened })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(() => expect(published.at(-1)).toMatchObject({ id: opened, state: 'sent' }))
+  })
+
+  it('a mail handed over whose answer never came is "unknown": never sent again by itself', async () => {
+    const w = await make()
+    const draft = await w.compose({})
+    send.mockRejectedValueOnce(mailError('mail-unknown', 'Timeout'))
+    await w.send({ id: draft.id, to: [{ address: 'a@example.org' }] })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(() => expect(published.at(-1)).toMatchObject({ state: 'failed', error: 'mail-unknown' }))
+    w.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('not sent either: no recipient (refused at once), no password (the keychain locked), the account gone', async () => {

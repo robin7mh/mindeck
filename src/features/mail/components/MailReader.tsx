@@ -208,7 +208,8 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
  * open): opened, it counts as read. The toolbar acts on the selected message.
  */
 export function MailReader({ id }: { id: string }) {
-  const m = useT().mail
+  const t = useT()
+  const m = t.mail
   const [thread, setThread] = useState<MailEnvelope[]>([])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string>()
@@ -235,6 +236,7 @@ export function MailReader({ id }: { id: string }) {
     }
   }, [id])
 
+  const deleting = useMail((s) => s.deleting === id)
   const target = current ?? thread.find((e) => e.id === id)
   const seen = target?.seen ?? true
   const flagged = target?.flagged ?? false
@@ -264,7 +266,7 @@ export function MailReader({ id }: { id: string }) {
         <button type="button" aria-label={m.archive} title={`${m.archive} (E)`} onClick={() => void store.move([id], 'archive')} className={tool}>
           <Archive size={15} />
         </button>
-        <button type="button" aria-label={m.trash} title={`${m.trash} (⌫)`} onClick={() => void store.move([id], 'trash')} className={tool}>
+        <button type="button" aria-label={role === 'trash' ? m.deleteForever : m.trash} title={`${role === 'trash' ? m.deleteForever : m.trash} (⌫)`} onClick={() => (role === 'trash' ? useMail.setState({ deleting: id }) : void store.move([id], 'trash'))} className={tool}>
           <Trash2 size={15} />
         </button>
         <button type="button" aria-label={inJunk ? m.notJunk : m.junk} title={inJunk ? m.notJunk : m.junk} onClick={() => void store.move([id], inJunk ? 'inbox' : 'junk')} className={tool}>
@@ -278,6 +280,17 @@ export function MailReader({ id }: { id: string }) {
           <Flag size={15} />
         </button>
       </div>
+      {deleting && (
+        <div role="alertdialog" aria-label={m.deleteForever} className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hud/40 px-4 py-2 font-sans text-[12.5px] text-text-primary">
+          <span className="min-w-0 flex-1">{m.deleteForeverSure}</span>
+          <button type="button" onClick={() => useMail.setState({ deleting: undefined })} className="text-text-secondary hover:text-text-primary">
+            {t.common.cancel}
+          </button>
+          <button type="button" autoFocus onClick={() => void store.remove(id)} className="font-semibold text-danger hover:underline">
+            {m.deleteForever}
+          </button>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         {error && <p className="font-sans text-[12.5px] text-danger">{error}</p>}
         {thread[0] && (

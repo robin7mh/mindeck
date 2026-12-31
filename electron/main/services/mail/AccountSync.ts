@@ -13,9 +13,13 @@ const BODY_DAYS = 30
 const BODY_MAX = 2 * 1024 * 1024
 const BODIES_PER_ROUND = 100
 const PAGE = 200
+/** How far back older mail is loaded at a time (further where there is none). */
+const OLDER_DAYS = 90
 const POLL_MS = 5 * 60_000
 const CHANGE_DELAY_MS = 300
 const COUNTS_DELAY_MS = 1500
+/** How long a connection may take to answer after the machine woke up, before it is given up. */
+export const ALIVE_MS = 10_000
 const BACKOFF_S = [2, 5, 15, 30, 60, 120, 300]
 /** What another try won't fix: the password, the provider's settings, the certificate — the user has to. */
 const FINAL = new Set(['mail-auth', 'mail-app-password', 'mail-imap-off', 'mail-oauth', 'mail-tls'])
@@ -63,7 +67,7 @@ export class AccountSync {
   private prefetching = false
   private retryTimer?: NodeJS.Timeout
   private pollTimer?: NodeJS.Timeout
-  private changeTimer?: NodeJS.Timeout
+  private changeTimers = new Map<string, NodeJS.Timeout>()
   private countsTimer?: NodeJS.Timeout
   /** Folders opened since the start: the poll keeps them current. */
   private opened = new Set<string>()
@@ -129,6 +133,7 @@ export class AccountSync {
       void session.close()
       return this.failed(err)
     }
+    if (this.stopped) return void session.close()
     this.session = session
     this.attempt = 0
     this.deps.onChanged()
@@ -159,7 +164,10 @@ export class AccountSync {
   /** The poll (and a wake): never fails — each folder's sync catches its own. */
   private async tick(): Promise<void> {
     await this.syncAll(true)
-    if (this.session) this.setStatus({ state: 'online', syncedAt: this.now() })
+    if (!this.session) return
+    this.setStatus({ state: 'online', syncedAt: this.now() })
+    // What failed for a passing reason while the connection stayed (SMTP away for a moment) goes now.
+    this.deps.onOnline?.()
   }
 
   private failed(err: unknown): void {
@@ -190,12 +198,27 @@ export class AccountSync {
   /** The machine woke up (or is online again): connect now instead of waiting for the backoff. */
   resume(): void {
     if (this.stopped || this.status.state === 'error') return
-    if (this.session) {
-      void this.tick()
-      return
-    }
     this.attempt = 0
-    void this.connect()
+    if (this.session) void this.stillThere(this.session)
+    else void this.connect()
+  }
+
+  /** After sleep a dead connection looks open for minutes: no answer now, and a new one takes its place. */
+  private async stillThere(session: MailSession): Promise<void> {
+    const silent = setTimeout(() => {
+      const err = Object.assign(new Error('The server no longer answers'), { code: 'ETIMEDOUT' })
+      this.lost(session, err)
+      session.abort(err)
+      void this.connect()
+    }, ALIVE_MS)
+    try {
+      await session.ping()
+    } catch {
+      return // closed: that starts a new one
+    } finally {
+      clearTimeout(silent)
+    }
+    await this.tick()
   }
 
   /** "Sync now" / "Try again": also after a refused sign-in (the user changed something). */
@@ -206,11 +229,15 @@ export class AccountSync {
   }
 
   private changed(path: string): void {
-    clearTimeout(this.changeTimer)
-    this.changeTimer = setTimeout(() => {
-      if (path === this.inbox) void this.syncFolder(path, true).catch(() => {})
-      else if (this.opened.has(path)) void this.syncFolder(path).catch(() => {})
-    }, CHANGE_DELAY_MS)
+    clearTimeout(this.changeTimers.get(path))
+    this.changeTimers.set(
+      path,
+      setTimeout(() => {
+        this.changeTimers.delete(path)
+        if (path === this.inbox) void this.syncFolder(path, true).catch(() => {})
+        else if (this.opened.has(path)) void this.syncFolder(path).catch(() => {})
+      }, CHANGE_DELAY_MS)
+    )
   }
 
   /** One command on the connection, after the ones before; when none waits, the session watches the inbox again. */
@@ -281,7 +308,8 @@ export class AccountSync {
       cache.setMeta(path, { pending: plan.todo.slice(i + PAGE) })
       this.reapply(path)
       this.deps.onChanged(path)
-      const news = envelopes.filter((e) => e.uid > plan.max && !e.flags.includes('\\Seen'))
+      // (One moved away meanwhile is no news.)
+      const news = envelopes.filter((e) => e.uid > plan.max && !e.flags.includes('\\Seen') && cache.folder(path)?.items.has(e.uid))
       if (notify && !plan.first && news.length) this.deps.onNew(path, news)
     }
     this.reapply(path)
@@ -289,6 +317,8 @@ export class AccountSync {
     if (cache.version(path) === before) return
     // Only flags or expunges changed (new mail told the app page by page above): told once.
     if (!plan.todo.length) this.deps.onChanged(path)
+    // The first round starts once the account is connected; new mail's preview and text come right away.
+    else if (!plan.first) void this.prefetch()
     // New mail, mail gone, flags set elsewhere: the unread counts follow (a moment later, once for several).
     this.countsLater()
   }
@@ -309,26 +339,35 @@ export class AccountSync {
     this.deps.cache.setFlags(path, uid, [...new Set([...env.flags.filter((f) => !remove.includes(f)), ...add])])
   }
 
-  /** Older messages than the folder's window, a page of them; false when there are none. */
+  /**
+   * Older messages than the folder's window; false when there are none. By date, a stretch of days at
+   * a time: UIDs say nothing about the date (mail moved into Archive gets new ones), so a page of
+   * them would leave holes that nothing fills again.
+   */
   async loadOlder(path: string): Promise<boolean> {
     const cache = this.deps.cache
     const folder = cache.folder(path)
     if (!folder || folder.meta.complete) return false
-    const uids = await this.run((s) => s.search(path, { before: new Date(folder.meta.since) }))
+    const before = new Date(folder.meta.since)
+    const found = await this.run(async (s) => {
+      const all = await s.search(path, { before })
+      if (all.length <= PAGE) return { uids: all, since: folder.meta.since, complete: true }
+      // More than a page in all: a stretch that holds some of them, not too many.
+      for (let days = OLDER_DAYS; ; days *= 4) {
+        const since = folder.meta.since - days * DAY
+        const uids = since > 0 ? await s.search(path, { since: new Date(since), before }) : all
+        if (uids.length) return { uids, since: Math.max(since, 0), complete: since <= 0 }
+      }
+    })
     // BEFORE counts whole days: what is cached already is skipped.
-    const todo = uids
-      .filter((uid) => !folder.items.has(uid))
-      .sort((a, b) => b - a)
-      .slice(0, PAGE)
-    if (!todo.length) {
-      cache.setMeta(path, { complete: true })
-      return false
+    const todo = found.uids.filter((uid) => !folder.items.has(uid)).sort((a, b) => b - a)
+    for (let i = 0; i < todo.length; i += PAGE) {
+      const uids = todo.slice(i, i + PAGE)
+      cache.put(path, (await this.run((s) => s.envelopes(path, uids))).map(blank))
     }
-    const envelopes = (await this.run((s) => s.envelopes(path, todo))).map(blank)
-    cache.put(path, envelopes)
-    cache.setMeta(path, { since: Math.min(folder.meta.since, ...envelopes.map((e) => e.date)) })
+    cache.setMeta(path, { since: found.since, ...(found.complete ? { complete: true } : {}) })
     this.reapply(path)
-    return true
+    return todo.length > 0
   }
 
   /** The raw message: cached, or from the server (and kept, if the message is in the cache). */
@@ -367,11 +406,13 @@ export class AccountSync {
   /**
    * A message put into a folder (a draft, the copy of a sent mail), and where it is now: the
    * folder selected first, so its UID is known even where the server doesn't tell (no UIDPLUS) —
-   * else found by its Message-ID.
+   * else found by its Message-ID. `once`: a try before may have worked; one that is there stays the only one.
    */
-  async append(path: string, raw: Buffer, flags: string[], messageId?: string): Promise<{ uidValidity: string; uid?: number }> {
+  async append(path: string, raw: Buffer, flags: string[], messageId?: string, once = false): Promise<{ uidValidity: string; uid?: number }> {
     const placed = await this.run(async (s) => {
       const state = await s.open(path)
+      const there = once && messageId ? (await s.search(path, { messageId })).at(-1) : undefined
+      if (there !== undefined) return { uidValidity: state.uidValidity, uid: there }
       let uid = await s.append(path, raw, flags)
       if (uid === undefined && messageId) uid = (await s.search(path, { messageId })).at(-1)
       return { uidValidity: state.uidValidity, uid }
@@ -387,7 +428,7 @@ export class AccountSync {
     void this.flushQueue().then(() => this.countsLater())
   }
 
-  /** The queued changes, in order, while the server is there; one it refuses is dropped (the next sync shows the truth). */
+  /** The queued changes, in order, while the server is there; one it refuses is taken back here. */
   flushQueue(): Promise<void> {
     if (!this.session) return Promise.resolve()
     this.flushing ??= this.drain().finally(() => {
@@ -412,9 +453,20 @@ export class AccountSync {
       } catch (err) {
         if (!this.session) return
         console.warn('[mail] the server refused a change, it is dropped:', classify(err).message)
+        cache.setQueue(cache.queued().filter((o) => o !== job))
+        this.takeBack(job)
+        continue
       }
       cache.setQueue(cache.queued().filter((o) => o !== job))
     }
+  }
+
+  /** A refused change: its messages are fetched again, as they are on the server (a sync alone finds only newer ones). */
+  private takeBack(op: QueuedOp): void {
+    const meta = this.deps.cache.folder(op.path)?.meta
+    if (meta?.uidValidity !== op.uidValidity) return
+    this.deps.cache.setMeta(op.path, { pending: [...new Set([...(meta.pending ?? []), ...op.uids])] })
+    void this.syncFolder(op.path).catch(() => {})
   }
 
   /** In the cache or on the server (all of Gmail at once, else inbox, Sent and Archive): the newest hits first. */
@@ -438,37 +490,46 @@ export class AccountSync {
     return found
   }
 
-  /** Bodies of the last 30 days, newest first, a round at a time: previews, search, reading offline. */
+  /** Bodies of the last 30 days, newest first, round after round: previews, search, reading offline. */
   async prefetch(): Promise<void> {
+    // (Already running: its next round finds what came meanwhile.)
     if (this.prefetching) return
     this.prefetching = true
+    const tried = new Set<string>()
     try {
-      const cache = this.deps.cache
-      const since = this.now() - BODY_DAYS * DAY
-      const sent = this.role('sent')
-      const candidates = [this.inbox, ...(sent ? [sent] : [])]
-        .flatMap((path) => [...(cache.folder(path)?.items.values() ?? [])].map((env) => ({ path, env })))
-        .filter(({ env }) => env.date >= since && env.size <= BODY_MAX && !env.preview)
-        .sort((a, b) => b.env.date - a.env.date)
-        .slice(0, BODIES_PER_ROUND)
-      for (const { path, env } of candidates) {
-        if (!this.session) return
-        try {
-          const source = await this.source(path, env.uid)
-          if (source) cache.setPreview(path, env.uid, previewOf((await parseMessage(source)).text) || ' ')
-        } catch {
-          // gone meanwhile, or unreadable: its preview stays empty
-        }
-      }
-      for (const path of new Set(candidates.map((c) => c.path))) this.deps.onChanged(path)
+      while (await this.prefetchRound(tried));
     } finally {
       this.prefetching = false
     }
   }
 
+  /** One round; whether another is worth it. `tried`: each message once, whatever came of it. */
+  private async prefetchRound(tried: Set<string>): Promise<boolean> {
+    const cache = this.deps.cache
+    const since = this.now() - BODY_DAYS * DAY
+    const sent = this.role('sent')
+    const candidates = [this.inbox, ...(sent ? [sent] : [])]
+      .flatMap((path) => [...(cache.folder(path)?.items.values() ?? [])].map((env) => ({ path, env, key: `${path}\n${env.uid}` })))
+      .filter(({ env, key }) => env.date >= since && env.size <= BODY_MAX && !env.preview && !tried.has(key))
+      .sort((a, b) => b.env.date - a.env.date)
+      .slice(0, BODIES_PER_ROUND)
+    for (const { path, env, key } of candidates) {
+      if (!this.session) return false
+      tried.add(key)
+      try {
+        const source = await this.source(path, env.uid)
+        if (source) cache.setPreview(path, env.uid, previewOf((await parseMessage(source)).text) || ' ')
+      } catch {
+        // gone meanwhile, or unreadable: its preview stays empty
+      }
+    }
+    for (const path of new Set(candidates.map((c) => c.path))) this.deps.onChanged(path)
+    return candidates.length > 0
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
-    for (const t of [this.retryTimer, this.changeTimer, this.countsTimer]) clearTimeout(t)
+    for (const t of [this.retryTimer, this.countsTimer, ...this.changeTimers.values()]) clearTimeout(t)
     clearInterval(this.pollTimer)
     const session = this.session
     this.session = undefined

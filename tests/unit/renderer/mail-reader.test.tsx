@@ -174,6 +174,24 @@ describe('MailReader', () => {
     expect(routes['mail:move']).toHaveBeenLastCalledWith({ ids: ['m2'], to: 'trash' })
   })
 
+  it('in the Trash, asks before a mail goes for good', async () => {
+    const old = env({ id: 'm3', folder: 'Trash' })
+    const remove = vi.fn()
+    core([old], {}, { 'mail:delete': remove })
+    useMail.setState((s) => ({ items: [old], folders: { a: [...s.folders.a, folder('a', 'Trash', { role: 'trash' })] } }))
+    render(<MailReader id="m3" />)
+    await settle()
+    const ask = () => fireEvent.click(screen.getByRole('button', { name: 'Delete for good' }))
+    ask()
+    const question = () => within(screen.getByRole('alertdialog', { name: 'Delete for good' }))
+    fireEvent.click(question().getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    ask()
+    fireEvent.click(question().getByRole('button', { name: 'Delete for good' }))
+    await settle()
+    expect(remove).toHaveBeenCalledWith({ ids: ['m3'] })
+  })
+
   it('a draft in Drafts opens in the composer to go on writing', async () => {
     const draft = env({ id: 'dr1', folder: 'Drafts' })
     const { routes } = core([draft])

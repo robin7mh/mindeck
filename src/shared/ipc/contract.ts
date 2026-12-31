@@ -655,14 +655,19 @@ export interface IpcChannels {
   /** Sync now (connecting again first, if it was offline) — one account, or all. */
   'mail:sync': { request: { accountId?: string; folder?: string }; response: void }
   'mail:folders': { request: { accountId: string }; response: MailFolder[] }
-  /** A folder's messages, newest first, a page at a time; `accountId: 'all'` with a `role`: every account's (All Inboxes). */
-  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }; response: MailList }
+  /**
+   * A folder's messages, newest first, a page at a time (after `before`/`beforeId`: the last one shown);
+   * `accountId: 'all'` with a `role`: every account's (All Inboxes).
+   */
+  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; beforeId?: string; limit?: number }; response: MailList }
   /** The conversation a message belongs to, oldest first. */
   'mail:thread': { request: { id: string }; response: MailEnvelope[] }
   /** One message, its HTML made safe; `images`: its remote images too (fetched by the core). */
   'mail:message': { request: { id: string; images?: boolean }; response: MailMessage }
   'mail:flag': { request: { ids: string[]; seen?: boolean; flagged?: boolean }; response: void }
   'mail:move': { request: { ids: string[]; to: MailMoveTarget }; response: void }
+  /** Messages in the Trash gone for good, on the server too. */
+  'mail:delete': { request: { ids: string[] }; response: void }
   /** In what is cached and on the servers; the newest first. */
   'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
   /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
@@ -1169,6 +1174,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:message': 'admin',
   'mail:flag': 'admin',
   'mail:move': 'admin',
+  'mail:delete': 'admin',
   'mail:search': 'admin',
   'mail:attachment': 'desktop',
   'mail:attachmentRead': 'admin',
