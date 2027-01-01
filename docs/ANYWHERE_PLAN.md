@@ -1,6 +1,6 @@
 # Plan: Mindeck Anywhere – die App lebt auch ohne Mac
 
-**Stand:** 2026-12-27 (Phase 2 neu gefasst, Phasen 3–5 zurückgestellt) · freigegeben von Robin am 2026-10-27 · **Phase 1 (Relay) umgesetzt**, dazu Dev-Server am Handy öffnen (siehe „Umsetzung Phase 1“ unten)
+**Stand:** 2026-12-27 (Phase 2 neu gefasst, Phasen 3–5 zurückgestellt) · freigegeben von Robin am 2026-10-27 · **Phase 1 (Relay) umgesetzt, Phase 2 (2a–2h) gebaut am 01.01.2027, noch nicht ausgeliefert**, dazu Dev-Server am Handy öffnen (siehe „Umsetzung Phase 1“ unten)
 **Gegenstück:** `mindeck-cloud` (Relay, Inbox, Cloud-Cores), `mindeck-mobile` (Wegwahl, Pocket). Alle Repos auf `develop`.
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2, §2.1, §9, §12.4, §12.7, dazu [`API.md`](API.md) (Encryption, Pairing) und [`MOBILE-REMOTE-2026-10.md`](MOBILE-REMOTE-2026-10.md) (Stand der App, M1–M5).
 **Regeln:** Neue Fähigkeiten werden **einmal** in `src/shared/ipc/contract.ts` und `schemas.ts` angelegt. Jeder neue Weg zum Core läuft durch den Router, eine eigene Policy gibt es nicht.

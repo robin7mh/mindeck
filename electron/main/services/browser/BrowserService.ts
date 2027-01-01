@@ -42,9 +42,10 @@ import { AdblockService, type RequestVerdict } from './adblock'
 import { savedGroups, savedSplits, TabArrangement } from './arrangement'
 import { BrowserBookmarks } from './bookmarks'
 import { drmFailure, needsDrm } from './drm'
-import { ExtensionService, type FetchResponse } from './extensions/ExtensionService'
+import { ExtensionService, MAX_PACKAGE_BYTES, type FetchResponse } from './extensions/ExtensionService'
 import { browserRoots, type BrowserRoot } from './extensions/profiles'
 import { bareUrl, BrowserHistory } from './history'
+import { limitedFetch } from '../../lib/limitedFetch'
 import { DevServerDetector, probeTarget } from './devServers'
 import { BrowserImporter, type ImportEnv } from './import'
 import { arrangeMenu } from './arrangeMenu'
@@ -266,7 +267,7 @@ export class BrowserService {
     this.bookmarks = new BrowserBookmarks(join(deps.dir, 'bookmarks.json'), () => this.deps.publish('browser:bookmarks', this.bookmarks.tree()), deps.now)
     this.suggestions = new SearchSuggestions(deps.fetch)
     if (deps.importEnv) this.importer = new BrowserImporter(deps.importEnv)
-    const download = deps.download ?? ((url: string) => globalThis.fetch(url))
+    const download = deps.download ?? limitedFetch(MAX_PACKAGE_BYTES)
     const wanted = () => ({ ads: this.settings().adblock, malware: this.settings().malwareProtection })
     this.adblock = new AdblockService({ dir: deps.dir, fetch: download, wanted, now: deps.now })
     this.extensions = new ExtensionService({

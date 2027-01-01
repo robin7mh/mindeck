@@ -698,3 +698,14 @@ Plan, decisions and what is still open: [`docs/MAIL_PLAN.md`](docs/MAIL_PLAN.md)
 - **Access:** `admin` — the desktop and the owner's devices. Adding accounts, signing in and turning mail on for an agent: the desktop only.
 - **Agents** (`ai/tools/mail.ts`): offered per agent, off by default. Mail reaches a model as untrusted data; `mail_send` is `execute` and asked every time with the whole mail. `MailAssist` (summary, reply) gives the model no tools.
 - **Limit:** a coding agent with a shell runs as the user and can read the cache files itself.
+
+### 12.12 Pocket: the phone without a core (2027-01-01)
+
+Phase 2 of [`docs/ANYWHERE_PLAN.md`](docs/ANYWHERE_PLAN.md). The app works with no computer paired; what the core adds to it:
+
+- **Memory on all devices** (`services/memory/CloudMemory.ts`, `@shared/memory/cloudSync`): notes and attachments go through Mindeck Cloud as ciphertext (`@shared/crypto/seal`). Desktop and phone run the same merge. The key stays on the user's devices and, as the recovery key, on their paper; the vault on disk remains the source of truth, and a changed note on both sides is merged or kept as a copy.
+  - A sync that would delete many notes stops and asks (`MemoryCloudDecision`).
+- **Jobs for later** (`services/cloud/InboxService.ts`, `@shared/crypto/inbox`): what a phone left while the core was off, sealed for this core. It runs through the Router as that device, with today's rights. Reference: [`docs/API.md`](docs/API.md) §8.
+- **Passwords:** a phone set up with the master password may keep an encrypted copy (`passwords:readMany`, `passwords:put`); the desktop's browser logins never leave the desktop.
+- **Agents without a core** run in the user's own GitHub account (phone ↔ GitHub, neither the core nor Mindeck Cloud in between).
+- **"The core stays local" holds:** Mindeck Cloud keeps ciphertext, ids, sizes and times.
