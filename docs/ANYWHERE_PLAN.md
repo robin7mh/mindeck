@@ -318,6 +318,16 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 
 **2e: Aufträge an einen Rechner, der aus ist.** Statt HPKE ein eigener Schlüssel je gekoppeltem Gerät: Der Core gibt ihn über die bestehende, gepinnte Verbindung heraus (`server:inboxKey`), beide Richtungen sind getrennt abgeleitet (`src/shared/crypto/inbox.ts`). Erlaubt sind nur `agents:create` und `agents:send`; Notizen laufen über den Abgleich. `agents:send` mit `resume` setzt eine Sitzung fort, die mit dem Rechner endete. Der `InboxService` merkt sich jeden Auftrag, bevor er ihn startet. Wird Mindeck dabei beendet, startet er ihn nicht noch einmal, sondern sagt es.
 
+**2f: Assistent auf dem Handy (01.01.2027).** `src/lib/pocket/{model,assistant,assistant-tools}.ts` im Handy-Repo. Antwortet mit eigenem API-Schlüssel oder Mindeck Cloud, wenn kein Rechner erreichbar ist oder dort keine KI eingerichtet ist, und immer für Projekte auf dem Handy. Lesen läuft sofort, Schreiben und Agentenstart warten auf ein Ja. Ein Auftrag an den ausgeschalteten Rechner wartet wie in 2e. Bricht eine Antwort ab, weil die App im Hintergrund war, wird sie danach neu geholt. Der KI-Stift im Editor geht auch in eigenen Repos. Im iOS-Simulator geprüft, gegen einen Nachbau von Anthropic und eine lokale Cloud; ein echtes Modell steht aus.
+
+**2g: Eigene Server per SSH (01.01.2027).** Kein fremdes SSH-Modul: Das native Modul (`modules/mindeck-net`) öffnet nur TCP- und TLS-Verbindungen, SSH und SFTP liegen in TypeScript darüber (`src/lib/ssh/`, nur aktuelle Verfahren, strikter Schlüsseltausch). Anmeldung mit dem Schlüssel des Handys, einer Schlüsseldatei oder einem Passwort. Der Schlüssel des Servers wird einmal bestätigt, ein geänderter abgelehnt. Terminals liegen in denselben Reitern wie die des Rechners; mit tmux läuft die Sitzung nach einem Abbruch weiter. Geprüft gegen ein echtes OpenSSH. **Offen:** „Mindeck auf deinem Server einrichten“. Dafür muss es erst ein Release oder ein veröffentlichtes Image geben, das der Server laden kann.
+
+**2h: Passwörter und Mail ohne Rechner (01.01.2027).**
+- **Passwörter:** eigener Bestand auf dem Handy oder eine Kopie vom Mac, verschlüsselt in der Datenbank, Schlüssel hinter Face ID und zusätzlich mit dem Passwort des Nutzers versiegelt. Sind beide offen, gleichen sie sich ab; ein auf beiden Seiten geänderter Zugang bleibt doppelt. Ein neu aufgesetzter Mac bekommt sie zurück. Mit einem echten gekoppelten Mac noch nicht geprüft.
+- **Mail:** Die Mail-Engine des Desktops liegt jetzt in `src/shared/mail/` und läuft unverändert am Handy. IMAP, SMTP und MIME sind dort eigene Bausteine (`src/lib/mail/`) über die nativen Verbindungen. Die Server findet die App über bekannte Anbieter, die Thunderbird-Liste, Autoconfig und DNS. Ist ein Rechner gekoppelt, stehen beide nebeneinander, und ein Konto, das beide haben, erscheint einmal: das vom Rechner, solange er antwortet, sonst das vom Handy. Beim Verlassen der App geht raus, was noch unterwegs ist.
+- **Grenzen der Mail am Handy:** Mitteilungen über neue Mails gibt es nur für Konten auf dem Rechner, denn iOS lässt keine dauerhafte Verbindung zu. Outlook.com und Google Workspace brauchen die Anmeldung über den Anbieter, also zuerst eine Registrierung bei Google und Microsoft. Gmail geht mit App-Passwort.
+- **Geprüft** im iOS-Simulator gegen GreenMail (TLS, Umlaute, Japanisch, Anhänge, Senden beim Verlassen, Rechner an und aus). Die Android-App ist gebaut, aber nicht gelaufen; echte Anbieter stehen aus.
+
 ### Tests
 - **Mobile:** `router.ts`, `db.ts`-Migrationen, Outbox und Konflikte, Pocket-Transport gegen dieselben Schemas wie der Core; GitHub gegen einen Fake; Handtest im Flugmodus auf dem iPhone.
 - **Core:** `expectedHash`, `InboxService` (falsches und entzogenes Gerät, doppelte Zustellung, ohne Remote-Shells).
@@ -325,8 +335,6 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 - Die Demo bleibt für Testphase und App-Review.
 
 ---
-
-**2f – Assistent auf dem Handy (01.01.2027):** `src/lib/pocket/{model,assistant,assistant-tools}.ts` im Handy-Repo. Antwortet mit eigenem API-Schlüssel oder Mindeck Cloud, wenn kein Rechner erreichbar ist oder dort keine KI eingerichtet ist, und immer für Projekte auf dem Handy. Lesen läuft sofort, Schreiben und Agentenstart warten auf ein Ja. Ein Auftrag an den ausgeschalteten Rechner wartet wie in 2e. Bricht eine Antwort ab, weil die App im Hintergrund war, wird sie danach neu geholt. Der KI-Stift im Editor geht auch in eigenen Repos. Im iOS-Simulator geprüft, gegen einen Nachbau von Anthropic und eine lokale Cloud; ein echtes Modell steht aus.
 
 ## Phase 3 – Cloud-Core „Always-On“ (Mac aus, trotzdem arbeiten) · Abo
 
