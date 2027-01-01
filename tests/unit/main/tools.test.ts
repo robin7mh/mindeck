@@ -277,8 +277,10 @@ describe('ToolsService', () => {
     ])
 
     // macOS: /usr/bin/git is there even without Apple's developer tools — then it only offers to install them.
+    // xcode-select is a Mac's own: the CI's Linux gets a stand-in on the PATH.
+    await program(quiet.bin, 'xcode-select')
     const mac = (selected: string) =>
-      new ToolsService({ dir: quiet.dir, path: async () => '/usr/bin', platform: 'darwin', exec: async (file, args) => (args[0] === '-p' ? selected : file.endsWith('/git') ? 'git version 2.50.1' : ''), where: async () => new Map() })
+      new ToolsService({ dir: quiet.dir, path: async () => `/usr/bin:${quiet.bin}`, platform: 'darwin', exec: async (file, args) => (args[0] === '-p' ? selected : file.endsWith('/git') ? 'git version 2.50.1' : ''), where: async () => new Map() })
     const git = async (tools: ToolsService) => (await tools.runtimes()).find((r) => r.name === 'git')
     expect(await git(mac(''))).toEqual({ name: 'git', found: false })
     expect(await git(mac('/Library/Developer/CommandLineTools'))).toMatchObject({ found: true, version: '2.50.1' })
