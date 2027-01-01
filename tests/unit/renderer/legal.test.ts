@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { en } from '@/lib/i18n/en'
 import { de } from '@/lib/i18n/de'
-import { legalUrl, SUPPORT_EMAIL, TERMS_VERSION, WEBSITE } from '@/lib/legal'
+import { legalUrl, SUPPORT_EMAIL, TERMS_VERSION, WEBSITE, withdrawUrl } from '@/lib/legal'
 
 describe('legal pages and support', () => {
   it('links each legal page in the UI’s language: German at the root, English under /en', () => {
@@ -10,6 +10,8 @@ describe('legal pages and support', () => {
     // The website the cloud names (staging, a self-hosted cloud), with or without a trailing slash.
     expect(legalUrl('terms', 'de', 'https://staging.mindeck.test/')).toBe('https://staging.mindeck.test/terms')
     expect(legalUrl('withdrawal', 'en', 'https://staging.mindeck.test')).toBe('https://staging.mindeck.test/en/withdrawal')
+    expect(withdrawUrl('de')).toBe('https://mindeck.de/withdraw')
+    expect(withdrawUrl('en', 'https://staging.mindeck.test/')).toBe('https://staging.mindeck.test/en/withdraw')
   })
 
   it('names one support address wherever the UI sends people to support', () => {

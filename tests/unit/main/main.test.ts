@@ -750,6 +750,10 @@ describe('window wiring', () => {
     const discard = { preventDefault: vi.fn() }
     veto(discard)
     expect(discard.preventDefault).toHaveBeenCalled() // ignore the veto → close
+    h.core.browser.hostEvents.mockReturnValue({ events: true, locale: () => 'de' as never })
+    veto({ preventDefault: vi.fn() })
+    expect(h.messageBox).toHaveBeenLastCalledWith(win, expect.objectContaining({ buttons: ['Änderungen verwerfen', 'Abbrechen'] }))
+    h.core.browser.hostEvents.mockReturnValue({ events: true, locale: () => 'en' as const })
   })
 
   it('drags files out as an OS drag with their icon — only from Mindeck’s page, only real absolute paths', async () => {

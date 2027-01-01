@@ -67,15 +67,16 @@ const test = base.extend<{ core: Core; paired: Page; shells: boolean }>({
 })
 
 /**
- * A core route called with the paired browser's device token, from outside the browser. The web UI
- * keeps that token in its HttpOnly cookie (`mindeck_<port>`), which the page's scripts never see.
+ * A core route called with the paired browser's device token, from outside the browser: half of it is
+ * in the HttpOnly cookie (`mindeck_<port>`), which the page's scripts never see, half in the page's storage.
  */
 async function rpc<T>(page: Page, core: Core, channel: string, payload: unknown = null): Promise<T> {
   const cookies = await page.context().cookies(`${core.url}/api/rpc`) // the cookie's path is /api
   const token = cookies.find((c) => c.name === `mindeck_${new URL(core.url).port}`)?.value
+  const half = await page.evaluate(() => localStorage.getItem('mindeck.sessionKey') ?? sessionStorage.getItem('mindeck.sessionKey'))
   const res = await fetch(`${core.url}/api/rpc/${channel}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}${half}` },
     body: JSON.stringify(payload)
   })
   const body = (await res.json()) as { ok: boolean; data: T }
@@ -91,7 +92,7 @@ test('pairs a browser and shows live data from the core', async ({ paired, core 
   await linkUp(paired) // live data over the WebSocket
   await expect(paired.getByRole('heading', { level: 1 })).toContainText(/Good (morning|afternoon|evening|night)/)
 
-  // The token lives in the core's HttpOnly cookie, never in web storage (FE-SEC-03).
+  // The whole token is nowhere in the page: one half is in the core's HttpOnly cookie (FE-SEC-03).
   expect(await paired.evaluate(() => localStorage.getItem('mindeck.token') ?? sessionStorage.getItem('mindeck.token'))).toBeNull()
   expect((await paired.context().cookies()).find((c) => c.name.startsWith('mindeck_'))).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/api' })
   // the pairing survives a reload; unpairing returns to the pairing screen

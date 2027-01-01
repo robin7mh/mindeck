@@ -35,7 +35,7 @@ export const de: Dict = {
     files: 'Dateien',
     projects: 'Projekte',
     memory: 'Gedächtnis',
-    agents: 'Agents',
+    agents: 'Agenten',
     system: 'System',
     logs: 'Logs',
     settings: 'Einstellungen',
@@ -313,7 +313,7 @@ export const de: Dict = {
 
   logs: {
     filter: 'Anzeigen',
-    filters: { all: 'Alle', agents: 'Agents', tools: 'Werkzeuge', approvals: 'Freigaben', app: 'App' },
+    filters: { all: 'Alle', agents: 'Agenten', tools: 'Werkzeuge', approvals: 'Freigaben', app: 'App' },
     search: 'Logs durchsuchen',
     count: (n) => (n === 1 ? '1 Eintrag' : `${n} Einträge`),
     live: 'Live',
@@ -817,14 +817,14 @@ export const de: Dict = {
   },
 
 agents: {
-    title: 'Agents',
+    title: 'Agenten',
     newChat: 'Neuer Chat',
     noChats: 'Noch keine Chats',
     assistant: 'Mindeck-Assistent',
     delete: 'Löschen',
     deleteItem: (title) => `${title} löschen`,
     deletesFolder: 'Löscht auch seinen Arbeitsordner',
-    emptyTitle: 'Deine Agents an einem Ort',
+    emptyTitle: 'Deine Agenten an einem Ort',
     emptyText: 'Starte Claude Code, Codex oder Gemini mit deinem eigenen Konto in einem Projekt — Freigaben, Änderungen und ein Journal in deinem Gedächtnis inklusive.',
     runActivity: 'Aktivität dieses Laufs',
     allActivity: 'Alle Aktivitäten',
@@ -907,7 +907,16 @@ agents: {
     },
     fromNextStart: 'Gilt ab dem nächsten Start der Sitzung',
     agent: 'Agent',
-    looking: 'Suche deine Agents …',
+    looking: 'Suche deine Agenten …',
+    howToStart: 'Neu oder fortsetzen',
+    resumeChat: 'Chat fortsetzen',
+    resumeStart: 'Fortsetzen',
+    resumeNeedsProject: 'Wähle ein Projekt, um einen seiner Chats fortzusetzen.',
+    claudeChats: 'Claude-Code-Chats dieses Projekts',
+    claudeChatsHint: 'Deine Chats mit claude im Terminal dieses Projekts, wie bei claude --resume. Der Chat geht hier weiter, mit seinen letzten Nachrichten.',
+    noClaudeChats: 'In diesem Projekt gibt es noch keine Claude-Code-Chats aus dem Terminal.',
+    filterClaudeChats: 'Chats durchsuchen',
+    noClaudeChatFound: 'Kein Chat passt dazu.',
     apiKey: 'API-Key',
     viaAccount: 'Über dein Mindeck-Konto',
     needsKey: 'Mit Konto anmelden oder API-Key eintragen',
@@ -915,7 +924,7 @@ agents: {
     project: 'Projekt',
     noProjectHint: 'Ohne Projekt arbeitet der Agent in einem eigenen, leeren Ordner (~/Mindeck/chats).',
     ownFolder: 'Eigener Arbeitsordner',
-    ownFolderHint: (busy) => `${busy ? 'In diesem Projekt arbeitet schon ein Agent — ' : ''}ein Git-Worktree, damit sich Agents nicht in die Quere kommen. Am Ende prüfst du die Änderungen und übernimmst sie.`,
+    ownFolderHint: (busy) => `${busy ? 'In diesem Projekt arbeitet schon ein Agent — ' : ''}ein Git-Worktree, damit sich Agenten nicht in die Quere kommen. Am Ende prüfst du die Änderungen und übernimmst sie.`,
     firstMessage: 'Erste Nachricht',
     whatToDo: 'Was soll er tun? (optional)',
     start: 'Starten',
@@ -1036,7 +1045,7 @@ agents: {
     agentPrompt: (title, file) => `Lies meine Notiz „${title}“ (${file}) — `,
     setupTitle: 'Dein Gedächtnis als Obsidian-Vault',
     setupBefore: 'Notizen sind einfache Markdown-Dateien, verknüpft mit',
-    setupAfter: '. Öffne denselben Ordner jederzeit in Obsidian — Mindeck folgt jeder Änderung. Auch deine Agents lesen und schreiben hier.',
+    setupAfter: '. Öffne denselben Ordner jederzeit in Obsidian — Mindeck folgt jeder Änderung. Auch deine Agenten lesen und schreiben hier.',
     createVault: 'Mindeck-Vault anlegen',
     openExisting: 'Bestehenden Vault öffnen …',
     notFound: (path) => `Vault nicht gefunden: ${path}`,
@@ -1805,8 +1814,8 @@ agents: {
     newPrivateTab: 'Neuer privater Tab',
     privateTab: 'Privater Tab',
     privateTitle: 'Du surfst privat',
-    privateHint: 'Kein Verlauf, keine Sitzung, keine Cookies bleiben — und Agents sehen diesen Tab nie. Alles verschwindet, wenn der letzte private Tab schließt.',
-    agentsContainer: 'Container der Agents — ohne deine Logins',
+    privateHint: 'Kein Verlauf, keine Sitzung, keine Cookies bleiben — und Agenten sehen diesen Tab nie. Alles verschwindet, wenn der letzte private Tab schließt.',
+    agentsContainer: 'Container der Agenten — ohne deine Logins',
     playing: 'Medien laufen',
     shieldOn: (n) => (n === 1 ? '1 Werbung oder Tracker blockiert' : `${n} Werbungen und Tracker blockiert`),
     shieldOff: 'Werbeblocker auf dieser Seite aus',
@@ -1848,8 +1857,8 @@ agents: {
     adblockHint: 'Filter von EasyList, EasyPrivacy und uBlock, täglich aktualisiert. Pro Seite abschaltbar über das Schild in der Adresszeile.',
     malware: 'Vor Schadsoftware-Seiten warnen',
     malwareHint: 'Seiten auf der URLhaus-Liste stoppen zuerst mit einer Warnung.',
-    agentLogins: 'Agents dürfen meine Logins nutzen',
-    agentLoginsHint: 'Aus: Tabs, die Agents öffnen, laufen in einem eigenen Container ohne deine Cookies und Anmeldungen. Tabs, die du teilst, bleiben deine.',
+    agentLogins: 'Agenten dürfen meine Logins nutzen',
+    agentLoginsHint: 'Aus: Tabs, die Agenten öffnen, laufen in einem eigenen Container ohne deine Cookies und Anmeldungen. Tabs, die du teilst, bleiben deine.',
     askDownload: 'Bei jedem Download fragen, wo er gespeichert wird',
     downloadFolder: 'Download-Ordner',
     systemDownloads: 'Downloads-Ordner des Systems',
@@ -1873,8 +1882,8 @@ agents: {
     insecure: 'Nicht sicher',
     local: 'Lokale Seite auf diesem Computer',
     file: 'Datei auf diesem Computer',
-    shared: 'Agents sehen diesen Tab — klicken macht ihn privat',
-    private: 'Privat: Agents sehen diesen Tab nicht — klicken gibt ihn frei',
+    shared: 'Agenten sehen diesen Tab — klicken macht ihn privat',
+    private: 'Privat: Agenten sehen diesen Tab nicht — klicken gibt ihn frei',
     makePrivate: 'Privat machen',
     sendToAgent: 'An Agent senden',
     agentPrompt: (title, url) => `Sieh dir im Mindeck-Browser den Tab „${title}“ an (${url}): `,
@@ -1928,7 +1937,7 @@ agents: {
       ['⌘ F', 'In Seite suchen'],
       ['⌘ ⇧ T', 'Geschlossenen Tab öffnen']
     ],
-    agentsSee: 'Agents sehen deine lokalen Seiten und die Tabs, die du freigibst — nie deine anderen Tabs.',
+    agentsSee: 'Agenten sehen deine lokalen Seiten und die Tabs, die du freigibst — nie deine anderen Tabs.',
     agentTab: (name) => `Geöffnet von ${name}`,
     agentActions: {
       open: 'hat die Seite geöffnet',
@@ -2213,8 +2222,8 @@ agents: {
     transparencyHint: '0 % ist deckend. Bei 100 % liegt dein Desktop-Hintergrund fast frei, Text ist dann schwerer zu lesen.',
     percent: (n) => `${n} %`,
     resetAppearance: 'Auf Standard zurücksetzen',
-    agentsCard: 'Coding-Agents',
-    agentsIntro: 'Deine eigenen Agents mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',
+    agentsCard: 'Coding-Agenten',
+    agentsIntro: 'Deine eigenen Agenten mit deinen eigenen Konten — Mindeck startet sie, zeigt ihre Arbeit und fragt dich vor allem Riskanten.',
     modEnterSends: '⌘/Strg+Enter sendet',
     modEnterSendsHint: 'Im Chat-Eingabefeld beginnt Enter dann eine neue Zeile.',
     pushToPhone: 'Benachrichtigungen aufs Handy',
@@ -2257,7 +2266,7 @@ agents: {
     certificateSelfSigned: (until) => `Selbst ausgestellt von diesem Core · gültig bis ${until}`,
     certificateOwn: (until) => `Eigenes Zertifikat · gültig bis ${until}`,
     shells: 'Remote-Shells erlauben',
-    shellsHint: 'Gekoppelte Geräte dürfen Terminals öffnen, Agents Befehle ausführen und Dateien ändern lassen und Änderungen freigeben. Standardmäßig aus.',
+    shellsHint: 'Gekoppelte Geräte dürfen Terminals öffnen, Agenten Befehle ausführen und Dateien ändern lassen und Änderungen freigeben. Standardmäßig aus.',
     relay: 'Unterwegs erreichbar',
     relayHint: 'Gekoppelte Handys erreichen diesen Computer von überall (Mobilfunk, fremdes WLAN) über Mindeck Cloud — ohne offenen Port. Ende-zu-Ende verschlüsselt: Die Cloud reicht nur Bytes weiter, die sie nicht lesen kann. Dieser Computer muss bei deinem Mindeck-Konto angemeldet sein.',
     relayState: (state, reason, pipes) =>
@@ -2360,8 +2369,8 @@ agents: {
         intro: 'Sprache und wie Mindeck auf diesem Gerät aussieht.'
       },
       ai: {
-        title: 'KI & Agents',
-        intro: 'Der eingebaute Assistent und deine eigenen Coding-Agents.'
+        title: 'KI & Agenten',
+        intro: 'Der eingebaute Assistent und deine eigenen Coding-Agenten.'
       },
       editor: {
         title: 'Editor',
@@ -2377,7 +2386,7 @@ agents: {
       },
       browser: {
         title: 'Browser',
-        intro: 'Der eingebaute Browser für Doku, Live Server und Agents.'
+        intro: 'Der eingebaute Browser für Doku, Live Server und Agenten.'
       },
       remote: {
         title: 'Handy & Fernzugriff',
@@ -2385,7 +2394,7 @@ agents: {
       },
       memory: {
         title: 'Gedächtnis',
-        intro: 'Wo deine Notizen und das Wissen der Agents gespeichert werden.'
+        intro: 'Wo deine Notizen und das Wissen der Agenten gespeichert werden.'
       },
       migrate: {
         title: 'Von VS Code umziehen',
@@ -2401,7 +2410,7 @@ agents: {
       appearance: 'Aussehen',
       app: 'App-Verhalten',
       assistant: 'Mindeck-Assistent',
-      agents: 'Coding-Agents',
+      agents: 'Coding-Agenten',
       permissions: 'Berechtigungen',
       chat: 'Chat & Benachrichtigungen',
       text: 'Text',
@@ -2488,6 +2497,7 @@ agents: {
     privacy: 'Datenschutzerklärung',
     terms: 'AGB',
     withdrawal: 'Widerrufsbelehrung',
+    withdraw: 'Vertrag widerrufen',
     licenses: 'Open-Source-Lizenzen',
     licensesHint: 'Mindeck baut auf Open-Source-Software auf: ihre Lizenzen und Urheberrechtshinweise.',
     showLicenses: 'Lizenzen anzeigen',

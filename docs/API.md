@@ -135,8 +135,9 @@ A token that is not used for 90 days expires: the core forgets the device, which
 
 ### The web UI's browser session (cookie)
 
-The web UI the core serves itself (same origin) never holds its token in a script or in web storage.
-It pairs with `"cookie": true` and the core keeps the token in an HttpOnly cookie for `/api`:
+The web UI the core serves itself (same origin) never holds its whole token in a script or in web
+storage. It pairs with `"cookie": true`: the core keeps one half in an HttpOnly cookie for `/api` and
+hands the page the other (`key`, the token's last 22 characters):
 
 ```http
 POST /api/pair
@@ -146,12 +147,16 @@ Origin: https://192.168.1.20:7420
 { "code": "K7QM-2XPA", "name": "Firefox · macOS", "cookie": true, "remember": true }
 ```
 
-→ `{ ok: true, data: { device, fingerprint?, spkiFingerprint? } }` (no `token`) and
-`Set-Cookie: mindeck_<port>=<token>; Path=/api; HttpOnly; SameSite=Strict[; Secure]; Max-Age=34560000`.
+→ `{ ok: true, data: { device, key, fingerprint?, spkiFingerprint? } }` (no `token`) and
+`Set-Cookie: mindeck_<port>=<first half>; Path=/api; HttpOnly; SameSite=Strict[; Secure]; Max-Age=34560000`.
 `remember: false` ("Stay paired on this browser" off) makes it a session cookie that ends with the
 browser. The name carries the core's port: browsers share cookies across the ports of one host, and
-two cores on one computer must not overwrite each other's. Calls and the events socket then send no
-token at all — the browser sends the cookie.
+two cores on one computer must not overwrite each other's. Calls name the page's half in
+`X-Mindeck-Key`, the events socket as the subprotocol `mindeck.key.<key>` — the browser adds the cookie.
+
+- **Other ports.** The cookie also reaches every other server on that host (a dev server at
+  `localhost:5173`, say). Alone it is worth nothing: without `key`, which only the web UI's own origin
+  can read, a call answers `401`.
 
 - **CSRF.** The cookie counts only for requests the browser marks as the web UI's own:
   `Sec-Fetch-Site: same-origin`, or — browsers without Fetch Metadata — an `Origin` that names the
@@ -165,7 +170,7 @@ token at all — the browser sends the cookie.
   closes its sockets (`4401`) and deletes the cookie; it answers `{ ok: true }` either way.
 - **A token from before.** Web UIs that kept their token in `localStorage`/`sessionStorage` hand it over
   once: `POST /api/session` with `Authorization: Bearer <token>` and `{ "remember": bool }` sets the
-  cookie for it (`{ ok: true, data: { device } }`), then they delete their copy. The desktop's remote
+  cookie for it (`{ ok: true, data: { device, key } }`), then they delete their copy. The desktop's remote
   windows sign in the same way.
 
 `GET /api/health` → `{ ok, name: "Mindeck", mode: "desktop" | "server" }` (public) tells whether a

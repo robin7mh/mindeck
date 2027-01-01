@@ -510,6 +510,58 @@ describe('CloudService', () => {
     expect(t.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'active' }))
   })
 
+  it('a clock set back brings no trial lease back to life — not while running, not after a restart', async () => {
+    let up = 0
+    const t = await setup({ uptime: () => up })
+    await t.signIn()
+    const pass = (seconds: number) => {
+      t.advance(seconds)
+      up += seconds * 1000
+    }
+    t.cloud.s.down = true
+    pass(60)
+    t.advance(-3600) // the clock an hour back, still within the lease
+    await t.svc.tick()
+    expect(t.svc.status()).toMatchObject({ state: 'active' })
+    up += 31_000 // the 90 s are over, whatever the clock says
+    await t.svc.tick()
+    up += 10 * 60_000 // … and so is the grace for a cloud that doesn't answer
+    await t.svc.tick()
+    expect(t.svc.status()).toMatchObject({ allowed: false, state: 'offline' })
+    expect(t.svc.entitlement()).toBeNull()
+    t.svc.dispose()
+
+    // Restarted with the clock still back: the time seen last is on disk.
+    const again = await setup({ dir: t.dir, secrets: t.secrets, pair: t.pair, offline: true, now: () => t.clock.now, uptime: () => up })
+    expect(again.svc.status().state).not.toBe('active')
+    // The cloud answers again: a new lease, measured from the clock as it is now.
+    again.cloud.s.down = false
+    pass(60)
+    again.clock.now = t.clock.now
+    await again.svc.tick()
+    expect(again.svc.status().state).toBe('active')
+  })
+
+  it('a trial notes the time it has seen once a minute; a disk that takes nothing changes nothing', async () => {
+    const t = await setup()
+    await t.signIn()
+    const seen = async () => (JSON.parse(await readFile(join(t.dir, 'cloud.json'), 'utf8')) as { seenAt: number }).seenAt
+    const first = await seen()
+    t.setUserActive(false)
+    t.advance(30)
+    await t.svc.tick()
+    expect(await seen()).toBe(first)
+    t.advance(31)
+    await t.svc.tick()
+    expect(await seen()).toBe(first + 61_000)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(t.svc as unknown as { save(): Promise<void> }, 'save').mockRejectedValueOnce(new Error('disk full'))
+    t.advance(61)
+    await t.svc.tick()
+    expect(warn).toHaveBeenCalledWith('[cloud] could not keep the time seen:', expect.any(Error))
+    expect(t.svc.status().state).not.toBe('signed_out')
+  })
+
   it('the AI through the cloud: the session for it, the account’s credit and models — nothing when signed out, offline or not offered', async () => {
     const t = await setup()
     expect(await t.svc.sessionToken()).toBeNull()

@@ -51,14 +51,28 @@ function untrusted(t: BrowserTab, body: string): string {
 
 const who = (ctx: ToolContext) => ctx.agent ?? 'Agent'
 
-/** DOM nodes of password fields: never shown, never typed into. */
+interface DomNode {
+  backendNodeId: number
+  nodeName: string
+  /** name, value, name, value … */
+  attributes?: string[]
+  children?: DomNode[]
+  shadowRoots?: DomNode[]
+  contentDocument?: DomNode
+}
+
+const isPassword = ({ nodeName, attributes = [] }: DomNode) =>
+  nodeName === 'INPUT' && attributes.some((name, i) => i % 2 === 0 && name === 'type' && attributes[i + 1].trim().toLowerCase() === 'password')
+
+/** DOM nodes of password fields — in frames and shadow roots, too: never shown, never typed into. */
 async function secretNodes(target: AutomationTarget): Promise<Set<number>> {
-  const { root } = await target.cdp<{ root: { nodeId: number } }>('DOM.getDocument', { depth: 0 })
-  const { nodeIds } = await target.cdp<{ nodeIds: number[] }>('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'input[type=password]' })
+  const { root } = await target.cdp<{ root: DomNode }>('DOM.getDocument', { depth: -1, pierce: true })
   const ids = new Set<number>()
-  for (const nodeId of nodeIds) {
-    const { node } = await target.cdp<{ node: { backendNodeId: number } }>('DOM.describeNode', { nodeId })
-    ids.add(node.backendNodeId)
+  const open = [root]
+  for (let node = open.pop(); node; node = open.pop()) {
+    if (isPassword(node)) ids.add(node.backendNodeId)
+    for (const inner of [node.children, node.shadowRoots]) if (inner) for (const child of inner) open.push(child)
+    if (node.contentDocument) open.push(node.contentDocument)
   }
   return ids
 }

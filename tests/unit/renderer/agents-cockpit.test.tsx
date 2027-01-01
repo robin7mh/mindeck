@@ -446,6 +446,82 @@ describe('NewChatDialog', () => {
     expect(create).toHaveBeenLastCalledWith({ kind: 'claude-code', prompt: undefined, model: 'opus', mode: 'plan' })
   })
 
+  it('goes on with a Claude Code chat from the terminal: this project’s, filtered, under its own id', async () => {
+    const chats = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, title: i ? `Chat ${i}` : 'Fix the login', updatedAt: '2026-10-03T09:00:00.000Z' }))
+    const lists: Record<string, () => unknown> = { p1: () => chats(9), p2: () => [] }
+    const bridge = installBridge({ 'agents:claudeChats': (req) => lists[(req as { projectId: string }).projectId]() })
+    const create = vi.fn(async () => true)
+    const open = vi.fn(async () => {})
+    useAgents.setState({ availability: [claude(), { ...codex, ready: true }], create, open })
+    useProjects.setState({ selectedId: 'p1' })
+    dialog()
+    fireEvent.click(screen.getByRole('radio', { name: 'Continue a chat' }))
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(screen.queryByLabelText('First message')).toBeNull() // it goes on where it stopped
+    expect(screen.queryByLabelText('Own working folder')).toBeNull() // its chats belong to the project's folder
+    await act(settle)
+    expect(bridge.invoke).toHaveBeenCalledWith('agents:claudeChats', { projectId: 'p1' })
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'nothing like it' } })
+    expect(screen.getByText('No chat matches.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: ' LOGIN ' } })
+    const row = screen.getByRole('button', { name: /Fix the login/ })
+    expect(screen.queryByRole('button', { name: /Chat 1/ })).toBeNull()
+    fireEvent.click(row)
+    expect(row).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await act(settle)
+    expect(create).toHaveBeenCalledWith({ kind: 'claude-code', projectId: 'p1', resume: 'c0', model: 'default', mode: 'default' })
+    expect(open).toHaveBeenCalledWith('c0') // with its last messages
+
+    // It could not be taken up: the dialog stays and says why.
+    create.mockResolvedValueOnce(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await act(settle)
+    expect(open).toHaveBeenCalledTimes(1)
+
+    // Another project: its chats, nothing picked — here there are none; then a core that refuses; then no project.
+    choose('Project', /^Site/)
+    await act(settle)
+    expect(screen.getByText(/No Claude Code chats from the terminal/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    lists.p1 = () => fail('not allowed')
+    choose('Project', /^Demo/)
+    await act(settle)
+    expect(screen.getByText('not allowed')).toBeInTheDocument()
+    choose('Project', 'No project')
+    expect(screen.getByText('Pick a project to continue one of its chats.')).toBeInTheDocument()
+    // Only Claude Code has such chats.
+    fireEvent.click(screen.getByRole('button', { name: /Codex/ }))
+    expect(screen.queryByRole('radio', { name: 'Continue a chat' })).toBeNull()
+    expect(screen.getByLabelText('First message')).toBeInTheDocument()
+  })
+
+  it('an answer for the project chosen before is not shown', async () => {
+    const answers: Record<string, (v: unknown) => void> = {}
+    const refusals: Record<string, (e: Error) => void> = {}
+    installBridge({ 'agents:claudeChats': (req) => new Promise((resolve, reject) => ([answers[(req as { projectId: string }).projectId], refusals[(req as { projectId: string }).projectId]] = [resolve, reject])) })
+    useAgents.setState({ availability: [claude()] })
+    useProjects.setState({ selectedId: 'p1' })
+    dialog()
+    fireEvent.click(screen.getByRole('radio', { name: 'Continue a chat' }))
+    await act(settle)
+    choose('Project', /^Site/)
+    await act(settle)
+    answers.p1([{ id: 'x', title: 'Of Demo', updatedAt: '2026-10-03T09:00:00.000Z' }])
+    await act(settle)
+    expect(screen.queryByText('Of Demo')).toBeNull()
+    choose('Project', /^Demo/)
+    await act(settle)
+    refusals.p2(new Error('too late'))
+    answers.p1([{ id: 'x', title: 'Of Demo', updatedAt: '2026-10-03T09:00:00.000Z' }])
+    await act(settle)
+    expect(screen.getByText('Of Demo')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Search chats')).toBeNull() // few: nothing to search
+    expect(screen.queryByText('too late')).toBeNull()
+  })
+
   it('Mindeck Assistant: chosen when no agent is ready; sends the first message into a new assistant chat', async () => {
     const a = { newChat: vi.fn(), setProject: vi.fn(), send: vi.fn(async () => true) }
     useAssistant.setState({ status: { configured: true, model: 'claude-opus-5-5', cloud: null, source: 'stored', settings: { model: 'm', effort: 'high', inline: false, inlineModel: 'claude-opus-5-5', cloudModel: 'claude-haiku-5-5' } }, ...a })

@@ -76,7 +76,10 @@ const EN = {
   reload: 'Reload',
   hangTitle: 'Mindeck’s window is not responding',
   hangDetail: 'You can wait for it, or reload the window (agents and terminals keep running).',
-  wait: 'Wait'
+  wait: 'Wait',
+  unsaved: 'You have unsaved changes in the editor or in your notes.',
+  unsavedDetail: 'Close anyway and lose them?',
+  discard: 'Discard changes'
 }
 
 const DE: typeof EN = {
@@ -99,7 +102,10 @@ const DE: typeof EN = {
   reload: 'Neu laden',
   hangTitle: 'Das Mindeck-Fenster reagiert nicht',
   hangDetail: 'Du kannst warten oder das Fenster neu laden (Agenten und Terminals laufen weiter).',
-  wait: 'Warten'
+  wait: 'Warten',
+  unsaved: 'Im Editor oder in deinen Notizen gibt es ungespeicherte Änderungen.',
+  unsavedDetail: 'Trotzdem schließen? Dann gehen sie verloren.',
+  discard: 'Änderungen verwerfen'
 }
 
 export type LifecycleLabels = typeof EN

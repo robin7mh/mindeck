@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Check, ClipboardCopy, FileText, FolderOpen, Mail } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import { useLocale, useT } from '@/lib/i18n'
-import { legalUrl, SUPPORT_EMAIL, type LegalPage } from '@/lib/legal'
+import { legalUrl, SUPPORT_EMAIL, withdrawUrl, type LegalPage } from '@/lib/legal'
 import { useSession } from '@/features/session/store'
 import { useCloud } from '@/features/cloud/store'
 import { Group, Row, SectionHeader, btn } from '../ui'
@@ -103,6 +103,9 @@ export function AboutSection() {
                 {label}
               </a>
             ))}
+            <a href={withdrawUrl(locale, webUrl ?? undefined)} target="_blank" rel="noreferrer" className={link}>
+              {s.withdraw}
+            </a>
           </span>
         </Row>
         {desktop && (
