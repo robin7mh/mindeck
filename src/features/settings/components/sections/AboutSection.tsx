@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ClipboardCopy, FileText, FolderOpen, Mail } from 'lucide-react'
+import { Bug, Check, ClipboardCopy, FileText, FolderOpen, Mail } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import { useLocale, useT } from '@/lib/i18n'
 import { legalUrl, SUPPORT_EMAIL, withdrawUrl, type LegalPage } from '@/lib/legal'
@@ -48,10 +48,19 @@ export function AboutSection() {
         )
     )
   const copyDiagnostics = () =>
-    void ipc('desktop:diagnostics')
+    ipc('desktop:diagnostics')
       .then((text) => navigator.clipboard.writeText(text))
       .then(() => setCopied(true))
       .catch(() => {})
+  /** The diagnostics go onto the clipboard, not into the link: a mail program cuts long ones off. */
+  const reportProblem = () =>
+    void copyDiagnostics().then(() =>
+      window.open(
+        `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(s.reportSubject(info?.version ?? ''))}&body=${encodeURIComponent(s.reportBody)}`,
+        '_blank',
+        'noopener,noreferrer'
+      )
+    )
 
   return (
     <>
@@ -84,8 +93,13 @@ export function AboutSection() {
             </button>
           </Row>
           <Row label={s.diagnostics} hint={s.diagnosticsHint}>
-            <button type="button" className={btn} onClick={copyDiagnostics}>
+            <button type="button" className={btn} onClick={() => void copyDiagnostics()}>
               {copied ? <Check size={14} className="text-green" /> : <ClipboardCopy size={14} />} {copied ? t.stability.copied : t.stability.copyDiagnostics}
+            </button>
+          </Row>
+          <Row label={s.reportProblem} hint={s.reportHint}>
+            <button type="button" className={btn} onClick={reportProblem}>
+              <Bug size={14} /> {s.reportProblem}
             </button>
           </Row>
         </Group>

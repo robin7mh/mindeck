@@ -1119,11 +1119,11 @@ describe('AgentsView', () => {
     rerender(<AgentsView onOpenNote={vi.fn()} onOpenSettings={vi.fn()} />)
     expect(screen.getByText('Run activity')).toBeInTheDocument()
     expect(screen.getByText('Run cancelled')).toBeInTheDocument()
-    expect(screen.queryByText('app.started')).toBeNull()
+    expect(screen.queryByText('Mindeck started')).toBeNull()
 
     act(() => useAgents.setState({ view: 'session', activeId: 'gone' })) // a session that isn't loaded (yet)
     expect(screen.getByText('Your agents, in one place')).toBeInTheDocument()
-    expect(screen.getByText('app.started')).toBeInTheDocument()
+    expect(screen.getByText('Mindeck started')).toBeInTheDocument()
   })
 
   it('the column beside the chat folds away — in every view — and stays so', async () => {
