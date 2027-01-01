@@ -1,8 +1,9 @@
 import type { Router } from './router'
+import type { CloudMemory } from '../main/services/memory/CloudMemory'
 import type { VaultService } from '../main/services/memory/VaultService'
 
 /** Binds the memory:* contract channels to VaultService. */
-export function registerMemoryIpc(router: Router, service: VaultService): void {
+export function registerMemoryIpc(router: Router, service: VaultService, cloud: CloudMemory): void {
   router.register('memory:status', () => service.status())
   router.register('memory:createVault', async (_req, ctx) => {
     // It also selects the default vault: away from the one the desktop's user chose, which is an admin's to change (memory:setVault).
@@ -37,4 +38,9 @@ export function registerMemoryIpc(router: Router, service: VaultService): void {
   router.register('memory:renderTemplate', ({ path, title, now }) => service.renderTemplate(path, title, now))
   router.register('memory:attach', ({ name, data }) => service.attach(name, data))
   router.register('memory:attachment', ({ target, from }) => service.attachment(target, from))
+  router.register('memory:cloud', () => cloud.status())
+  router.register('memory:cloudOn', ({ key }) => cloud.turnOn(key))
+  router.register('memory:cloudOff', ({ everywhere }) => cloud.turnOff(everywhere))
+  router.register('memory:cloudKey', () => cloud.key())
+  router.register('memory:cloudSync', ({ decision }) => cloud.syncNow(decision))
 }

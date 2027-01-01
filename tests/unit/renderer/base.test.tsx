@@ -333,6 +333,7 @@ describe('data & shared constants', () => {
       'system:tick',
       'context:progress',
       'memory:changed',
+      'memory:cloudStatus',
       'terminal:data',
       'terminal:exit',
       'terminal:info',
@@ -381,7 +382,7 @@ describe('data & shared constants', () => {
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
     // A clicked mail notification is the desktop's; the owner's mail reaches admin devices only.
     expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open'])
-    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox', 'music:changed'])
+    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox', 'music:changed', 'memory:cloudStatus'])
     for (const channel of ADMIN_EVENTS) expect(DESKTOP_EVENTS).not.toContain(channel)
     // Music on this computer and the user's playlists: the owner's devices only.
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('music:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('admin')

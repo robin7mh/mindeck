@@ -35,7 +35,34 @@ export interface VaultStatus {
   noteCount: number
   graphStyle: GraphStyle
   dailyNotes: DailyNotesSettings
+  /** The synced memory in Mindeck Cloud this vault is kept in step with, if it is. */
+  cloudVault?: string
 }
+
+/** The memory synced through Mindeck Cloud (end-to-end encrypted), as this core does it. */
+export interface MemoryCloudStatus {
+  signedIn: boolean
+  /** This core takes part. */
+  on: boolean
+  /** The account has a synced memory (null: not asked yet, or unreachable). */
+  exists: boolean | null
+  syncing: boolean
+  syncedAt: string | null
+  /** How much of it is used, in bytes. */
+  used: number
+  quota: number
+  /** Why the last sync did not go through (a code), until one does. `many-gone`, `other-folder`: waits for the user. */
+  error: string | null
+  /** With `many-gone`: how many notes. */
+  gone?: number
+  /** Notes kept beside the cloud's, because both had changed (newest last). */
+  copies: NotePath[]
+  /** Files that stay on this computer: too large. */
+  tooLarge: NotePath[]
+}
+
+/** `delete`/`restore`: what to do with the notes gone here; `this-folder`: sync the folder chosen now. */
+export type MemoryCloudDecision = 'delete' | 'restore' | 'this-folder'
 
 /** Vault-relative POSIX path, e.g. `Projekte/Mindeck.md`. Identity in the UI. */
 export type NotePath = string

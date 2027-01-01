@@ -189,6 +189,11 @@ export const REQUEST_SCHEMAS: Schemas = {
   'memory:renderTemplate': z.object({ path: notePath, title, now: localTime.optional() }),
   'memory:attach': z.object({ name: z.string().trim().min(1).max(255), data: z.string().max(28 * 1024 * 1024) }),
   'memory:attachment': z.object({ target: z.string().min(1).max(1024), from: notePath.optional() }),
+  'memory:cloud': none,
+  'memory:cloudOn': z.object({ key: z.string().min(1).max(100).optional() }),
+  'memory:cloudOff': z.object({ everywhere: z.boolean().optional() }),
+  'memory:cloudKey': none,
+  'memory:cloudSync': z.object({ decision: z.enum(['delete', 'restore', 'this-folder']).optional() }),
   'memory:setVault': z.object({ path }),
 
   'terminal:create': z

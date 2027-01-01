@@ -8,7 +8,7 @@ import { cloudDefines } from './electron/main/services/cloud/config'
 // out/server/index.cjs. npm dependencies stay external (node_modules at
 // runtime — native modules like node-pty cannot be bundled).
 // ESM-only packages are bundled instead: a CommonJS file can't require() them.
-const BUNDLED = ['@agentclientprotocol/sdk']
+const BUNDLED = ['@agentclientprotocol/sdk', '@noble/ciphers', '@noble/hashes']
 const external = [
   ...builtinModules,
   ...builtinModules.map((m) => `node:${m}`),

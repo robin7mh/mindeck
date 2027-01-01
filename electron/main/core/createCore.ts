@@ -27,6 +27,7 @@ import { GitHubService, loginShellGh } from '../services/github/GitHubService'
 import { registerMongoIpc } from '../../ipc/mongo.ipc'
 import { MongoService } from '../services/mongo/MongoService'
 import { SyncService } from '../services/cloud/SyncService'
+import { CloudMemory } from '../services/memory/CloudMemory'
 import { registerRemoteIpc } from '../../ipc/remote.ipc'
 import { RemoteService } from '../services/remote/RemoteService'
 import { bakedBundleHashes, bundleSource } from '../services/remote/bundle'
@@ -205,7 +206,11 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     settings,
     platform,
     defaultRoot: paths.defaultVaultRoot,
-    onChange: (change) => hub.publish('memory:changed', change),
+    onChange: (change) => {
+      hub.publish('memory:changed', change)
+      cloudMemory.changed()
+    },
+    cloudVault: () => cloudMemory.vault,
     // The desktop UI reports its language to the browser service at start (browser:ui).
     locale: () => browser.hostEvents().locale()
   })
@@ -388,6 +393,16 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     fetch: cloudCfg.fetch
   })
   await cloud.init()
+  // The memory synced through Mindeck Cloud, end-to-end encrypted: off until the user turns it on.
+  const cloudMemory: CloudMemory = new CloudMemory({
+    file: join(paths.dataDir, 'memory-cloud.json'),
+    secrets,
+    cloud,
+    store: vault.synced(hostname().replace(/\.local$/, '')),
+    place: vault.place.bind(vault),
+    onStatus: (status) => hub.publish('memory:cloudStatus', status)
+  })
+  await cloudMemory.init()
   const permissions = new PermissionService({
     file: paths.grantsFile,
     events,
@@ -469,7 +484,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerProjectIpc(router, projects, remoteAccess)
   registerSystemIpc(router, system)
   registerContextIpc(router, context)
-  registerMemoryIpc(router, vault)
+  registerMemoryIpc(router, vault, cloudMemory)
   registerTerminalIpc(router, terminal)
   registerFilesIpc(router, files)
   registerScmIpc(router, scm)
@@ -678,6 +693,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
       await agents.dispose()
       await local.close()
       system.dispose()
+      cloudMemory.dispose()
       vault.dispose()
       lsp.dispose()
       liveServer.dispose()

@@ -506,8 +506,8 @@ export class CloudService {
   }
 
   /** An authenticated request to Mindeck Cloud's API (Settings Sync …). */
-  api<T = unknown>(method: 'GET' | 'PUT' | 'DELETE', path: string, body?: object): Promise<T> {
-    return this.call<T>(method, path, body)
+  api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, timeoutMs?: number): Promise<T> {
+    return this.call<T>(method, path, body, true, timeoutMs)
   }
 
   /** A Stripe Checkout for this account; `waiver`: the buyer ticked the waiver of the right of withdrawal. */
@@ -760,7 +760,7 @@ export class CloudService {
     await this.save()
   }
 
-  private async call<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, auth = true): Promise<T> {
+  private async call<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, auth = true, timeoutMs = 15_000): Promise<T> {
     const headers: Record<string, string> = {}
     if (body) headers['content-type'] = 'application/json'
     if (auth) {
@@ -781,7 +781,7 @@ export class CloudService {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(15_000)
+        signal: AbortSignal.timeout(timeoutMs)
       })
     } catch {
       this.online = false

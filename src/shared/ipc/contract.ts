@@ -48,6 +48,8 @@ import type {
   DailyNotesSettings,
   GraphStyle,
   MemoryChanged,
+  MemoryCloudDecision,
+  MemoryCloudStatus,
   MemoryGraph,
   Note,
   NoteMeta,
@@ -250,6 +252,16 @@ export interface IpcChannels {
   'memory:attach': { request: { name: string; data: string }; response: { path: string; link: string } }
   /** A picture a note shows, resolved like Obsidian (relative to `from`, the note) — from the vault only. */
   'memory:attachment': { request: { target: string; from?: string }; response: VaultAttachment }
+  /** The memory synced through Mindeck Cloud, end-to-end encrypted. */
+  'memory:cloud': { request: void; response: MemoryCloudStatus }
+  /** Take part: with the account's recovery key, or (none yet) as the first device. Fails with `vault_exists`, `no-vault`, `wrong-key`, `bad-key`, `license_required`. */
+  'memory:cloudOn': { request: { key?: string }; response: MemoryCloudStatus }
+  /** This core stops; `everywhere`: the cloud's copy is deleted, too. */
+  'memory:cloudOff': { request: { everywhere?: boolean }; response: MemoryCloudStatus }
+  /** The recovery key: for the user to keep, and for their own phone. */
+  'memory:cloudKey': { request: void; response: { vault: string; key: string } | null }
+  /** Now. Answers when it is done. */
+  'memory:cloudSync': { request: { decision?: MemoryCloudDecision }; response: MemoryCloudStatus }
 
   /** In a project, in `cwd` (an absolute folder, e.g. from Files), else in Home. */
   /** A shell in a project, a folder or Home — with a profile (`terminal:shells` or the user's), else the default one. */
@@ -886,6 +898,11 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'memory:renderTemplate': 'any',
   'memory:attach': 'any',
   'memory:attachment': 'any',
+  'memory:cloud': 'admin',
+  'memory:cloudOn': 'admin',
+  'memory:cloudOff': 'admin',
+  'memory:cloudKey': 'admin',
+  'memory:cloudSync': 'admin',
   'memory:setVault': 'admin',
   'terminal:create': 'terminal',
   'terminal:list': 'terminal',
@@ -1276,6 +1293,7 @@ export interface IpcEvents {
   'system:tick': SystemSnapshot
   'context:progress': ContextProgress
   'memory:changed': MemoryChanged
+  'memory:cloudStatus': MemoryCloudStatus
   'terminal:data': TerminalData
   'terminal:exit': TerminalExit
   /** A session's folder changed (the shell reported it): new folder, label and title. */
@@ -1348,6 +1366,7 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'system:tick',
   'context:progress',
   'memory:changed',
+  'memory:cloudStatus',
   'terminal:data',
   'terminal:exit',
   'terminal:info',
@@ -1400,4 +1419,4 @@ export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:
 export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open']
 
 /** Push events only devices with the admin role receive: the owner's mail and music (like the `mail:*` and `music:*` channels). */
-export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox', 'music:changed']
+export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox', 'music:changed', 'memory:cloudStatus']

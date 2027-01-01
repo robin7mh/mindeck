@@ -1,5 +1,5 @@
-import { watch, type FSWatcher } from 'node:fs'
-import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { constants, watch, type FSWatcher } from 'node:fs'
+import { copyFile, mkdir, readFile, readdir, realpath, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -22,6 +22,8 @@ import {
   type VaultStatus
 } from '@shared/types/memory'
 import type { SettingsService } from '../settings/SettingsService'
+import type { LocalStore } from '@shared/memory/cloudSync'
+import { fromUtf8, utf8 } from '@shared/crypto/bytes'
 import { MemoryIndex } from '@shared/memory/MemoryIndex'
 import { frontmatterBlock, sanitizeTitle } from '@shared/memory/parse'
 import { appendLink, removeLinks } from '@shared/memory/linkEdit'
@@ -65,8 +67,8 @@ async function isDir(p: string): Promise<boolean> {
   return (await stat(p).catch(() => null))?.isDirectory() ?? false
 }
 
-/** All markdown files under `dir`, as POSIX paths relative to it. */
-async function scan(dir: string, limit = MAX_NOTES): Promise<string[]> {
+/** All markdown files (or others `wanted`) under `dir`, as POSIX paths relative to it. */
+async function scan(dir: string, limit = MAX_NOTES, wanted = isNoteFile): Promise<string[]> {
   const out: string[] = []
   const stack = ['']
   while (stack.length && out.length < limit) {
@@ -76,7 +78,7 @@ async function scan(dir: string, limit = MAX_NOTES): Promise<string[]> {
       if (ignoredSegment(d.name)) continue
       const child = rel ? `${rel}/${d.name}` : d.name
       if (d.isDirectory()) stack.push(child) // symlinked dirs are skipped (no cycles)
-      else if (d.isFile() && isNoteFile(d.name)) out.push(child)
+      else if (d.isFile() && wanted(d.name)) out.push(child)
       if (out.length >= limit) break
     }
   }
@@ -143,6 +145,8 @@ export class VaultService {
       onChange: (change: MemoryChanged) => void
       /** The app's language, for the starter notes of a new vault (English without one). */
       locale?: () => 'de' | 'en'
+      /** The synced memory in Mindeck Cloud this vault is kept in step with. */
+      cloudVault?: () => string | undefined
     }
   ) {}
 
@@ -150,6 +154,7 @@ export class VaultService {
     await this.ensureIndexed()
     const root = this.root()
     const isDefault = !this.opts.settings.get().vaultRoot
+    const cloudVault = this.opts.cloudVault?.()
     return {
       root,
       defaultRoot: this.opts.defaultRoot,
@@ -158,7 +163,8 @@ export class VaultService {
       exists: await isDir(root),
       noteCount: this.index.size,
       graphStyle: this.graphStyle(),
-      dailyNotes: this.dailyNotes()
+      dailyNotes: this.dailyNotes(),
+      ...(cloudVault ? { cloudVault } : {})
     }
   }
 
@@ -525,6 +531,97 @@ export class VaultService {
     return hit
   }
 
+  /** The folder, and whether it is there. */
+  async place(): Promise<{ root: string; exists: boolean }> {
+    return { root: this.root(), exists: await isDir(this.root()) }
+  }
+
+  /** The vault as the sync through Mindeck Cloud sees it (`syncCloud`): notes and pictures, each with its version. */
+  synced(device: string): LocalStore {
+    /** Pictures are compared by size and time: reading all of them each time would be too much. */
+    const pictureVersion = async (abs: string): Promise<string | null> => {
+      const st = await stat(abs).catch(() => null)
+      return st?.isFile() ? `${st.size}-${Math.floor(st.mtimeMs)}` : null
+    }
+    const picture = async (path: string, createParent = false) => this.confine(this.normalize(path, false), createParent)
+    const expectPicture = async (abs: string, expected: string | null) => {
+      if ((await pictureVersion(abs)) !== expected) throw coded('conflict', 'The picture changed since')
+    }
+    return {
+      list: async () => {
+        const root = this.root()
+        const pictures = await scan(root, MAX_NOTES, (name) => imageExt(name) !== null)
+        const versions = await Promise.all(pictures.map(async (path) => ({ path, version: await pictureVersion(join(root, ...path.split('/'))) })))
+        // What is on the disk now, not what the watcher said so far: a note missed would be taken for deleted, or the other way round.
+        const files = new Set(await scan(root))
+        const known = new Set((await this.versions()).map((v) => v.path))
+        await Promise.all([...files].filter((path) => !known.has(path)).map((path) => this.load(root, path)))
+        return [...(await this.versions()).filter((v) => files.has(v.path)), ...versions.filter((p): p is { path: string; version: string } => p.version !== null)]
+      },
+      read: async (path) => {
+        if (isNoteFile(path)) {
+          const [note] = (await this.readMany([path])).notes
+          return note ? { data: utf8(note.raw), version: note.version, modified: note.modifiedAt } : null
+        }
+        try {
+          const abs = await picture(path)
+          const version = await pictureVersion(abs)
+          if (version === null || !(await this.inVault(this.root(), abs))) return null
+          return { data: new Uint8Array(await readFile(abs)), version, modified: (await stat(abs)).mtime.toISOString() }
+        } catch {
+          return null // gone in this moment
+        }
+      },
+      write: async (path, data, { expected, modified }) => {
+        await mkdir(this.root(), { recursive: true })
+        const time = new Date(modified)
+        const setTime = async (abs: string) => {
+          if (!Number.isNaN(time.getTime())) await utimes(abs, time, time)
+        }
+        if (!isNoteFile(path)) {
+          const abs = await picture(path, true)
+          await expectPicture(abs, expected)
+          await this.atomicWrite(abs, data)
+          await setTime(abs)
+          return (await pictureVersion(abs))!
+        }
+        const raw = fromUtf8(data)
+        await this.write(path, raw, expected)
+        // When it was written, not when it came here: lists are sorted by it.
+        const abs = await this.confine(path)
+        await setTime(abs)
+        this.index.upsert(path, raw, (await stat(abs)).mtime)
+        return textVersion(raw)
+      },
+      remove: async (path, expected) => {
+        if (isNoteFile(path)) return this.trash(path, expected)
+        const abs = await picture(path)
+        await expectPicture(abs, expected)
+        await this.opts.platform.trashItem(abs, this.root())
+      },
+      copyAside: async (path) => {
+        const ext = extname(path)
+        const dir = posix.dirname(path)
+        const stem = sanitizeTitle(`${basename(path, ext)} (${device} ${formatDate(new Date(), 'YYYY-MM-DD')})`)
+        const from = await picture(path)
+        for (let n = 1; ; n += 1) {
+          const rel = this.normalize(posix.join(dir, `${n === 1 ? stem : `${stem} ${n}`}${ext}`), false)
+          const abs = await this.confine(rel)
+          try {
+            await copyFile(from, abs, constants.COPYFILE_EXCL)
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue
+            throw err
+          }
+          if (!isNoteFile(path)) return { path: rel, version: (await pictureVersion(abs))! }
+          await this.load(this.root(), rel)
+          this.opts.onChange({ paths: [rel] })
+          return { path: rel, version: textVersion(this.index.rawOf(rel)!) }
+        }
+      }
+    }
+  }
+
   dispose(): void {
     this.stopWatching()
     if (this.flushTimer) clearTimeout(this.flushTimer)
@@ -699,7 +796,7 @@ export class VaultService {
     return real.startsWith(rootReal + sep)
   }
 
-  private async atomicWrite(abs: string, raw: string): Promise<void> {
+  private async atomicWrite(abs: string, raw: string | Uint8Array): Promise<void> {
     const tmp = join(dirname(abs), `.${basename(abs)}.${randomUUID().slice(0, 8)}.tmp`)
     await writeFile(tmp, raw, 'utf8')
     await rename(tmp, abs)

@@ -114,6 +114,16 @@ describe('createCore', () => {
     ] as const) {
       expect(await c.router.dispatch(channel, req, { transport: 'ipc' })).toMatchObject({ ok: true })
     }
+    // The memory through the cloud: off, and nothing to sync without an account.
+    const off = { ok: true, data: { signedIn: false, on: false, exists: null, syncing: false } }
+    expect(await c.router.dispatch('memory:cloud', undefined, { transport: 'ipc' })).toMatchObject(off)
+    expect(await c.router.dispatch('memory:cloudSync', {}, { transport: 'ipc' })).toMatchObject(off)
+    expect(await c.router.dispatch('memory:cloudKey', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: null })
+    expect(await c.router.dispatch('memory:cloudOn', {}, { transport: 'ipc' })).toMatchObject({ ok: false, error: { code: 'session_expired' } })
+    const told = vi.fn()
+    c.hub.subscribe(told)
+    expect(await c.router.dispatch('memory:cloudOff', {}, { transport: 'ipc' })).toMatchObject(off)
+    expect(told).toHaveBeenCalledWith('memory:cloudStatus', expect.objectContaining(off.data))
     expect(await c.router.dispatch('server:configure', { lan: true }, { transport: 'ipc' })).toMatchObject({
       ok: false,
       error: { code: 'not-configurable' }
