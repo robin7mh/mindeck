@@ -328,6 +328,8 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 - **Grenzen der Mail am Handy:** Mitteilungen über neue Mails gibt es nur für Konten auf dem Rechner, denn iOS lässt keine dauerhafte Verbindung zu. Outlook.com und Google Workspace brauchen die Anmeldung über den Anbieter, also zuerst eine Registrierung bei Google und Microsoft. Gmail geht mit App-Passwort.
 - **Geprüft** im iOS-Simulator gegen GreenMail (TLS, Umlaute, Japanisch, Anhänge, Senden beim Verlassen, Rechner an und aus). Die Android-App ist gebaut, aber nicht gelaufen; echte Anbieter stehen aus.
 
+**Lifetime im App Store (01.01.2027).** Apple verlangt (Richtlinie 3.1.3 (b)), dass es die Lizenz auch in der App zu kaufen gibt. Auf dem iPhone kauft man sie über StoreKit 2 (`modules/mindeck-store`). Die Cloud prüft Apples Signatur selbst und schaltet das Konto frei, das beim Kauf genannt wurde. Erstattungen meldet Apple direkt an die Cloud. Testkäufe zählen nur für das Prüfkonto. Google erlaubt Apps, in denen man nur nutzt, was man anderswo gekauft hat, aber keinen Weg dorthin: Auf Android gibt es deshalb keinen Kaufknopf mehr, und die Konto-Seite zeigt den Kauf nicht, wenn die App sie öffnet. Im Simulator mit einem nachgebauten App Store geprüft (Kauf, Freigabe durch Eltern, Wiederherstellen, Erstattung, Cloud weg). **Offen:** Produkt, Vertrag und Mitteilungsadresse in App Store Connect; die Schritte stehen in `mindeck-mobile/store/README.md`.
+
 ### Tests
 - **Mobile:** `router.ts`, `db.ts`-Migrationen, Outbox und Konflikte, Pocket-Transport gegen dieselben Schemas wie der Core; GitHub gegen einen Fake; Handtest im Flugmodus auf dem iPhone.
 - **Core:** `expectedHash`, `InboxService` (falsches und entzogenes Gerät, doppelte Zustellung, ohne Remote-Shells).
