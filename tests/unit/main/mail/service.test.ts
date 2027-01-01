@@ -713,6 +713,8 @@ describe('MailService', () => {
     await vi.waitFor(() => expect(events.filter((e) => e.channel === 'mail:outbox').map((e) => (e.payload as { state: string }).state)).toEqual(['waiting', 'waiting', 'sending', 'sent']))
     expect(server.sent).toHaveLength(1)
     expect(server.sent[0].envelope).toEqual({ from: 'max@example.com', to: ['lena@example.org'] })
+    // (The mail is out: its copy is filed right after.)
+    await vi.waitFor(() => expect(server.folder('Sent').messages.size).toBeGreaterThan(0))
     const sentCopy = [...server.folder('Sent').messages.values()].at(-1)!
     expect(sentCopy.env.flags).toEqual(['\\Seen'])
     expect(sentCopy.source!.toString()).toContain('In-Reply-To: <o@example.org>')
