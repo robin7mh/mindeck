@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { base32, parseOtp, totp } from '../../../electron/main/services/passwords/totp'
+import { base32, parseOtp, totp } from '@shared/passwords/otp'
 
-const ascii = (s: string) => Buffer.from(s, 'ascii')
+const ascii = (s: string) => new Uint8Array(Buffer.from(s, 'ascii'))
 
 describe('verification codes (TOTP, RFC 6238)', () => {
   it('computes the RFC’s test codes for SHA-1, SHA-256 and SHA-512, with when each runs out', () => {
@@ -32,6 +32,7 @@ describe('verification codes (TOTP, RFC 6238)', () => {
       'nope!',
       `otpauth://hotp/x?secret=${key}&counter=1`,
       'otpauth://totp/x',
+      'otpauth://totp/x?issuer=x',
       `otpauth://totp/x?secret=${key}&digits=5`,
       `otpauth://totp/x?secret=${key}&period=0`,
       `otpauth://totp/x?secret=${key}&period=1.5`,

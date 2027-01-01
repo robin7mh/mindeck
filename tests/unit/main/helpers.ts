@@ -24,7 +24,8 @@ export async function tempDir(prefix = 'mindeck-test-'): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((fn) => fn()))
-  await Promise.all(created.splice(0).map((d) => rm(d, { recursive: true, force: true })))
+  // Tried again when something still writes into it (a process that is just ending).
+  await Promise.all(created.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 })))
 })
 
 /** Resolves after pending timers/IO callbacks have had a chance to run. */

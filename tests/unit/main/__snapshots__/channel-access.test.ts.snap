@@ -73,6 +73,8 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "passwords:list",
     "passwords:lock",
     "passwords:purge",
+    "passwords:put",
+    "passwords:readMany",
     "passwords:remove",
     "passwords:restore",
     "passwords:save",

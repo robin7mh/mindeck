@@ -659,6 +659,8 @@ export interface IpcChannels {
   'passwords:list': { request: void; response: PasswordSummary[] }
   'passwords:get': { request: { id: string }; response: PasswordEntry }
   'passwords:save': { request: PasswordInput; response: PasswordEntry }
+  'passwords:readMany': { request: { ids: string[] }; response: PasswordEntry[] }
+  'passwords:put': { request: { entry: PasswordEntry; expected?: string }; response: PasswordEntry }
   'passwords:remove': { request: { id: string }; response: void }
   'passwords:restore': { request: { id: string }; response: void }
   'passwords:purge': { request: { id: string }; response: void }
@@ -1205,6 +1207,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'passwords:list': 'admin',
   'passwords:get': 'admin',
   'passwords:save': 'admin',
+  'passwords:readMany': 'admin',
+  'passwords:put': 'admin',
   'passwords:remove': 'admin',
   'passwords:restore': 'admin',
   'passwords:purge': 'admin',

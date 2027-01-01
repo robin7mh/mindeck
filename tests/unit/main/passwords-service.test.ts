@@ -236,7 +236,7 @@ describe('PasswordService: the owner’s phones', () => {
     await expect(svc.enroll('wrong', 'phone')).rejects.toMatchObject({ code: 'passwords-denied' })
     const { key, status } = await svc.enroll('mac-pw', 'phone')
     expect(key).toMatch(/^[\w-]{43}$/)
-    expect(status).toEqual({ available: true, locked: false, touchId: false, count: 0, enrolled: true })
+    expect(status).toEqual({ available: true, locked: false, touchId: false, count: 0, enrolled: true, store: expect.any(String) })
     // Open on the phone, not on the desktop — and the desktop hears of nothing but the store's change.
     expect(await svc.status()).toMatchObject({ locked: true })
     await expect(svc.list()).rejects.toMatchObject({ code: 'passwords-locked' })
@@ -451,5 +451,51 @@ describe('PasswordService: the browser', () => {
     expect(events('passwords:prompts')).toHaveLength(before + 2)
     await svc.pageSubmit('t3', 'https://accounts.google.com/pwd', '', 'g-Secret-pw1')
     expect(svc.prompts().offers[0]).toMatchObject({ username: '' })
+  })
+})
+
+describe('PasswordService: the copy on the owner’s phone', () => {
+  it('gives whole logins at once and takes back what was changed there, unless it changed here too', async () => {
+    const { svc, tick } = await setup()
+    await expect(svc.readMany(['x'], 'phone')).rejects.toMatchObject({ code: 'passwords-locked' })
+    await svc.enroll('mac-pw', 'phone')
+    await svc.save(login({ username: 'andere' }), 'phone')
+    const a = await svc.save(login(), 'phone')
+    expect(await svc.readMany([a.id, 'gone'], 'phone')).toEqual([a])
+    const known = `${a.updated}:0`
+    tick(1000)
+    const changed = await svc.put({ ...a, password: 'vom Handy', updated: a.updated + 500 }, known, 'phone')
+    expect(await svc.get(changed.id, 'phone')).toMatchObject({ password: 'vom Handy', updated: a.updated + 500 })
+    await expect(svc.put({ ...a, password: 'zu spät' }, known, 'phone')).rejects.toMatchObject({ code: 'conflict' })
+    // Deleting counts as a change, though the login itself stays as it was.
+    await svc.remove(a.id, 'phone')
+    await expect(svc.put(changed, `${changed.updated}:0`, 'phone')).rejects.toMatchObject({ code: 'conflict' })
+    // A phone whose clock stands still: another version all the same.
+    const now = (await svc.get(a.id, 'phone')) as Required<Awaited<ReturnType<typeof svc.get>>>
+    expect((await svc.put({ ...now, notes: 'x' }, `${now.updated}:${now.deleted}`, 'phone')).updated).toBe(now.updated + 1)
+  })
+
+  it('takes a new login from the phone once, and no nonsense for its code', async () => {
+    const { svc } = await setup()
+    await svc.enroll('mac-pw', 'phone')
+    const made = { id: 'vom-handy', ...login({ title: 'X' }), created: 1, updated: 2 } as never
+    await svc.put(made, undefined, 'phone')
+    await expect(svc.put(made, undefined, 'phone')).rejects.toMatchObject({ code: 'conflict' })
+    expect(await svc.put({ ...(made as object), id: 'd', otp: KEY } as never, undefined, 'phone')).toMatchObject({ otp: KEY })
+    await expect(svc.put({ ...(made as object), id: 'b', otp: '!!' } as never, undefined, 'phone')).rejects.toMatchObject({ code: 'passwords-otp' })
+    await expect(svc.put({ ...(made as object), id: 'c' } as never, '2:0', 'phone')).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('has a name for its store that stays, also one from before', async () => {
+    const first = await setup()
+    await first.svc.enroll('mac-pw', 'phone')
+    const { store } = await first.svc.status('phone')
+    expect(store).toBeTruthy()
+    expect(await first.svc.status()).not.toHaveProperty('store')
+    expect((await new PasswordService(first.deps).status('phone')).store).toBe(store)
+    await writeFile(first.file, JSON.stringify({ version: 1, data: await cipher.encrypt(JSON.stringify({ entries: [], never: [], devices: [{ id: 'phone', hash: '', added: 1 }] })) }))
+    const named = (await new PasswordService(first.deps).status('phone')).store
+    expect(named).toBeTruthy()
+    expect((await new PasswordService(first.deps).status('phone')).store).toBe(named)
   })
 })

@@ -58,6 +58,8 @@ export interface PasswordStatus {
   count: number
   /** A paired device's own (absent on the desktop): it was set up for the passwords, so its key opens them. */
   enrolled?: boolean
+  /** For a paired device: which store this is (its copy of the logins belongs to it). */
+  store?: string
 }
 
 /** A paired device set up for the passwords (the desktop lists them, and can take a device's key back). */

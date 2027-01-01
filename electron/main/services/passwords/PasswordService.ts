@@ -1,9 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
-  DELETED_DAYS,
   exportCsv,
   importRows,
-  isWeakPassword,
   siteOf,
   titleFor,
   type LoginPrompt,
@@ -19,12 +17,13 @@ import {
   type PasswordStatus,
   type PasswordSummary
 } from '@shared/types/passwords'
+import { codesOf, stillKept, summarize, versionOf, withInput } from '@shared/passwords/logins'
+import { parseOtp } from '@shared/passwords/otp'
 import type { IpcEvents } from '@shared/ipc/contract'
 import type { Cipher } from '../ai/SecretStore'
 import type { FillLogin } from '../browser/types'
 import { readJsonOrThrow } from '../../lib/jsonFile'
 import { writeAtomic } from '../../lib/writeAtomic'
-import { parseOtp, totp } from './totp'
 
 /** Who may open the passwords: the person at this Mac. */
 export interface Authenticator {
@@ -54,6 +53,8 @@ export interface PasswordServiceDeps {
 }
 
 interface Data {
+  /** Which store this is: a phone's copy knows by it whether a login it misses here was deleted, or never was here. */
+  store: string
   entries: PasswordEntry[]
   /** Sites the user said never to save a password for. */
   never: string[]
@@ -74,7 +75,6 @@ const IDENTIFIER_MS = 10 * 60_000
 /** Wrong Mac passwords in a row before the next try has to wait. */
 const MAX_TRIES = 5
 const TRY_AGAIN_MS = 60_000
-const DAY_MS = 86_400_000
 
 function coded(code: string, message: string): Error {
   return Object.assign(new Error(message), { code })
@@ -141,7 +141,8 @@ export class PasswordService {
     const data = await this.load().catch(() => undefined)
     const count = data?.entries.filter((e) => !e.deleted).length ?? 0
     if (device === undefined) return { available: true, locked: this.locked(), touchId: this.deps.auth!.touchId(), count }
-    return { available: true, locked: this.locked(device), touchId: false, count, enrolled: !!data?.devices.some((d) => d.id === device) }
+    const enrolled = !!data?.devices.some((d) => d.id === device)
+    return { available: true, locked: this.locked(device), touchId: false, count, enrolled, ...(enrolled ? { store: data!.store } : {}) }
   }
 
   /**
@@ -223,23 +224,7 @@ export class PasswordService {
 
   /** Every login, "Recently deleted" included, by name — with the security check's findings. */
   async list(device?: Device): Promise<PasswordSummary[]> {
-    const { entries } = await this.open(device)
-    const live = entries.filter((e) => !e.deleted)
-    const uses = new Map<string, number>()
-    for (const e of live) if (e.password) uses.set(e.password, (uses.get(e.password) ?? 0) + 1)
-    return entries
-      .map((e) => ({
-        id: e.id,
-        title: e.title,
-        urls: [...e.urls],
-        username: e.username,
-        hasOtp: !!e.otp,
-        weak: !!e.password && isWeakPassword(e.password),
-        reused: !e.deleted && !!e.password && uses.get(e.password)! > 1,
-        updated: e.updated,
-        ...(e.deleted ? { deleted: e.deleted } : {})
-      }))
-      .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.username.localeCompare(b.username))
+    return summarize((await this.open(device)).entries)
   }
 
   async get(id: string, device?: Device): Promise<PasswordEntry> {
@@ -249,29 +234,34 @@ export class PasswordService {
 
   async save(input: PasswordInput, device?: Device): Promise<PasswordEntry> {
     const data = await this.open(device)
-    const otp = input.otp?.trim()
-    if (otp && !parseOtp(otp)) throw coded('passwords-otp', 'That is no verification-code setup key')
-    const urls = input.urls.map((u) => u.trim()).filter(Boolean)
-    const fields = {
-      title: input.title.trim() || (urls[0] ? titleFor(urls[0]) : input.username),
-      urls,
-      username: input.username.trim(),
-      password: input.password,
-      notes: input.notes,
-      ...(otp ? { otp } : {})
-    }
-    const now = this.now()
-    let entry: PasswordEntry
-    if (input.id) {
-      const old = this.find(data, input.id)
-      entry = { id: old.id, ...fields, created: old.created, updated: now, ...(old.deleted ? { deleted: old.deleted } : {}) }
-      data.entries = data.entries.map((e) => (e.id === old.id ? entry : e))
-    } else {
-      entry = { id: randomUUID(), ...fields, created: now, updated: now }
-      data.entries.push(entry)
-    }
+    const old = input.id ? this.find(data, input.id) : undefined
+    const entry = withInput(input, this.now(), old, randomUUID)
+    data.entries = old ? data.entries.map((e) => (e === old ? entry : e)) : [...data.entries, entry]
     await this.write()
     return { ...entry, urls: [...entry.urls] }
+  }
+
+  /** Whole logins at once, for the copy on the owner's phone (those it asks for that are gone are left out). */
+  async readMany(ids: string[], device?: Device): Promise<PasswordEntry[]> {
+    const wanted = new Set(ids)
+    return (await this.open(device)).entries.filter((e) => wanted.has(e.id)).map((e) => ({ ...e, urls: [...e.urls] }))
+  }
+
+  /**
+   * A login as the phone's copy has it, made or changed there while this Mac was away. `expected`: the version
+   * it was made from (none: a new one); refused when it has another here by now.
+   */
+  async put(entry: PasswordEntry, expected?: string, device?: Device): Promise<PasswordEntry> {
+    const data = await this.open(device)
+    const old = data.entries.find((e) => e.id === entry.id)
+    if ((old && versionOf(old)) !== expected) throw coded('conflict', 'This login was changed on the Mac meanwhile')
+    if (entry.otp && !parseOtp(entry.otp)) throw coded('passwords-otp', 'That is no verification-code setup key')
+    const stored = { ...entry, urls: [...entry.urls] }
+    // Two clocks: whoever knows the old version must see that this is another.
+    if (expected === versionOf(stored)) stored.updated += 1
+    data.entries = old ? data.entries.map((e) => (e === old ? stored : e)) : [...data.entries, stored]
+    await this.write()
+    return { ...stored, urls: [...stored.urls] }
   }
 
   /** Into "Recently deleted" (DELETED_DAYS there, then gone). */
@@ -294,14 +284,7 @@ export class PasswordService {
 
   /** The verification codes as they are now. */
   async codes(device?: Device): Promise<PasswordCode[]> {
-    const { entries } = await this.open(device)
-    const now = this.now()
-    const out: PasswordCode[] = []
-    for (const e of entries) {
-      const setup = !e.deleted && e.otp ? parseOtp(e.otp) : undefined
-      if (setup) out.push({ id: e.id, ...totp(setup, now), period: setup.period })
-    }
-    return out
+    return codesOf((await this.open(device)).entries, this.now())
   }
 
   /** A password export (Apple's Passwords, Chrome, Firefox, Bitwarden): new logins added, changed passwords updated. */
@@ -475,7 +458,8 @@ export class PasswordService {
     this.loading ??= (async () => {
       try {
         const stored = await readJsonOrThrow<{ data?: unknown }>(this.deps.file)
-        let data: Data = { entries: [], never: [], devices: [] }
+        let unnamed = false
+        let data: Data = { store: randomUUID(), entries: [], never: [], devices: [] }
         if (typeof stored?.data === 'string') {
           let parsed: Partial<Data>
           try {
@@ -484,19 +468,21 @@ export class PasswordService {
             // Another keychain (a new Mac, a reset one): never written over — the file stays as it is.
             throw coded('passwords-unreadable', 'The saved passwords can’t be opened with this Mac’s keychain')
           }
+          unnamed = typeof parsed.store !== 'string'
           data = {
+            store: parsed.store ?? data.store,
             entries: Array.isArray(parsed.entries) ? parsed.entries : [],
             never: Array.isArray(parsed.never) ? parsed.never : [],
             devices: Array.isArray(parsed.devices) ? parsed.devices : []
           }
         }
         // "Recently deleted" keeps a login DELETED_DAYS.
-        const cutoff = this.now() - DELETED_DAYS * DAY_MS
-        const kept = data.entries.filter((e) => !e.deleted || e.deleted > cutoff)
-        const purged = kept.length !== data.entries.length
+        const kept = stillKept(data.entries, this.now())
+        // Also once for a store from before it had a name of its own.
+        const changed = kept.length !== data.entries.length || unnamed
         data.entries = kept
         this.data = data
-        if (purged) await this.write(false)
+        if (changed) await this.write(false)
         return data
       } finally {
         this.loading = undefined

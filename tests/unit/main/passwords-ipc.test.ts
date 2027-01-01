@@ -56,6 +56,8 @@ describe('passwords channels', () => {
     registerPasswordsIpc(router, recorder() as unknown as PasswordService)
     const calls: [string, unknown, string, unknown[]][] = [
       ['passwords:status', undefined, 'status', ['phone']],
+      ['passwords:readMany', { ids: ['a'] }, 'readMany', [['a'], 'phone']],
+      ['passwords:put', { entry: { id: 'a', title: 'A', urls: [], username: 'u', password: 'p', notes: '', created: 1, updated: 2 }, expected: '1:0' }, 'put', [{ id: 'a', title: 'A', urls: [], username: 'u', password: 'p', notes: '', created: 1, updated: 2 }, '1:0', 'phone']],
       ['passwords:enroll', { password: 'mac' }, 'enroll', ['mac', 'phone']],
       ['passwords:unlock', { key: 'k' }, 'unlockWithKey', ['k', 'phone']],
       ['passwords:unlock', { password: 'mac' }, 'unlock', ['mac', 'phone']],

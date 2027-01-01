@@ -646,6 +646,22 @@ export const REQUEST_SCHEMAS: Schemas = {
     notes: text(50_000),
     otp: text(4096).optional()
   }),
+  'passwords:readMany': z.object({ ids: z.array(id).max(1000) }),
+  'passwords:put': z.object({
+    entry: z.object({
+      id,
+      title,
+      urls: z.array(text(8192)).max(50),
+      username: text(1024),
+      password: text(4096),
+      notes: text(50_000),
+      otp: text(4096).optional(),
+      created: z.number().int().nonnegative(),
+      updated: z.number().int().nonnegative(),
+      deleted: z.number().int().positive().optional()
+    }),
+    expected: text(64).optional()
+  }),
   'passwords:remove': z.object({ id }),
   'passwords:restore': z.object({ id }),
   'passwords:purge': z.object({ id }),
