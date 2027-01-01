@@ -4,6 +4,7 @@
 //
 // Pure module (no DOM/Node/Electron) so it compiles under both tsconfigs.
 
+import type { InboxKey } from '../crypto/inbox'
 import type { MusicApp, MusicCommand, MusicFavorite, MusicState } from '../types/music'
 import type { Project } from '@shared/types/project'
 import type { SystemSnapshot } from '@shared/types/system'
@@ -456,6 +457,8 @@ export interface IpcChannels {
   /** A one-time code; the device that redeems it gets `role` (default `member`). */
   'server:createPairingCode': { request: { role?: DeviceRole }; response: PairingCode }
   'server:devices': { request: void; response: Device[] }
+  /** For a paired device: the key its jobs for later are sealed with (`@shared/crypto/inbox`); null without a Mindeck account on this core. */
+  'server:inboxKey': { request: void; response: InboxKey | null }
   /** Admins remove any device; every device may remove itself (unpair). */
   'server:revokeDevice': { request: { id: string }; response: void }
   'server:setDeviceRole': { request: { id: string; role: DeviceRole }; response: Device[] }
@@ -1052,6 +1055,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   // Pairing more devices and changing roles keeps a device in: admins only.
   'server:createPairingCode': 'admin',
   'server:devices': 'any',
+  'server:inboxKey': 'any',
   'server:revokeDevice': 'any',
   'server:setDeviceRole': 'admin',
   'ai:status': 'any',

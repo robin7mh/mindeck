@@ -434,6 +434,7 @@ function watchPower(c: Core): void {
   powerMonitor.on('resume', () => {
     c.server.relayWake()
     c.mail.resume()
+    void c.inbox.look()
   })
   const check = () => {
     const status = c.server.status()

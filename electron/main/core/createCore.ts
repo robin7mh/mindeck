@@ -28,6 +28,7 @@ import { registerMongoIpc } from '../../ipc/mongo.ipc'
 import { MongoService } from '../services/mongo/MongoService'
 import { SyncService } from '../services/cloud/SyncService'
 import { CloudMemory } from '../services/memory/CloudMemory'
+import { InboxService } from '../services/cloud/InboxService'
 import { registerRemoteIpc } from '../../ipc/remote.ipc'
 import { RemoteService } from '../services/remote/RemoteService'
 import { bakedBundleHashes, bundleSource } from '../services/remote/bundle'
@@ -153,6 +154,8 @@ export interface Core {
   assistant: AssistantService
   agents: AgentSessionService
   cloud: CloudService
+  /** Jobs the phones left while this core was off: looked for when the machine wakes up, too (`look`). */
+  inbox: InboxService
   /** The browser's core; the desktop app attaches its web views (`browser.attach`). */
   browser: BrowserService
   /** E-mail: the desktop tells it when the machine wakes up (`resume`). */
@@ -480,6 +483,16 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     openFolder: (path) => openInVsCode(path, platform)
   })
   await Promise.all([agents.init(), local.start()])
+  // What the paired phones left in Mindeck Cloud while this core was off.
+  const inbox = new InboxService({
+    file: join(paths.dataDir, 'inbox.json'),
+    secrets,
+    cloud,
+    devices: auth.devices.bind(auth),
+    dispatch: router.dispatch.bind(router),
+    push: push.send.bind(push),
+    log: (id, payload) => events.emit('device.inbox', { actor: { kind: 'device', id }, payload })
+  })
 
   registerProjectIpc(router, projects, remoteAccess)
   registerSystemIpc(router, system)
@@ -535,6 +548,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   )
   router.register('server:createPairingCode', ({ role }) => controller.createPairingCode(role))
   router.register('server:devices', () => controller.devices())
+  router.register('server:inboxKey', (_req, ctx) => (ctx.deviceId ? inbox.keyFor(ctx.deviceId) : null))
   router.register('server:revokeDevice', ({ id }, ctx) => {
     // Unpairing itself is every device's right; removing others is an admin's.
     if (ctx.transport === 'remote' && ctx.role !== 'admin' && id !== ctx.deviceId) {
@@ -667,6 +681,9 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
 
   events.emit('app.started', { payload: { version: opts.version, mode: opts.mode } })
 
+  // Last: everything a job may call is there now.
+  inbox.start()
+
   return {
     router,
     hub,
@@ -680,6 +697,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     assistant,
     agents,
     cloud,
+    inbox,
     browser,
     mail,
     music,
@@ -694,6 +712,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
       await local.close()
       system.dispose()
       cloudMemory.dispose()
+      inbox.dispose()
       vault.dispose()
       lsp.dispose()
       liveServer.dispose()

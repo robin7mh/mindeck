@@ -1053,6 +1053,9 @@ agents: {
         undo: (device) => `${device} hat ein Verschieben rückgängig gemacht`,
         compress: (device, what) => `${device} hat ${what} gepackt`,
         extract: (device, what) => `${device} hat ${what} entpackt`,
+        'agents:create': (device) => `Auftrag von ${device} gestartet, der auf diesen Computer gewartet hat`,
+        'agents:send': (device) => `Nachricht von ${device} zugestellt, die auf diesen Computer gewartet hat`,
+        'inbox-failed': (device) => `Ein wartender Auftrag von ${device} ließ sich nicht starten`,
         other: (device, what) => `${device}: ${what}`
       }
     }

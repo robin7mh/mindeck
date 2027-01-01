@@ -405,6 +405,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     .optional()
     .transform((v) => v ?? {}),
   'server:devices': none,
+  'server:inboxKey': none,
   'server:revokeDevice': z.object({ id }),
   'server:setDeviceRole': z.object({ id, role: z.enum(DEVICE_ROLES) }),
 

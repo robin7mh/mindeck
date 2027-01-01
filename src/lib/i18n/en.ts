@@ -1074,6 +1074,9 @@ agents: {
         undo: (device: string) => `${device} undid a move`,
         compress: (device: string, what: string) => `${device} compressed ${what}`,
         extract: (device: string, what: string) => `${device} extracted ${what}`,
+        'agents:create': (device: string) => `Started a job from ${device} that had waited for this computer`,
+        'agents:send': (device: string) => `Delivered a message from ${device} that had waited for this computer`,
+        'inbox-failed': (device: string) => `A waiting job from ${device} could not start`,
         other: (device: string, what: string) => `${device}: ${what}`
       }
     }

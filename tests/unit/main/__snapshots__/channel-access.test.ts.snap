@@ -168,6 +168,7 @@ exports[`what paired devices reach > matches the reviewed surface 1`] = `
     "search:cancel",
     "search:start",
     "server:devices",
+    "server:inboxKey",
     "server:revokeDevice",
     "server:status",
     "sftp:targets",

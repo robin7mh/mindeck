@@ -146,6 +146,7 @@ const h = vi.hoisted(() => ({
       status: () => ({ config: { keepAwake: h.relay.keepAwake }, relay: { state: h.relay.state } })
     },
     mail: { resume: vi.fn() },
+    inbox: { look: vi.fn(async () => {}) },
     dispose: vi.fn(async () => {}),
     router: { id: 'router', register: vi.fn() },
     browser: { hostEvents: vi.fn(() => ({ events: true, locale: () => 'en' as const })), attach: vi.fn(), detach: vi.fn(), openFromApp: vi.fn((): boolean => true) }
@@ -399,6 +400,8 @@ describe('main process boot', () => {
     expect(h.core.server.relayWake).toHaveBeenCalledTimes(1)
     // Mail connects again at once, too (not after its backoff).
     expect(h.core.mail.resume).toHaveBeenCalledTimes(1)
+    // …and what the phones left meanwhile starts now.
+    expect(h.core.inbox.look).toHaveBeenCalledTimes(1)
     // Off by default: no blocker.
     expect(h.blockers.start).not.toHaveBeenCalled()
     h.relay.keepAwake = true
