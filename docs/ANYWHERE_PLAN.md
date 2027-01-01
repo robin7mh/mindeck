@@ -326,6 +326,8 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 
 ---
 
+**2f – Assistent auf dem Handy (01.01.2027, gebaut, noch nicht in der laufenden App geprüft):** `src/lib/pocket/{model,assistant,assistant-tools}.ts` im Handy-Repo. Antwortet mit eigenem API-Schlüssel oder Mindeck Cloud, wenn kein Rechner erreichbar ist, und immer für Projekte auf dem Handy. Lesen läuft sofort, Schreiben und Agentenstart warten auf ein Ja. Offen: Simulator, echtes Modell, dann 2g und 2h.
+
 ## Phase 3 – Cloud-Core „Always-On“ (Mac aus, trotzdem arbeiten) · Abo
 
 **Zurückgestellt** (Stand 2026-12-27): Erst, wenn zahlende Nutzer danach fragen. Bis dahin decken 2d (GitHub Actions) und 2g (eigener Server) „Mac aus“ ab. Phase 5 hängt daran und wartet mit; das Ziel von Phase 4 (Notizen überall) übernimmt 2b.
