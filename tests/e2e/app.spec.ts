@@ -283,11 +283,13 @@ test('browser: a local page in a real Chromium tab — back and forth, kept acro
     await expect(page.getByRole('tab', { name: /Mindeck E2E/ })).toBeVisible()
     await expect(address).toHaveValue(`localhost:${site.port}`)
     await expect(page.getByTitle('Local page on this computer')).toBeVisible()
-    // a local page: agents may see it (the dev loop) without sharing it first
+    // a local page no Mindeck terminal announced: private until it is shared
     const tabs = async () => {
       const res = (await page.evaluate(() => window.mindeck!.invoke('browser:state'))) as IpcResult<BrowserState>
       return res.ok ? res.data.tabs.map((t) => [t.title, t.url, t.shared]) : []
     }
+    await expect.poll(tabs).toEqual([['Mindeck E2E', `http://localhost:${site.port}/`, false]])
+    await page.getByRole('button', { name: /^Private: agents cannot see this tab/ }).click()
     await expect.poll(tabs).toEqual([['Mindeck E2E', `http://localhost:${site.port}/`, true]])
 
     await address.fill(`localhost:${site.port}/second`)
