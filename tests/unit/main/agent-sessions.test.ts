@@ -184,6 +184,18 @@ describe('AgentSessionService: sessions', () => {
     vi.useRealTimers()
   })
 
+  it('a message that waited for this computer starts the ended session again, and is typed while it runs', async () => {
+    const s = await t.svc.create({ kind: 'claude-code', projectId: 'p1' })
+    t.svc.stop(s.id)
+    await t.svc.send(s.id, 'weiter', { resume: true })
+    expect(t.svc.get(s.id)).toMatchObject({ live: true, terminalId: 'pty-2' })
+    const { args } = t.terminal.spawned[1].command
+    expect([args.slice(0, 2), args.slice(-2)]).toEqual([['--resume', s.id], ['--', 'weiter']])
+    await t.svc.send(s.id, 'und noch das', { resume: true })
+    expect(t.terminal.spawned).toHaveLength(2)
+    expect(t.terminal.write).toHaveBeenCalledWith('pty-2', 'und noch das')
+  })
+
   it('a start that fails right away is an error with a hint; a failing spawn too', async () => {
     const s = await t.svc.create({ kind: 'claude-code', projectId: 'p1' })
     const onExit = t.terminal.spawned[0].onExit!

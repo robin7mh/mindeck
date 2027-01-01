@@ -167,6 +167,8 @@ export interface AgentInput {
   text: string
   refs?: ComposerRef[]
   images?: ComposerImage[]
+  /** Not running any more: it starts again with this (a message that waited for the computer). */
+  resume?: boolean
 }
 
 /** Switch the session's model or mode (Claude Code's permission mode applies from its next start). */

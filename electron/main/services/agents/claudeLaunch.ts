@@ -104,7 +104,7 @@ export function claudeArgs(input: LaunchInput): string[] {
     ...MCP_PLAN_TOOLS
   ]
   // `--allowedTools` takes several values: the prompt must not be read as one more.
-  if (input.prompt && !input.resume) args.push('--', input.prompt)
+  if (input.prompt) args.push('--', input.prompt)
   return args
 }
 

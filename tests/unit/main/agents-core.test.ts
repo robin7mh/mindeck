@@ -109,10 +109,11 @@ describe('Claude Code launch', () => {
     expect(args.slice(-2)).toEqual(['--', '--looks like a flag'])
   })
 
-  it('resume continues the transcript and sends no prompt', () => {
-    const args = claudeArgs({ ...input, resume: true, prompt: 'ignored' })
+  it('resume continues the transcript, with a message that waited for it', () => {
+    const args = claudeArgs({ ...input, resume: true, prompt: 'weiter' })
     expect(args.slice(0, 2)).toEqual(['--resume', 's1'])
-    expect(args).not.toContain('--')
+    expect(args.slice(-2)).toEqual(['--', 'weiter'])
+    expect(claudeArgs({ ...input, resume: true })).not.toContain('--')
     expect(claudeArgs(input)).not.toContain('--')
   })
 

@@ -476,7 +476,8 @@ export const REQUEST_SCHEMAS: Schemas = {
     id,
     text: text(100_000),
     refs: z.array(composerRef).max(MAX_REFS).optional(),
-    images: z.array(composerImage).max(MAX_IMAGES).optional()
+    images: z.array(composerImage).max(MAX_IMAGES).optional(),
+    resume: z.boolean().optional()
   }),
   'agents:configure': z.object({ id, model: optionId.optional(), mode: optionId.optional() }),
   'agents:pushSettings': none,
