@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MailAccountStatus } from '@shared/types/mail'
-import { AccountSync, ALIVE_MS, type AccountSyncDeps } from '../../../../electron/main/services/mail/AccountSync'
-import type { StoredAccount } from '../../../../electron/main/services/mail/accounts'
-import { MailCache, type CachedEnvelope } from '../../../../electron/main/services/mail/cache'
+import { AccountSync, ALIVE_MS, type AccountSyncDeps } from '@shared/mail/AccountSync'
+import type { StoredAccount } from '@shared/mail/accounts'
+import { MailCache, type CachedEnvelope } from '@shared/mail/cache'
 import { FakeMailServer } from './fakeServer'
 import { rawMail } from './fixtures'
+import { diskFiles } from '../../../../electron/main/services/mail/files'
+import { parseMessage } from '../../../../electron/main/services/mail/parse'
 
 const DAY = 86_400_000
 const account: StoredAccount = {
@@ -37,7 +39,7 @@ describe('AccountSync', () => {
       { path: 'Papierkorb', role: 'trash' },
       { path: 'Ordner', selectable: false }
     ])
-    cache = new MailCache(join(dir, 'a'))
+    cache = new MailCache(diskFiles(join(dir, 'a')))
     await cache.load()
     syncs = []
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -58,6 +60,7 @@ describe('AccountSync', () => {
       credentials: async () => ({ username: account.username, password: 'pw' }),
       transport: server.transport(),
       cache,
+      parse: parseMessage,
       onStatus: (s) => status.push(s),
       onChanged: (p) => changed.push(p),
       onNew: (p, e) => news.push([p, e]),
@@ -440,7 +443,7 @@ describe('AccountSync', () => {
     ])
     gmail.gmail = true
     gmail.deliver('[Gmail]/Alle Nachrichten', { subject: 'Steuer 2025' })
-    const g = new AccountSync({ account: { ...account, provider: 'gmail' }, credentials: async () => ({ username: account.username, password: 'pw' }), transport: gmail.transport(), cache: new MailCache(join(dir, 'g')), onStatus: () => {}, onChanged: () => {}, onNew: () => {} })
+    const g = new AccountSync({ account: { ...account, provider: 'gmail' }, credentials: async () => ({ username: account.username, password: 'pw' }), transport: gmail.transport(), cache: new MailCache(diskFiles(join(dir, 'g'))), parse: parseMessage, onStatus: () => {}, onChanged: () => {}, onNew: () => {} })
     syncs.push(g)
     expect(g.gmail).toBe(true)
     await g.connect()
@@ -553,7 +556,7 @@ describe('AccountSync', () => {
     expect(subjects('Sent')).toEqual(['Später'])
 
     await sync.stop()
-    const second = make({ cache: new MailCache(join(dir, 'b')) })
+    const second = make({ cache: new MailCache(diskFiles(join(dir, 'b'))) })
     const release = server.gate('search')
     server.log.length = 0
     const connecting = second.sync.connect()

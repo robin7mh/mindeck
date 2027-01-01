@@ -1,6 +1,5 @@
-import { readJsonOrThrow } from '../../lib/jsonFile'
-import { writeAtomic } from '../../lib/writeAtomic'
-import type { MailOAuthProvider, MailServer } from '@shared/types/mail'
+import type { MailFiles } from './files'
+import type { MailOAuthProvider, MailServer } from '../types/mail'
 
 /** An account as it is kept: no password — that is in the secrets (the OS keychain encrypts it). */
 export interface StoredAccount {
@@ -25,22 +24,24 @@ export interface SecretsLike {
 
 const secretName = (id: string): string => `mail:${id}`
 
-/** The mail accounts in `mail/accounts.json` (0600), their passwords in the secrets. */
+const FILE = 'accounts.json'
+
+/** The mail accounts in `accounts.json`, their passwords in the secrets. */
 export class MailAccounts {
   private accounts: StoredAccount[] = []
   private loaded = false
 
   constructor(
-    private readonly file: string,
+    private readonly files: MailFiles,
     private readonly secrets: SecretsLike
   ) {}
 
   /**
-   * A damaged file is set aside and logged (readJsonOrThrow): the accounts are added again. One that
+   * A damaged file is set aside and logged (readJson): the accounts are added again. One that
    * can't be read right now (EACCES, EMFILE) throws — and is never written over: a change loads it first.
    */
   async load(): Promise<void> {
-    const stored = await readJsonOrThrow<{ accounts?: unknown }>(this.file)
+    const stored = await this.files.readJson<{ accounts?: unknown }>(FILE)
     const list = Array.isArray(stored?.accounts) ? (stored.accounts as StoredAccount[]) : []
     this.accounts = list.filter((a) => typeof a?.id === 'string' && typeof a.email === 'string' && !!a.imap && !!a.smtp)
     this.loaded = true
@@ -80,6 +81,6 @@ export class MailAccounts {
   }
 
   private write(): Promise<void> {
-    return writeAtomic(this.file, JSON.stringify({ version: 1, accounts: this.accounts }, null, 2), 0o600)
+    return this.files.write(FILE, JSON.stringify({ version: 1, accounts: this.accounts }, null, 2))
   }
 }

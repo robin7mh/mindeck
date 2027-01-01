@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { classify, mailError, toMailError } from '../../../../electron/main/services/mail/errors'
-import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
-import { providerByDomain, providerById, providerByMx } from '../../../../electron/main/services/mail/providers'
-import { fold, matches, searchTerms } from '../../../../electron/main/services/mail/search'
-import { threadKey, threadOf } from '../../../../electron/main/services/mail/threads'
-import type { CachedEnvelope } from '../../../../electron/main/services/mail/cache'
+import { classify, mailError, toMailError } from '@shared/mail/errors'
+import { mailId, parseMailId } from '@shared/mail/ids'
+import { providerByDomain, providerById, providerByMx } from '@shared/mail/providers'
+import { fold, matches, searchTerms } from '@shared/mail/search'
+import { threadKey, threadOf } from '@shared/mail/threads'
+import type { CachedEnvelope } from '@shared/mail/cache'
 
 const env = (over: Partial<CachedEnvelope> = {}): CachedEnvelope => ({
   uid: 1,
@@ -22,7 +22,7 @@ const env = (over: Partial<CachedEnvelope> = {}): CachedEnvelope => ({
 
 describe('types', () => {
   it('are types only (excluded from coverage: the moment one gains code, this fails)', async () => {
-    expect(Object.keys(await import('../../../../electron/main/services/mail/types'))).toEqual([])
+    expect(Object.keys(await import('@shared/mail/types'))).toEqual([])
   })
 })
 

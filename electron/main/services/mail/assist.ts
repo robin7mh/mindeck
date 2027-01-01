@@ -2,7 +2,7 @@ import type { MailDraft, MailDraftUpdate, MailEnvelope, MailMessage } from '@sha
 import { aiError, type LlmProvider } from '../ai/llm'
 import { inert } from '../ai/tools/browser'
 import { mailText } from '../ai/tools/mail'
-import { mailError } from './errors'
+import { mailError } from '@shared/mail/errors'
 
 const SUMMARY = (language: string): string => `You summarize an e-mail conversation for the person who received it. Answer in ${language}, in Markdown.
 

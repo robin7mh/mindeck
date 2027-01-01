@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { MailOAuthProvider } from '@shared/types/mail'
-import { mailError } from './errors'
+import { mailError } from '@shared/mail/errors'
 
 /** Mindeck's registration with a provider. Google's "Desktop app" clients have a secret that is none (RFC 8252 §8.5). */
 export interface OAuthClient {

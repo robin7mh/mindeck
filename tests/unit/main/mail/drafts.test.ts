@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MailContacts } from '../../../../electron/main/services/mail/contacts'
-import { DraftStore, type StoredDraft } from '../../../../electron/main/services/mail/drafts'
+import { MailContacts } from '@shared/mail/contacts'
+import { DraftStore, type StoredDraft } from '@shared/mail/drafts'
+import { diskFiles } from '../../../../electron/main/services/mail/files'
 
 const draft = (id: string, extra: Partial<StoredDraft> = {}): StoredDraft => ({
   id,
@@ -31,7 +33,7 @@ describe('DraftStore', () => {
   })
 
   it('keeps drafts and their files (0600 in 0700), loads them again, drops files no longer listed', async () => {
-    const store = new DraftStore(join(dir, 'drafts'))
+    const store = new DraftStore(diskFiles(join(dir, 'drafts')), randomUUID)
     await store.load()
     const id = store.newId()
     expect(id).toMatch(/^[0-9a-f-]{36}$/)
@@ -45,7 +47,7 @@ describe('DraftStore', () => {
     expect((await stat(join(dir, 'drafts', id, 'files', a.id))).mode & 0o777).toBe(0o600)
     expect((await store.file(id, b.id)).toString()).toBe('zwei')
 
-    const again = new DraftStore(join(dir, 'drafts'))
+    const again = new DraftStore(diskFiles(join(dir, 'drafts')), randomUUID)
     await again.load()
     expect(again.list().map((d) => d.attachments.length)).toEqual([2])
     const kept = { ...again.get(id)!, attachments: [b] }
@@ -69,7 +71,7 @@ describe('DraftStore', () => {
     await writeFile(join(root, broken, 'draft.json'), '{')
     await writeFile(join(root, moved, 'draft.json'), JSON.stringify(draft(good)))
     await writeFile(join(root, 'notes', 'draft.json'), JSON.stringify(draft('notes')))
-    const store = new DraftStore(root)
+    const store = new DraftStore(diskFiles(root), randomUUID)
     await store.load()
     expect(store.list().map((d) => d.id)).toEqual([good])
   })
@@ -90,7 +92,7 @@ describe('MailContacts', () => {
 
   it('people written to first (by how often), then the ones mail came from (by how often, then how new); never oneself or machines', async () => {
     const file = join(dir, 'contacts.json')
-    const contacts = new MailContacts(file)
+    const contacts = new MailContacts(diskFiles(dir))
     await contacts.load()
     await contacts.record([{ name: 'Lena Berger', address: 'lena@example.org' }, { address: 'anna@example.org' }], 10)
     await contacts.record([{ address: 'Lena@example.org' }], 20)
@@ -115,7 +117,7 @@ describe('MailContacts', () => {
     expect(contacts.suggest('example.net', seen, own, 1)).toEqual([{ name: 'Shop', address: 'shop@example.net' }])
 
     // Kept: loaded again as they were.
-    const again = new MailContacts(file)
+    const again = new MailContacts(diskFiles(dir))
     await again.load()
     expect(again.suggest('', [], own)).toEqual([{ name: 'Lena Berger', address: 'lena@example.org' }, { address: 'anna@example.org' }])
     expect(JSON.parse(await readFile(file, 'utf8')).written).toHaveLength(2)
@@ -124,18 +126,18 @@ describe('MailContacts', () => {
   it('a damaged file starts empty; one that can’t be read right now is never written over', async () => {
     const file = join(dir, 'contacts.json')
     await writeFile(file, JSON.stringify({ written: [{ address: 'a@example.org', count: 1, last: 1 }, { address: 5 }, null] }))
-    const contacts = new MailContacts(file)
+    const contacts = new MailContacts(diskFiles(dir))
     await contacts.load()
     expect(contacts.suggest('', [], own)).toEqual([{ address: 'a@example.org' }])
 
     await writeFile(file, JSON.stringify({ written: 'kaputt' }))
-    const odd = new MailContacts(file)
+    const odd = new MailContacts(diskFiles(dir))
     await odd.load()
     expect(odd.suggest('', [], own)).toEqual([])
 
     await writeFile(file, JSON.stringify({ written: [{ address: 'keep@example.org', count: 3, last: 1 }] }))
     await chmod(file, 0o000)
-    const locked = new MailContacts(file)
+    const locked = new MailContacts(diskFiles(dir))
     await locked.load()
     await locked.record([{ address: 'new@example.org' }], 2)
     await chmod(file, 0o600)
@@ -147,13 +149,13 @@ describe('MailContacts', () => {
 
   it('a draft thrown away while it is being saved stays away — also after a restart', async () => {
     for (let i = 0; i < 20; i++) {
-      const store = new DraftStore(join(dir, 'race'))
+      const store = new DraftStore(diskFiles(join(dir, 'race')), randomUUID)
       await store.load()
       const draft = { id: store.newId(), text: 'x'.repeat(50_000), attachments: [], references: [] } as unknown as StoredDraft
       const saves = [store.save(draft), store.addFile(draft.id, 'a.txt', 'text/plain', Buffer.from('a')), store.save({ ...draft, text: 'y' })]
       const gone = store.remove(draft.id)
       await Promise.all([...saves, gone])
-      const again = new DraftStore(join(dir, 'race'))
+      const again = new DraftStore(diskFiles(join(dir, 'race')), randomUUID)
       await again.load()
       expect(again.list()).toEqual([])
       expect(await readdir(join(dir, 'race'))).toEqual([])

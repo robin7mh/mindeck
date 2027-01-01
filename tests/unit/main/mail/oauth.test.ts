@@ -8,7 +8,7 @@ import type { MailDiscovery } from '@shared/types/mail'
 import { mailClients, mailClientsDefine } from '../../../../electron/main/services/mail/clients'
 import { MailService, type MailServiceDeps } from '../../../../electron/main/services/mail/MailService'
 import { emailOf, OAuthSessions, revoke, SIGN_IN_MS, signIn, type SignInRequest } from '../../../../electron/main/services/mail/oauth'
-import { providerByOAuth } from '../../../../electron/main/services/mail/providers'
+import { providerByOAuth } from '@shared/mail/providers'
 import { FakeMailServer } from './fakeServer'
 
 const jwt = (claims: object): string => ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.')

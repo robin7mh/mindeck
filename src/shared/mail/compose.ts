@@ -1,9 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import { Marked } from 'marked'
-import MailComposer from 'nodemailer/lib/mail-composer'
 import sanitizeHtml from 'sanitize-html'
-import type { MailAddress, MailDraftKind, MailQuote } from '@shared/types/mail'
-import { REMOTE_SRC } from './parse'
+import type { MailAddress, MailDraftKind, MailQuote } from '../types/mail'
+import { REMOTE_SRC } from './html'
 
 /** A reply's subject: "Re: " once — "AW:", "Antw:", "SV:" from other mail programs count as one. */
 export function replySubject(subject: string): string {
@@ -137,7 +135,7 @@ export interface MimeInput {
   references: string[]
   messageId: string
   date: Date
-  attachments: { filename: string; contentType: string; content: Buffer }[]
+  attachments: { filename: string; contentType: string; content: Uint8Array }[]
   /** Bcc in the headers too (the copy in Sent, a draft) — never in what goes to the recipients. */
   keepBcc?: boolean
 }
@@ -165,28 +163,7 @@ export function mimeHtml(input: Pick<MimeInput, 'text' | 'kind' | 'quote'>): str
 }
 
 /** A Message-ID in the sender's own domain. */
-export function newMessageId(from: string): string {
+export function newMessageId(from: string, uuid: string): string {
   const domain = from.split('@')[1]?.toLowerCase() || 'mindeck.invalid'
-  return `<${randomUUID()}@${domain}>`
-}
-
-/** The finished mail: text and HTML (multipart/alternative), its attachments, the reply's headers. */
-export async function buildMime(input: MimeInput): Promise<Buffer> {
-  const node = new MailComposer({
-    from: { name: input.from.name ?? '', address: input.from.address },
-    to: input.to.map((a) => ({ name: a.name ?? '', address: a.address })),
-    cc: input.cc.map((a) => ({ name: a.name ?? '', address: a.address })),
-    bcc: input.bcc.map((a) => ({ name: a.name ?? '', address: a.address })),
-    subject: input.subject,
-    text: mimeText(input),
-    html: mimeHtml(input),
-    messageId: input.messageId,
-    date: input.date,
-    inReplyTo: input.inReplyTo,
-    references: input.references.length ? input.references : undefined,
-    attachments: input.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, content: a.content })),
-    headers: { 'X-Mailer': 'Mindeck' }
-  }).compile()
-  node.keepBcc = !!input.keepBcc
-  return node.build()
+  return `<${uuid}@${domain}>`
 }

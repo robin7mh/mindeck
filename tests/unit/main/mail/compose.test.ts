@@ -1,7 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import { describe, expect, it } from 'vitest'
 import {
-  buildMime,
   formatAddress,
   forwardSubject,
   markdownHtml,
@@ -17,7 +17,8 @@ import {
   threadHeaders,
   uniqueAddresses,
   type MimeInput
-} from '../../../../electron/main/services/mail/compose'
+} from '@shared/mail/compose'
+import { buildMime } from '../../../../electron/main/services/mail/build'
 
 const me = { name: 'Max Beispiel', address: 'max@example.com' }
 const lena = { name: 'Lena Berger', address: 'lena@example.org' }
@@ -115,8 +116,8 @@ describe('compose', () => {
   })
 
   it('a Message-ID in the sender’s domain', () => {
-    expect(newMessageId('max@Example.com')).toMatch(/^<[0-9a-f-]{36}@example\.com>$/)
-    expect(newMessageId('kaputt')).toMatch(/@mindeck\.invalid>$/)
+    expect(newMessageId('max@Example.com', randomUUID())).toMatch(/^<[0-9a-f-]{36}@example\.com>$/)
+    expect(newMessageId('kaputt', randomUUID())).toMatch(/@mindeck\.invalid>$/)
   })
 
   it('the finished mail: umlauts, text and HTML, attachments, the reply’s headers — Bcc only in the copy kept', async () => {

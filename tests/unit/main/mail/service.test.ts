@@ -11,10 +11,10 @@ vi.mock('node:os', async (original) => ({ ...(await original<typeof import('node
 vi.mock('../../../../electron/main/services/mail/discover', () => ({ discover: discovered }))
 
 import { MailService, safeFileName, type MailServiceDeps } from '../../../../electron/main/services/mail/MailService'
-import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
+import { mailId, parseMailId } from '@shared/mail/ids'
 
 const mailIdOf = (accountId: string, path: string, uidValidity: string, uid: number) => mailId({ accountId, path, uidValidity, uid })
-import type { MailTransport } from '../../../../electron/main/services/mail/types'
+import type { MailTransport } from '@shared/mail/types'
 import { FakeMailServer } from './fakeServer'
 import { rawMail } from './fixtures'
 
@@ -345,7 +345,7 @@ describe('MailService', () => {
     ])
     expect(() => mail.thread('kaputt')).toThrow(expect.objectContaining({ code: 'mail-not-found' }))
     const ref = parseMailId(last.id)!
-    const { mailId } = await import('../../../../electron/main/services/mail/ids')
+    const { mailId } = await import('@shared/mail/ids')
     expect(() => mail.thread(mailId({ ...ref, accountId: 'nope' }))).toThrow(expect.objectContaining({ code: 'mail-not-found' }))
     expect(() => mail.thread(mailId({ ...ref, uid: 99 }))).toThrow(expect.objectContaining({ code: 'mail-not-found' }))
   })
@@ -692,6 +692,10 @@ describe('MailService', () => {
     const file = join(dir, 'Preise.txt')
     await writeFile(file, 'Preise')
     await mail.attachFile(reply.id, file)
+    for (const path of [dir, join(dir, 'missing.pdf'), 'relative.pdf']) await expect(mail.attachFile(reply.id, path)).rejects.toMatchObject({ code: 'mail-file' })
+    await writeFile(join(dir, 'big.bin'), Buffer.alloc(25 * 1024 * 1024 + 1))
+    await expect(mail.attachFile(reply.id, join(dir, 'big.bin'))).rejects.toMatchObject({ code: 'mail-too-large' })
+    await expect(mail.attachFile('nope', file)).rejects.toMatchObject({ code: 'mail-draft-gone' })
     const extra = await mail.attach(reply.id, 'b.txt', 'text/plain', Buffer.from('B').toString('base64'))
     await mail.saveDraft({ id: reply.id, attachments: (await mail.saveDraft({ id: reply.id })).attachments.map((a) => a.id).filter((id) => id !== extra.id), close: true })
     await vi.waitFor(() => expect(server.folder('Entwürfe').messages.size).toBe(1))

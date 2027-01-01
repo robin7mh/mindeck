@@ -1,4 +1,5 @@
-import { REMOTE_SRC } from './parse'
+import { REMOTE_SRC } from './html'
+import { toBase64 } from '../crypto/bytes'
 
 export interface ImageOptions {
   fetch?: typeof fetch
@@ -45,9 +46,9 @@ export async function inlineImages(html: string, opts: ImageOptions = {}): Promi
       const res = await fetcher(url, { signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000), redirect: 'follow' })
       const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
       if (!res.ok || !type.startsWith('image/') || Number(res.headers.get('content-length') ?? 0) > maxBytes) return
-      const bytes = Buffer.from(await res.arrayBuffer())
+      const bytes = new Uint8Array(await res.arrayBuffer())
       if (bytes.length > maxBytes) return
-      loaded.set(raw, `data:${type};base64,${bytes.toString('base64')}`)
+      loaded.set(raw, `data:${type};base64,${toBase64(bytes)}`)
     } catch {
       // not there, too slow, not an address: the image stays out
     }

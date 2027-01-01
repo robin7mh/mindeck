@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto'
+import { sha1 } from '@noble/hashes/legacy.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { utf8 } from '../crypto/bytes'
 import type { RemoteEnvelope } from './types'
 
 type Threaded = Pick<RemoteEnvelope, 'uid' | 'messageId' | 'inReplyTo' | 'references' | 'gmailThread'>
@@ -10,10 +12,7 @@ type Threaded = Pick<RemoteEnvelope, 'uid' | 'messageId' | 'inReplyTo' | 'refere
  */
 export function threadKey(env: Threaded, path: string): string {
   const root = env.gmailThread ? `gm:${env.gmailThread}` : (env.references[0] ?? env.inReplyTo ?? env.messageId)
-  return createHash('sha1')
-    .update(root ? root.toLowerCase() : `uid:${path}:${env.uid}`)
-    .digest('hex')
-    .slice(0, 16)
+  return bytesToHex(sha1(utf8(root ? root.toLowerCase() : `uid:${path}:${env.uid}`))).slice(0, 16)
 }
 
 /**

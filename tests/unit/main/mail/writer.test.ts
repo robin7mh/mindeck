@@ -4,14 +4,18 @@ import { join } from 'node:path'
 import { simpleParser, type ParsedMail } from 'mailparser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MailOutgoing } from '@shared/types/mail'
-import type { StoredAccount } from '../../../../electron/main/services/mail/accounts'
-import type { AccountSync } from '../../../../electron/main/services/mail/AccountSync'
-import { mailError } from '../../../../electron/main/services/mail/errors'
-import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
+import type { StoredAccount } from '@shared/mail/accounts'
+import type { AccountSync } from '@shared/mail/AccountSync'
+import { mailError } from '@shared/mail/errors'
+import { mailId, parseMailId } from '@shared/mail/ids'
 import { parseMessage } from '../../../../electron/main/services/mail/parse'
-import type { SmtpEnvelope } from '../../../../electron/main/services/mail/types'
-import { SENT_LATER_MS, MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_GONE_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
+import type { SmtpEnvelope } from '@shared/mail/types'
+import { SENT_LATER_MS, MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_GONE_MS, UPLOAD_MS, type WriterDeps } from '@shared/mail/writer'
 import { rawMail } from './fixtures'
+import { diskFiles } from '../../../../electron/main/services/mail/files'
+import { buildMime } from '../../../../electron/main/services/mail/build'
+import { detectMimeType } from 'nodemailer/lib/mime-funcs'
+import { randomUUID } from 'node:crypto'
 
 const account = (extra: Partial<StoredAccount> = {}): StoredAccount => ({
   id: 'a1',
@@ -64,7 +68,7 @@ describe('MailWriter', () => {
   let writers: MailWriter[]
 
   const deps = (): WriterDeps => ({
-    dir,
+    platform: { files: diskFiles(dir), uuid: randomUUID, parse: parseMessage, build: buildMime, typeOf: detectMimeType },
     account: (id) => accounts.find((a) => a.id === id),
     accounts: () => accounts,
     credentials: async (id) => (password === undefined ? undefined : { username: accounts.find((a) => a.id === id)!.username, password }),
@@ -399,20 +403,14 @@ describe('MailWriter', () => {
     expect(sync.expunged).toHaveLength(1)
   })
 
-  it('attachments: bytes or a file of this machine, 25 MB together at most; folders, missing and relative paths refused', async () => {
+  it('attachments: 25 MB together at most', async () => {
     const w = await make()
     const draft = await w.compose({})
-    const file = join(dir, 'Angebot März.pdf')
-    await writeFile(file, '%PDF')
-    expect(await w.attachFile(draft.id, file)).toMatchObject({ filename: 'Angebot März.pdf', contentType: 'application/pdf', size: 4 })
+    expect(await w.attachBytes(draft.id, 'Angebot März.pdf', Buffer.from('%PDF'))).toMatchObject({ filename: 'Angebot März.pdf', contentType: 'application/pdf', size: 4 })
     expect(await w.attach(draft.id, '../x/evil.sh', undefined, Buffer.from('#!').toString('base64'))).toMatchObject({ filename: '_x_evil.sh' })
-    for (const path of [dir, join(dir, 'missing.pdf'), 'relative.pdf']) await expect(w.attachFile(draft.id, path)).rejects.toMatchObject({ code: 'mail-file' })
-    const big = join(dir, 'big.bin')
-    await writeFile(big, Buffer.alloc(MAX_ATTACHMENTS + 1))
-    await expect(w.attachFile(draft.id, big)).rejects.toMatchObject({ code: 'mail-too-large' })
     await expect(w.attach(draft.id, 'b.bin', undefined, Buffer.alloc(MAX_ATTACHMENTS - 5).toString('base64'))).rejects.toMatchObject({ code: 'mail-too-large' })
     await expect(w.attach('nope', 'a', undefined, '')).rejects.toMatchObject({ code: 'mail-draft-gone' })
-    await expect(w.attachFile('nope', file)).rejects.toMatchObject({ code: 'mail-draft-gone' })
+    expect(() => w.open('nope')).toThrow(expect.objectContaining({ code: 'mail-draft-gone' }))
     expect((await w.saveDraft({ id: draft.id })).attachments).toHaveLength(2)
   })
 
@@ -454,7 +452,7 @@ describe('MailWriter', () => {
     await expect(w.saveDraft({ id: draft.id, text: 'x' })).rejects.toMatchObject({ code: 'mail-sent-already' })
     await expect(w.discardDraft(draft.id)).rejects.toMatchObject({ code: 'mail-sent-already' })
     await expect(w.attach(draft.id, 'a', undefined, '')).rejects.toMatchObject({ code: 'mail-sent-already' })
-    await expect(w.attachFile(draft.id, join(dir, 'x'))).rejects.toMatchObject({ code: 'mail-sent-already' })
+    expect(() => w.open(draft.id)).toThrow(expect.objectContaining({ code: 'mail-sent-already' }))
     // A day forward: still waiting, Undo still possible (the timer decides).
     clock += 86_400_000
     await vi.advanceTimersByTimeAsync(UNDO_MS - 1)

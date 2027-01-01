@@ -1,4 +1,4 @@
-import type { MailHint, MailOAuthProvider, MailServer } from '@shared/types/mail'
+import type { MailHint, MailOAuthProvider, MailServer } from '../types/mail'
 
 export interface MailProvider {
   id: string

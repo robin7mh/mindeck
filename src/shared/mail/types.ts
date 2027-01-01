@@ -1,4 +1,4 @@
-import type { MailAddress, MailFolderRole, MailServer } from '@shared/types/mail'
+import type { MailAddress, MailFolderRole, MailServer } from '../types/mail'
 
 /** How the core signs in: with a password (an app password), or with an access token ("Sign in with …", XOAUTH2). */
 export interface MailCredentials {
@@ -79,11 +79,11 @@ export interface MailSession {
   /** The flags of those of `uids` that still exist; with `changedSince` (CONDSTORE) only those that changed. */
   flags(path: string, uids: number[], changedSince?: string): Promise<RemoteFlags[]>
   /** The raw message; null when it is gone. */
-  source(path: string, uid: number): Promise<Buffer | null>
+  source(path: string, uid: number): Promise<Uint8Array | null>
   setFlags(path: string, uids: number[], add: string[], remove: string[]): Promise<void>
   move(path: string, uids: number[], to: string): Promise<void>
   /** A message put into a folder (a draft, a sent copy); its UID where the server tells (UIDPLUS). */
-  append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined>
+  append(path: string, raw: Uint8Array, flags: string[]): Promise<number | undefined>
   /** Messages gone for good (flagged deleted, then expunged — only these, where the server can). */
   expunge(path: string, uids: number[]): Promise<void>
   /** The folder IDLE watches between commands (the inbox). */
@@ -111,5 +111,5 @@ export interface MailTransport {
    * Sends a finished message as it is (`raw`: its headers and body, without Bcc). `mail-unknown` when the
    * server had all of it but its answer never came: it may be on its way, so nobody sends it again unasked.
    */
-  send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<void>
+  send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Uint8Array): Promise<void>
 }

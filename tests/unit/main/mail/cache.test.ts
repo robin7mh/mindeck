@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MailCache, folderKey, type CachedEnvelope } from '../../../../electron/main/services/mail/cache'
-import type { RemoteFolder } from '../../../../electron/main/services/mail/types'
+import { MailCache, folderKey, type CachedEnvelope } from '@shared/mail/cache'
+import type { RemoteFolder } from '@shared/mail/types'
+import { diskFiles } from '../../../../electron/main/services/mail/files'
 
 const env = (uid: number, over: Partial<CachedEnvelope> = {}): CachedEnvelope => ({
   uid,
@@ -31,7 +32,7 @@ describe('MailCache', () => {
   })
 
   it('keeps folders, envelopes, flags, previews and the queue on disk — and loads them again', async () => {
-    const cache = new MailCache(join(dir, 'acc'))
+    const cache = new MailCache(diskFiles(join(dir, 'acc')))
     await cache.load()
     expect(cache.folderList()).toEqual([])
     expect(cache.queued()).toEqual([])
@@ -65,7 +66,7 @@ describe('MailCache', () => {
     expect((await stat(join(dir, 'acc', 'folders', key, 'meta.json'))).mode & 0o777).toBe(0o600)
     expect((await stat(join(dir, 'acc', 'folders'))).mode & 0o777).toBe(0o700)
 
-    const again = new MailCache(join(dir, 'acc'))
+    const again = new MailCache(diskFiles(join(dir, 'acc')))
     await again.load()
     expect(again.folderList().map((f) => f.path)).toEqual(['INBOX', '[Gmail]/Gesendet'])
     expect(again.folder('INBOX')?.meta).toMatchObject({ exists: 2, modseq: '55' })
@@ -75,7 +76,7 @@ describe('MailCache', () => {
   })
 
   it('keeps bodies 0600, removes them with their message and with a reset', async () => {
-    const cache = new MailCache(join(dir, 'acc'))
+    const cache = new MailCache(diskFiles(join(dir, 'acc')))
     await cache.load()
     cache.reset('INBOX', '7', 0)
     cache.put('INBOX', [env(1), env(2)])
@@ -107,7 +108,7 @@ describe('MailCache', () => {
 
   it('drops folders gone from the server, skips damaged files, and writes a moment later together', async () => {
     const root = join(dir, 'acc')
-    const cache = new MailCache(root)
+    const cache = new MailCache(diskFiles(root))
     await cache.load()
     cache.setFolderList([folder('INBOX'), folder('Alt')])
     cache.reset('INBOX', '1', 0)
@@ -125,7 +126,7 @@ describe('MailCache', () => {
     await writeFile(join(root, 'folders', 'deadbeefdeadbeef', 'meta.json'), JSON.stringify({ path: 'INBOX', uidValidity: '1', exists: 0, since: 0 }))
     await mkdir(join(root, 'folders', 'cafecafecafecafe'))
     await writeFile(join(root, 'queue.json'), 'kaputt')
-    const loaded = new MailCache(root)
+    const loaded = new MailCache(diskFiles(root))
     await loaded.load()
     expect([...loaded.folder('INBOX')!.items.keys()]).toEqual([1])
     expect(loaded.all()).toHaveLength(1)
@@ -133,12 +134,12 @@ describe('MailCache', () => {
 
     // No envelopes file at all: an empty folder.
     await rm(join(root, 'folders', folderKey('INBOX'), 'envelopes.jsonl'))
-    const bare = new MailCache(root)
+    const bare = new MailCache(diskFiles(root))
     await bare.load()
     expect(bare.folder('INBOX')?.items.size).toBe(0)
 
     vi.useFakeTimers()
-    const timed = new MailCache(join(dir, 'timed'))
+    const timed = new MailCache(diskFiles(join(dir, 'timed')))
     await timed.load()
     timed.setQueue([])
     timed.setFolderList([])
@@ -152,7 +153,7 @@ describe('MailCache', () => {
 
   it('logs a write that fails, and is gone with its account', async () => {
     const root = join(dir, 'acc')
-    const cache = new MailCache(root)
+    const cache = new MailCache(diskFiles(root))
     await cache.load()
     cache.reset('INBOX', '1', 0)
     await cache.flush()
@@ -168,7 +169,7 @@ describe('MailCache', () => {
     expect(cache.all()).toEqual([])
     await expect(stat(root)).rejects.toThrow()
     // A folder dropped while the write before was under way: not written.
-    const other = new MailCache(join(dir, 'other'))
+    const other = new MailCache(diskFiles(join(dir, 'other')))
     await other.load()
     other.reset('X', '1', 0)
     const first = other.flush()

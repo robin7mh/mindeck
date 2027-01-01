@@ -1,4 +1,4 @@
-import type { MailErrorCode } from '@shared/types/mail'
+import type { MailErrorCode } from '../types/mail'
 
 /** What the core throws besides the servers' errors: each has its words in the app. */
 export type MailFailure =

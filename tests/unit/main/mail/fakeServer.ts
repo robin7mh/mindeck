@@ -1,7 +1,7 @@
 // An IMAP server in memory, as far as MailSession sees one: folders with UIDVALIDITY, UIDs,
 // flags and CONDSTORE mod-sequences; sessions that can be dropped; any command made to fail once.
 import type { MailFolderRole, MailServer } from '@shared/types/mail'
-import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFlags, RemoteFolder, SmtpEnvelope } from '../../../../electron/main/services/mail/types'
+import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFlags, RemoteFolder, SmtpEnvelope } from '@shared/mail/types'
 
 interface Stored {
   env: RemoteEnvelope

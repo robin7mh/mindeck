@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MailAccounts, type StoredAccount } from '../../../../electron/main/services/mail/accounts'
+import { MailAccounts, type StoredAccount } from '@shared/mail/accounts'
+import { diskFiles } from '../../../../electron/main/services/mail/files'
 
 const account = (id: string, over: Partial<StoredAccount> = {}): StoredAccount => ({
   id,
@@ -31,7 +32,7 @@ describe('MailAccounts', () => {
   afterEach(() => rm(dir, { recursive: true, force: true }))
 
   it('keeps accounts in a 0600 file and their passwords in the secrets', async () => {
-    const accounts = new MailAccounts(file, secrets)
+    const accounts = new MailAccounts(diskFiles(dir), secrets)
     await accounts.load()
     expect(accounts.list()).toEqual([])
     await accounts.save(account('a'), 'geheim')
@@ -49,7 +50,7 @@ describe('MailAccounts', () => {
     expect(JSON.parse(text).version).toBe(1)
     expect((await stat(file)).mode & 0o777).toBe(0o600)
 
-    const again = new MailAccounts(file, secrets)
+    const again = new MailAccounts(diskFiles(dir), secrets)
     await again.load()
     expect(again.list()).toHaveLength(2)
     await again.remove('a')
@@ -58,16 +59,17 @@ describe('MailAccounts', () => {
   })
 
   it('never writes over a file it couldn’t read: a change loads it first', async () => {
-    await new MailAccounts(file, secrets).save(account('a'))
-    const later = new MailAccounts(file, secrets)
+    await new MailAccounts(diskFiles(dir), secrets).save(account('a'))
+    const later = new MailAccounts(diskFiles(dir), secrets)
     // (a load that failed — EMFILE, say — leaves it unloaded)
     await later.save(account('b'))
     expect(later.list().map((a) => a.id)).toEqual(['a', 'b'])
-    const removing = new MailAccounts(file, secrets)
+    const removing = new MailAccounts(diskFiles(dir), secrets)
     await removing.remove('a')
     expect(removing.list().map((a) => a.id)).toEqual(['b'])
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const dirAsFile = new MailAccounts(dir, secrets)
+    await mkdir(join(dir, 'odd', 'accounts.json'), { recursive: true })
+    const dirAsFile = new MailAccounts(diskFiles(join(dir, 'odd')), secrets)
     await expect(dirAsFile.load()).rejects.toThrow()
     await expect(dirAsFile.save(account('c'))).rejects.toThrow()
     error.mockRestore()
@@ -75,7 +77,7 @@ describe('MailAccounts', () => {
 
   it('starts empty on a damaged file and skips accounts it can’t use', async () => {
     await writeFile(file, '{ nope')
-    const broken = new MailAccounts(file, secrets)
+    const broken = new MailAccounts(diskFiles(dir), secrets)
     await broken.load()
     expect(broken.list()).toEqual([])
     await writeFile(file, JSON.stringify({ accounts: 'x' }))

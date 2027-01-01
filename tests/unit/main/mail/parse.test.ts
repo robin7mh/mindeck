@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { htmlText, parseMessage, previewOf, safeCss, sanitize } from '../../../../electron/main/services/mail/parse'
-import { inlineImages, privateHost } from '../../../../electron/main/services/mail/images'
+import { htmlText, previewOf, safeCss, sanitize } from '@shared/mail/html'
+import { parseMessage } from '../../../../electron/main/services/mail/parse'
+import { inlineImages, privateHost } from '@shared/mail/images'
 import { rawMail } from './fixtures'
 
 describe('sanitize', () => {

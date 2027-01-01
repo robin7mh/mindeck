@@ -2,8 +2,8 @@ import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageAddre
 import type { ConnectionOptions } from 'node:tls'
 import nodemailer from 'nodemailer'
 import type { MailAddress, MailFolderRole, MailServer } from '@shared/types/mail'
-import { mailError } from './errors'
-import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFolder, SmtpEnvelope } from './types'
+import { mailError } from '@shared/mail/errors'
+import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFolder, SmtpEnvelope } from '@shared/mail/types'
 
 const ROLES: Record<string, MailFolderRole> = {
   '\\Inbox': 'inbox',

@@ -1,19 +1,17 @@
-import { readFile, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join } from 'node:path'
-import { detectMimeType } from 'nodemailer/lib/mime-funcs'
-import type { MailDraft, MailDraftAttachment, MailDraftKind, MailDraftUpdate, MailAddress, MailOutgoing } from '@shared/types/mail'
-import { readJsonOrThrow } from '../../lib/jsonFile'
-import { writeAtomic } from '../../lib/writeAtomic'
+import type { MailDraft, MailDraftAttachment, MailDraftKind, MailDraftUpdate, MailAddress, MailOutgoing } from '../types/mail'
+import { concatBytes } from '@noble/hashes/utils.js'
+import { fromBase64 } from '../crypto/bytes'
 import type { StoredAccount } from './accounts'
 import type { AccountSync } from './AccountSync'
-import { buildMime, forwardSubject, newMessageId, outgoingHtml, quoteHeader, replyRecipients, replySubject, threadHeaders, uniqueAddresses } from './compose'
+import { forwardSubject, newMessageId, outgoingHtml, quoteHeader, replyRecipients, replySubject, threadHeaders, uniqueAddresses } from './compose'
 import { MailContacts, type SeenAddress } from './contacts'
 import { SentCopies } from './copies'
 import { withCredentials } from './credentials'
 import { DraftStore, type StoredDraft } from './drafts'
 import { classify, mailError } from './errors'
 import { safeFileName, type MailRef } from './ids'
-import type { ParsedMessage } from './parse'
+import type { MailPlatform } from './files'
+import type { ParsedMessage } from './html'
 import type { MailCredentials, MailTransport } from './types'
 
 /** How long "Undo" holds a mail back. */
@@ -24,7 +22,7 @@ export const UPLOAD_MS = 5_000
 export const MAX_ATTACHMENTS = 25 * 1024 * 1024
 /** Pieces of a file nobody goes on sending are kept this long. */
 export const UPLOAD_GONE_MS = 10 * 60_000
-const sizeOf = (pieces: Buffer[]): number => pieces.reduce((n, p) => n + p.length, 0)
+const sizeOf = (pieces: Uint8Array[]): number => pieces.reduce((n, p) => n + p.length, 0)
 /** Not sent for a reason that passes: sent again by itself once the account is back. */
 const PASSING = new Set(['mail-unreachable', 'mail-timeout'])
 /** Their SMTP server puts what it sends into Sent itself: no copy of ours (it would be there twice). */
@@ -32,6 +30,8 @@ const SAVES_SENT = new Set(['gmail', 'workspace'])
 /** Microsoft is said to do so, too, but nowhere promises it: ours follows a little later, only if none is there. */
 const MAY_SAVE_SENT = new Set(['outlook', 'microsoft365'])
 export const SENT_LATER_MS = 60_000
+
+const OUTBOX = 'outbox.json'
 
 /** A draft's copy in the Drafts folder is known again by its Message-ID. */
 const DRAFT_ID = /^<draft\.\d+\.([0-9a-f-]{36})@mindeck\.invalid>$/
@@ -51,8 +51,8 @@ interface OutboxEntry {
 }
 
 export interface WriterDeps {
-  /** `data/mail`: drafts/, outbox.json, contacts.json. */
-  dir: string
+  /** Its files: drafts/, outbox.json, contacts.json. */
+  platform: MailPlatform
   account(id: string): StoredAccount | undefined
   accounts(): StoredAccount[]
   /** How the account signs in now (`fresh`: its last access token was refused). */
@@ -101,10 +101,10 @@ export class MailWriter {
   private outbox = new Map<string, OutboxEntry>()
   /** The outbox file could be read (one that can't, right now, is never written over). */
   private outboxRead = true
-  private timers = new Map<string, NodeJS.Timeout>()
-  private uploadTimers = new Map<string, NodeJS.Timeout>()
+  private timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private uploadTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Files on their way here in pieces, by the sender's id. */
-  private arriving = new Map<string, { draftId: string; pieces: Buffer[]; timer: NodeJS.Timeout }>()
+  private arriving = new Map<string, { draftId: string; pieces: Uint8Array[]; timer: ReturnType<typeof setTimeout> }>()
   private uploads = new Map<string, Promise<void>>()
   /** Drafts the user changed (one only opened and closed again is not kept). */
   private edited = new Set<string>()
@@ -112,14 +112,11 @@ export class MailWriter {
   private readonly undoMs: number
 
   constructor(private readonly deps: WriterDeps) {
+    const { files, uuid } = deps.platform
     this.undoMs = deps.undoMs ?? UNDO_MS
-    this.drafts = new DraftStore(join(deps.dir, 'drafts'))
-    this.contacts = new MailContacts(join(deps.dir, 'contacts.json'))
-    this.copies = new SentCopies(join(deps.dir, 'copies'))
-  }
-
-  private get outboxFile(): string {
-    return join(this.deps.dir, 'outbox.json')
+    this.drafts = new DraftStore(files.within('drafts'), uuid)
+    this.contacts = new MailContacts(files)
+    this.copies = new SentCopies(files.within('copies'), uuid)
   }
 
   async init(): Promise<void> {
@@ -128,7 +125,7 @@ export class MailWriter {
     await this.contacts.load()
     let stored: { entries?: unknown } | undefined
     try {
-      stored = await readJsonOrThrow<{ entries?: unknown }>(this.outboxFile)
+      stored = await this.deps.platform.files.readJson<{ entries?: unknown }>(OUTBOX)
     } catch (err) {
       this.outboxRead = false
       console.error('[mail] the outbox could not be read:', (err as Error).message)
@@ -146,7 +143,7 @@ export class MailWriter {
 
   private async persist(): Promise<void> {
     if (!this.outboxRead) return
-    await writeAtomic(this.outboxFile, JSON.stringify({ entries: [...this.outbox.values()] }), 0o600)
+    await this.deps.platform.files.write(OUTBOX, JSON.stringify({ entries: [...this.outbox.values()] }))
   }
 
   private account(id: string): StoredAccount {
@@ -284,7 +281,7 @@ export class MailWriter {
     this.draft(draftId)
     this.notGoing(draftId)
     const before = offset === 0 ? [] : this.takePieces(draftId, upload)
-    const pieces = [...before, Buffer.from(data, 'base64')]
+    const pieces = [...before, fromBase64(data)]
     if (sizeOf(before) !== offset) throw mailError('mail-file', 'The pieces of the file do not fit together')
     if (sizeOf(pieces) > MAX_ATTACHMENTS) throw mailError('mail-too-large', 'The attachments of a mail are 25 MB together at most')
     clearTimeout(this.arriving.get(upload)?.timer)
@@ -293,7 +290,7 @@ export class MailWriter {
   }
 
   /** The pieces that came so far; they are the caller's now. */
-  private takePieces(draftId: string, upload: string): Buffer[] {
+  private takePieces(draftId: string, upload: string): Uint8Array[] {
     const found = this.arriving.get(upload)
     if (found?.draftId !== draftId) throw mailError('mail-file', 'The pieces of the file are no longer there')
     clearTimeout(found.timer)
@@ -306,31 +303,24 @@ export class MailWriter {
     this.draft(draftId)
     this.notGoing(draftId)
     const before = upload === undefined ? [] : this.takePieces(draftId, upload)
-    return this.addAttachment(draftId, filename, contentType, Buffer.concat([...before, Buffer.from(data, 'base64')]))
+    return this.addAttachment(draftId, filename, contentType, concatBytes(...before, fromBase64(data)))
   }
 
-  /** A file of this machine (dropped, picked): a file, readable, not too big. */
-  async attachFile(draftId: string, path: string): Promise<MailDraftAttachment> {
+  /** A file given whole (`attachFile` of the desktop). */
+  attachBytes(draftId: string, filename: string, content: Uint8Array): Promise<MailDraftAttachment> {
+    return this.addAttachment(draftId, filename, undefined, content)
+  }
+
+  /** Whether files can go to this draft now; throws why not. */
+  open(draftId: string): void {
     this.draft(draftId)
     this.notGoing(draftId)
-    let content: Buffer
-    try {
-      if (!isAbsolute(path)) throw new Error('not an absolute path')
-      const info = await stat(path)
-      if (!info.isFile()) throw new Error('not a file')
-      if (info.size > MAX_ATTACHMENTS) throw mailError('mail-too-large', 'The attachments of a mail are 25 MB together at most')
-      content = await readFile(path)
-    } catch (err) {
-      if ((err as { code?: unknown }).code === 'mail-too-large') throw err
-      throw mailError('mail-file', `The file could not be read: ${basename(path)}`)
-    }
-    return this.addAttachment(draftId, basename(path), undefined, content)
   }
 
-  private async addAttachment(id: string, filename: string, contentType: string | undefined, content: Buffer): Promise<MailDraftAttachment> {
+  private async addAttachment(id: string, filename: string, contentType: string | undefined, content: Uint8Array): Promise<MailDraftAttachment> {
     if (this.draft(id).attachments.reduce((n, a) => n + a.size, 0) + content.length > MAX_ATTACHMENTS) throw mailError('mail-too-large', 'The attachments of a mail are 25 MB together at most')
     const name = safeFileName(filename)
-    const attachment = await this.drafts.addFile(id, name, contentType || detectMimeType(name), content)
+    const attachment = await this.drafts.addFile(id, name, contentType || this.deps.platform.typeOf(name), content)
     await this.hold(id)
     // Read again after the file is written: what changed meanwhile (another file) stays.
     const current = this.draft(id)
@@ -399,10 +389,10 @@ export class MailWriter {
     if (current.server) this.dropServerCopy(current)
   }
 
-  private async mime(draft: StoredDraft, messageId: string, date: Date, keepBcc = false): Promise<Buffer> {
+  private async mime(draft: StoredDraft, messageId: string, date: Date, keepBcc = false): Promise<Uint8Array> {
     const account = this.account(draft.accountId)
     const attachments = await Promise.all(draft.attachments.map(async (a) => ({ filename: a.filename, contentType: a.contentType, content: await this.drafts.file(draft.id, a.id) })))
-    return buildMime({
+    return this.deps.platform.build({
       // An account added without a name has its address as one: no name then.
       from: account.name && account.name !== account.email ? { name: account.name, address: account.email } : { address: account.email },
       to: draft.to,
@@ -441,7 +431,7 @@ export class MailWriter {
     if (!draft.to.length && !draft.cc.length && !draft.bcc.length) throw mailError('mail-no-recipient', 'The mail has no recipient')
     const account = this.account(draft.accountId)
     clearTimeout(this.uploadTimers.get(draft.id))
-    const entry: OutboxEntry = { id: draft.id, accountId: account.id, state: 'waiting', sendAt: this.deps.now() + this.undoMs, messageId: this.outbox.get(draft.id)?.messageId ?? newMessageId(account.email) }
+    const entry: OutboxEntry = { id: draft.id, accountId: account.id, state: 'waiting', sendAt: this.deps.now() + this.undoMs, messageId: this.outbox.get(draft.id)?.messageId ?? newMessageId(account.email, this.deps.platform.uuid()) }
     this.outbox.set(draft.id, entry)
     await this.persist()
     this.schedule(draft.id, this.undoMs)
@@ -491,7 +481,7 @@ export class MailWriter {
     await this.persist()
     this.deps.publish(this.outgoing(going))
     const date = new Date(this.deps.now())
-    let copy: Buffer | undefined
+    let copy: Uint8Array | undefined
     let copyAfter = 0
     try {
       const account = this.account(draft.accountId)

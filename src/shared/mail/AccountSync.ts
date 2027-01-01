@@ -1,17 +1,17 @@
-import type { MailAccountStatus, MailFolderRole } from '@shared/types/mail'
+import type { MailAccountStatus, MailFolderRole } from '../types/mail'
 import type { StoredAccount } from './accounts'
 import type { CachedEnvelope, MailCache, QueuedOp } from './cache'
 import { withCredentials, type GetCredentials } from './credentials'
 import { classify, mailError } from './errors'
-import { parseMessage, previewOf } from './parse'
+import type { MailPlatform } from './files'
+import { previewOf } from './html'
 import type { MailSession, MailTransport, RemoteEnvelope } from './types'
 
 const DAY = 86_400_000
 /** The first sync of a folder: its last 90 days (older on request) — also for Gmail's daily download limit. */
 export const WINDOW_DAYS = 90
 /** Bodies of the last 30 days are fetched in the background: for the previews, the search and offline. */
-const BODY_DAYS = 30
-const BODY_MAX = 2 * 1024 * 1024
+const AHEAD = { days: 30, max: 2 * 1024 * 1024 }
 const BODIES_PER_ROUND = 100
 const PAGE = 200
 /** How far back older mail is loaded at a time (further where there is none). */
@@ -30,6 +30,9 @@ export interface AccountSyncDeps {
   credentials: GetCredentials
   transport: MailTransport
   cache: MailCache
+  parse: MailPlatform['parse']
+  /** Bodies fetched ahead (default: the last 30 days', up to 2 MB each) — less on a phone. */
+  ahead?: { days: number; max: number }
   onStatus(status: MailAccountStatus): void
   /** A folder's messages changed (or, without one, the folder list). */
   onChanged(path?: string): void
@@ -66,10 +69,10 @@ export class AccountSync {
   private connecting?: Promise<void>
   private flushing?: Promise<void>
   private prefetching = false
-  private retryTimer?: NodeJS.Timeout
-  private pollTimer?: NodeJS.Timeout
-  private changeTimers = new Map<string, NodeJS.Timeout>()
-  private countsTimer?: NodeJS.Timeout
+  private retryTimer?: ReturnType<typeof setTimeout>
+  private pollTimer?: ReturnType<typeof setTimeout>
+  private changeTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private countsTimer?: ReturnType<typeof setTimeout>
   /** Folders opened since the start: the poll keeps them current. */
   private opened = new Set<string>()
 
@@ -370,7 +373,7 @@ export class AccountSync {
   }
 
   /** The raw message: cached, or from the server (and kept, if the message is in the cache). */
-  async source(path: string, uid: number): Promise<Buffer | null> {
+  async source(path: string, uid: number): Promise<Uint8Array | null> {
     const cached = await this.deps.cache.body(path, uid)
     if (cached) return cached
     const source = await this.run((s) => s.source(path, uid))
@@ -407,7 +410,7 @@ export class AccountSync {
    * folder selected first, so its UID is known even where the server doesn't tell (no UIDPLUS) —
    * else found by its Message-ID. `once`: a try before may have worked; one that is there stays the only one.
    */
-  async append(path: string, raw: Buffer, flags: string[], messageId?: string, once = false): Promise<{ uidValidity: string; uid?: number }> {
+  async append(path: string, raw: Uint8Array, flags: string[], messageId?: string, once = false): Promise<{ uidValidity: string; uid?: number }> {
     const placed = await this.run(async (s) => {
       const state = await s.open(path)
       const there = once && messageId ? (await s.search(path, { messageId })).at(-1) : undefined
@@ -489,7 +492,7 @@ export class AccountSync {
     return found
   }
 
-  /** Bodies of the last 30 days, newest first, round after round: previews, search, reading offline. */
+  /** Bodies of the last days, newest first, round after round: previews, search, reading offline. */
   async prefetch(): Promise<void> {
     // (Already running: its next round finds what came meanwhile.)
     if (this.prefetching) return
@@ -505,11 +508,12 @@ export class AccountSync {
   /** One round; whether another is worth it. `tried`: each message once, whatever came of it. */
   private async prefetchRound(tried: Set<string>): Promise<boolean> {
     const cache = this.deps.cache
-    const since = this.now() - BODY_DAYS * DAY
+    const { days, max } = this.deps.ahead ?? AHEAD
+    const since = this.now() - days * DAY
     const sent = this.role('sent')
     const candidates = [this.inbox, ...(sent ? [sent] : [])]
       .flatMap((path) => [...(cache.folder(path)?.items.values() ?? [])].map((env) => ({ path, env, key: `${path}\n${env.uid}` })))
-      .filter(({ env, key }) => env.date >= since && env.size <= BODY_MAX && !env.preview && !tried.has(key))
+      .filter(({ env, key }) => env.date >= since && env.size <= max && !env.preview && !tried.has(key))
       .sort((a, b) => b.env.date - a.env.date)
       .slice(0, BODIES_PER_ROUND)
     for (const { path, env, key } of candidates) {
@@ -517,7 +521,7 @@ export class AccountSync {
       tried.add(key)
       try {
         const source = await this.source(path, env.uid)
-        if (source) cache.setPreview(path, env.uid, previewOf((await parseMessage(source)).text) || ' ')
+        if (source) cache.setPreview(path, env.uid, previewOf((await this.deps.parse(source)).text) || ' ')
       } catch {
         // gone meanwhile, or unreadable: its preview stays empty
       }

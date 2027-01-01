@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto'
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { writeAtomic } from '../../lib/writeAtomic'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { fromUtf8, utf8 } from '../crypto/bytes'
+import type { MailFiles } from './files'
 import type { RemoteEnvelope, RemoteFolder } from './types'
 
 /** An envelope as the cache keeps it: with its preview once the body was read. */
@@ -38,7 +38,7 @@ export type QueuedOp =
 
 /** The folder's directory name: the path can hold anything (`/`, `[Gmail]`, umlauts). */
 export function folderKey(path: string): string {
-  return createHash('sha256').update(path).digest('hex').slice(0, 16)
+  return bytesToHex(sha256(utf8(path))).slice(0, 16)
 }
 
 const SAVE_DELAY_MS = 400
@@ -46,8 +46,7 @@ const SAVE_DELAY_MS = 400
 /**
  * One account's mail on disk — files, no database (Architecture §11.5): per folder
  * `meta.json`, `envelopes.jsonl` (one envelope a line) and `bodies/<uid>.eml`; the
- * folder list and the queue of changes beside. Mode 0600 in 0700 directories; all of
- * it can be loaded again from the server.
+ * folder list and the queue of changes beside. All of it can be loaded again from the server.
  */
 export class MailCache {
   private folders = new Map<string, CachedFolder>()
@@ -58,24 +57,23 @@ export class MailCache {
   private versions = new Map<string, number>()
   /** A folder's bodies being removed (started over): a body saved meanwhile waits for it, or it would go too. */
   private clearing = new Map<string, Promise<void>>()
-  private timer?: NodeJS.Timeout
+  private timer?: ReturnType<typeof setTimeout>
   private writing: Promise<void> = Promise.resolve()
 
-  constructor(private readonly dir: string) {}
+  constructor(private readonly files: MailFiles) {}
 
   private folderDir(path: string): string {
-    return join(this.dir, 'folders', folderKey(path))
+    return `folders/${folderKey(path)}`
   }
 
   async load(): Promise<void> {
-    await mkdir(this.dir, { recursive: true, mode: 0o700 })
-    this.list = await this.readJson<RemoteFolder[]>(join(this.dir, 'folders.json'), [])
-    this.queue = await this.readJson<QueuedOp[]>(join(this.dir, 'queue.json'), [])
-    const keys = await readdir(join(this.dir, 'folders')).catch(() => [] as string[])
+    this.list = await this.readJson<RemoteFolder[]>('folders.json', [])
+    this.queue = await this.readJson<QueuedOp[]>('queue.json', [])
+    const keys = await this.files.list('folders')
     for (const key of keys) {
-      const meta = await this.readJson<FolderMeta | null>(join(this.dir, 'folders', key, 'meta.json'), null)
+      const meta = await this.readJson<FolderMeta | null>(`folders/${key}/meta.json`, null)
       if (!meta || folderKey(meta.path) !== key) continue
-      const lines = await readFile(join(this.dir, 'folders', key, 'envelopes.jsonl'), 'utf8').catch(() => '')
+      const lines = await this.files.read(`folders/${key}/envelopes.jsonl`).then((data) => (data ? fromUtf8(data) : ''), () => '')
       const items = new Map<number, CachedEnvelope>()
       for (const line of lines.split('\n')) {
         try {
@@ -90,11 +88,7 @@ export class MailCache {
   }
 
   private async readJson<T>(file: string, fallback: T): Promise<T> {
-    try {
-      return JSON.parse(await readFile(file, 'utf8')) as T
-    } catch {
-      return fallback
-    }
+    return (await this.files.readJson<T>(file).catch(() => undefined)) ?? fallback
   }
 
   folderList(): RemoteFolder[] {
@@ -130,7 +124,7 @@ export class MailCache {
     const entry: CachedFolder = { meta: { path, uidValidity, exists: 0, since }, items: new Map() }
     this.folders.set(path, entry)
     // Settled either way: a body saved after it is written all the same.
-    const cleared: Promise<void> = Promise.allSettled([rm(join(this.folderDir(path), 'bodies'), { recursive: true, force: true })]).then(() => {
+    const cleared: Promise<void> = Promise.allSettled([this.files.remove(`${this.folderDir(path)}/bodies`)]).then(() => {
       if (this.clearing.get(path) === cleared) this.clearing.delete(path)
     })
     this.clearing.set(path, cleared)
@@ -150,7 +144,7 @@ export class MailCache {
     if (!entry || !uids.length) return
     for (const uid of uids) {
       entry.items.delete(uid)
-      void rm(join(this.folderDir(path), 'bodies', `${uid}.eml`), { force: true })
+      void this.files.remove(this.bodyFile(path, uid))
     }
     this.bump(path)
   }
@@ -176,22 +170,21 @@ export class MailCache {
     this.bump(path)
   }
 
-  async body(path: string, uid: number): Promise<Buffer | null> {
-    return readFile(join(this.folderDir(path), 'bodies', `${uid}.eml`)).catch(() => null)
+  private bodyFile(path: string, uid: number): string {
+    return `${this.folderDir(path)}/bodies/${uid}.eml`
+  }
+
+  body(path: string, uid: number): Promise<Uint8Array | null> {
+    return this.files.read(this.bodyFile(path, uid)).catch(() => null)
   }
 
   hasBody(path: string, uid: number): Promise<boolean> {
-    return stat(join(this.folderDir(path), 'bodies', `${uid}.eml`)).then(
-      () => true,
-      () => false
-    )
+    return this.files.has(this.bodyFile(path, uid))
   }
 
-  async saveBody(path: string, uid: number, source: Buffer): Promise<void> {
-    const dir = join(this.folderDir(path), 'bodies')
+  async saveBody(path: string, uid: number, source: Uint8Array): Promise<void> {
     await this.clearing.get(path)
-    await mkdir(dir, { recursive: true, mode: 0o700 })
-    await writeFile(join(dir, `${uid}.eml`), source, { mode: 0o600 })
+    await this.files.write(this.bodyFile(path, uid), source)
   }
 
   queued(): QueuedOp[] {
@@ -206,7 +199,7 @@ export class MailCache {
   private async drop(path: string): Promise<void> {
     this.folders.delete(path)
     this.dirty.delete(path)
-    await rm(this.folderDir(path), { recursive: true, force: true })
+    await this.files.remove(this.folderDir(path))
   }
 
   /** Written a moment later, together with what else changed meanwhile. */
@@ -224,16 +217,15 @@ export class MailCache {
     this.dirty.clear()
     const run = this.writing.then(async () => {
       for (const item of what) {
-        if (item === 'folders.json') await writeAtomic(join(this.dir, item), JSON.stringify(this.list), 0o600)
-        else if (item === 'queue.json') await writeAtomic(join(this.dir, item), JSON.stringify(this.queue), 0o600)
+        if (item === 'folders.json') await this.files.write(item, JSON.stringify(this.list))
+        else if (item === 'queue.json') await this.files.write(item, JSON.stringify(this.queue))
         else {
           const entry = this.folders.get(item)
           if (!entry) continue
           const dir = this.folderDir(item)
-          await mkdir(dir, { recursive: true, mode: 0o700 })
           const lines = [...entry.items.values()].sort((a, b) => a.uid - b.uid).map((env) => JSON.stringify(env))
-          await writeAtomic(join(dir, 'envelopes.jsonl'), lines.join('\n'), 0o600)
-          await writeAtomic(join(dir, 'meta.json'), JSON.stringify(entry.meta), 0o600)
+          await this.files.write(`${dir}/envelopes.jsonl`, lines.join('\n'))
+          await this.files.write(`${dir}/meta.json`, JSON.stringify(entry.meta))
         }
       }
     })
@@ -248,6 +240,6 @@ export class MailCache {
     this.dirty.clear()
     await this.writing
     this.folders.clear()
-    await rm(this.dir, { recursive: true, force: true })
+    await this.files.remove('')
   }
 }

@@ -1,6 +1,7 @@
-import type { MailAddress } from '@shared/types/mail'
-import { readJsonOrThrow } from '../../lib/jsonFile'
-import { writeAtomic } from '../../lib/writeAtomic'
+import type { MailAddress } from '../types/mail'
+import type { MailFiles } from './files'
+
+const FILE = 'contacts.json'
 
 /** Someone written to: how often, and when last. */
 interface Written {
@@ -28,12 +29,12 @@ export class MailContacts {
   private written = new Map<string, Written>()
   private loaded = false
 
-  constructor(private readonly file: string) {}
+  constructor(private readonly files: MailFiles) {}
 
   /** A file that can't be read right now (EACCES) is never written over: a later record tries again first. */
   async load(): Promise<void> {
     try {
-      const stored = await readJsonOrThrow<{ written?: unknown }>(this.file)
+      const stored = await this.files.readJson<{ written?: unknown }>(FILE)
       for (const w of Array.isArray(stored?.written) ? (stored.written as Written[]) : []) {
         if (typeof w?.address === 'string' && typeof w.count === 'number') this.written.set(w.address.toLowerCase(), w)
       }
@@ -52,7 +53,7 @@ export class MailContacts {
       const known = this.written.get(key)
       this.written.set(key, { address: known?.address ?? a.address, name: a.name || known?.name, count: (known?.count ?? 0) + 1, last: now })
     }
-    await writeAtomic(this.file, JSON.stringify({ written: [...this.written.values()] }), 0o600)
+    await this.files.write(FILE, JSON.stringify({ written: [...this.written.values()] }))
   }
 
   /** The best matches for what is typed (in the address or the name), never one's own. */
