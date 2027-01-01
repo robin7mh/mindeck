@@ -46,7 +46,19 @@ test('first start: the whole setup, step by step — then Settings: diagnostics 
   await at('Browser data')
   await next.click()
 
-  // 6 · Done
+  // 6 · Phone: off until the user allows it, then a code pairs the phone
+  await at('Phone')
+  await expect(setup.getByRole('radio', { name: 'Off' })).toBeChecked()
+  await expect(setup.getByRole('button', { name: 'Pair your phone' })).toBeHidden()
+  await setup.getByRole('radio', { name: 'Home network' }).click()
+  await setup.getByRole('button', { name: 'Pair your phone' }).click()
+  await expect(setup.getByLabel('Pairing QR code')).toBeVisible()
+  await setup.getByRole('button', { name: 'Close pairing' }).click()
+  await setup.getByRole('radio', { name: 'Off' }).click()
+  await expect(setup.getByRole('button', { name: 'Pair your phone' })).toBeHidden()
+  await next.click()
+
+  // 7 · Done
   await at('Done')
   await expect(setup.getByText('Ready to go')).toBeVisible()
   await setup.getByRole('button', { name: 'Start working' }).click()

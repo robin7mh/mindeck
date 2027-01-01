@@ -387,7 +387,7 @@ describe('SettingsView', () => {
         { kind: 'codex', name: 'Codex', installed: true, ready: false, hint: 'Coming to Mindeck soon' },
         { kind: 'gemini', name: 'Gemini CLI', installed: false, ready: false, hint: 'npm install -g @google/gemini-cli' }
       ])
-      .mockResolvedValueOnce([{ kind: 'claude-code', name: 'Claude Code', installed: true, ready: true }])
+      .mockResolvedValueOnce([{ kind: 'claude-code', name: 'Claude Code', installed: true, ready: true }, { kind: 'gemini', name: 'Gemini CLI', installed: true, ready: true, signedIn: false }])
     installBridge(settingsCore({ 'agents:detect': detect }))
     await renderSettings('ai')
     expect(openTitle()).toBe('AI & agents')
@@ -400,6 +400,9 @@ describe('SettingsView', () => {
     await act(settle)
     expect(detect).toHaveBeenCalledTimes(2)
     expect(screen.queryByText('Codex')).toBeNull()
+    // installed, but nobody signed in: not “ready”
+    expect(screen.getByText('Not signed in')).toBeInTheDocument()
+    expect(screen.getByText('Sign in once in a terminal: gemini')).toBeInTheDocument()
   })
 
   it('the composer\'s send key and pushes to the phone (with a Mindeck account)', async () => {
@@ -518,6 +521,7 @@ describe('SettingsView', () => {
 
     // With the server switched off it is off, whatever the switches behind it say.
     act(() => useSettings.setState({ server: server({ running: false, config: { ...config, enabled: false, lan: true, relay: true } }) }))
+    expect(screen.getByText(/You can pair a device once remote access is running/)).toBeInTheDocument()
     expect(reachChoice('Off')).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('Remote access is off')).toBeInTheDocument()
   })

@@ -19,9 +19,13 @@ export interface AgentAvailability {
   account?: string
   /** Mindeck can run it as a session (installed + an integration exists). */
   ready: boolean
-  /** What to do when it isn't ready. */
+  /** What to do when it isn't ready (English; the UI says `hintCode` in the user's language). */
   hint?: string
+  hintCode?: AgentHint
 }
+
+/** Why an agent can't be used yet: not on this machine, not signed in, or Node.js is missing for its adapter. */
+export type AgentHint = 'install' | 'sign-in' | 'needs-node'
 
 /**
  * starting → working ⇄ approval → idle (waiting for the user's next message);

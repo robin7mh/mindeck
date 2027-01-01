@@ -7,6 +7,7 @@ import type { MailAgent } from '@shared/types/mail'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useAssistant } from '@/features/agents/store'
+import { agentLine, signedOut } from '@/features/agents/hints'
 import { useAgents } from '@/features/agents/sessions'
 import { useComposerPrefs } from '@/features/agents/composerPrefs'
 import { canManage, useSettings } from '../../store'
@@ -147,9 +148,9 @@ function AgentsGroup() {
         <Row
           key={a.kind}
           label={a.name}
-          hint={a.ready ? <span className="font-mono text-[12px]">{[a.account, a.version && `v${a.version}`].filter(Boolean).join(' · ')}</span> : a.hint}
+          hint={a.ready && !signedOut(a) ? <span className="font-mono text-[12px]">{agentLine(t, a)}</span> : agentLine(t, a)}
         >
-          {a.ready ? <Pill tone="ok">{s.agentReady}</Pill> : <Pill tone="mute">{a.installed ? s.agentNotReady : s.agentMissing}</Pill>}
+          {a.ready && !signedOut(a) ? <Pill tone="ok">{s.agentReady}</Pill> : <Pill tone="mute">{!a.installed ? s.agentMissing : signedOut(a) ? s.agentSignedOut : s.agentNotReady}</Pill>}
         </Row>
       ))}
     </Group>

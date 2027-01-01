@@ -385,6 +385,24 @@ describe('DesktopLifecycle', () => {
     expect(win.hide).toHaveBeenCalled()
   })
 
+  it('restarting into an update asks while work runs, before anything is replaced', async () => {
+    const idle = lifecycle()
+    idle.state.running = { agents: 0, terminals: 0 }
+    expect(await idle.l.mayRestart()).toBe(true)
+    expect(idle.l.isQuitting).toBe(true)
+    expect(idle.asked).toEqual([])
+
+    const t = lifecycle({ answers: [{ response: 1 }, { response: 0 }] })
+    t.state.running = { agents: 1, terminals: 0 }
+    const first = t.l.mayRestart()
+    expect(await t.l.mayRestart()).toBe(false) // one dialog
+    expect(await first).toBe(false)
+    expect(t.asked[0]).toMatchObject({ message: '1 agent session is still running', buttons: ['Restart and update', 'Cancel'] })
+    expect(t.l.isQuitting).toBe(false)
+    expect(await t.l.mayRestart()).toBe(true)
+    expect(t.l.isQuitting).toBe(true)
+  })
+
   it('quitting while work runs asks first (once); the editor keeping its window cancels the quit', async () => {
     const t = lifecycle({ answers: [{ response: 1 }, { response: 0 }] })
     t.state.running = { agents: 0, terminals: 2 }

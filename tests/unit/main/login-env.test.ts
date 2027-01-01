@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { adoptLoginEnv, LOGIN_ENV_TIMEOUT_MS, needsLoginEnv, parseEnvOutput, runShell, takeOver, type RunShell } from '../../../electron/main/platform/loginEnv'
+import { adoptLoginEnv, LOGIN_ENV_TIMEOUT_MS, needsLoginEnv, parseEnvOutput, runShell, takeOver, withUserBin, type RunShell } from '../../../electron/main/platform/loginEnv'
 
 /** What `printf %s MARK; /usr/bin/env -0; printf %s MARK` prints, with the mark the command line carries. */
 const answer = (command: string, vars: Record<string, string>, noise = { before: '', after: '' }) => {
@@ -151,5 +151,20 @@ describe('running the shell', () => {
   it('rejected without any output: a failure, or nothing printed', async () => {
     await expect(runShell('/bin/sh', ['-c', 'exit 3'], { PATH: '/usr/bin:/bin' }, 5000)).rejects.toThrow(/Command failed/)
     await expect(runShell('/bin/sh', ['-c', 'true'], { PATH: '/usr/bin:/bin' }, 5000)).rejects.toThrow('no output')
+  })
+})
+
+describe('~/.local/bin on the PATH', () => {
+  it('comes last, once — so a Claude Code installed while Mindeck runs is found', () => {
+    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    withUserBin(env, 'darwin', '/Users/r')
+    withUserBin(env, 'linux', '/Users/r')
+    expect(env.PATH).toBe('/usr/bin:/bin:/Users/r/.local/bin')
+    const none: NodeJS.ProcessEnv = {}
+    withUserBin(none, 'darwin', '/Users/r')
+    expect(none.PATH).toBe('/Users/r/.local/bin')
+    const windows: NodeJS.ProcessEnv = { PATH: 'C:\\Windows' }
+    withUserBin(windows, 'win32', 'C:\\Users\\r')
+    expect(windows.PATH).toBe('C:\\Windows')
   })
 })

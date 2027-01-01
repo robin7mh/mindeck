@@ -67,6 +67,11 @@ export function monacoTheme(): editor.IStandaloneThemeData {
       'editorSuggestWidget.background': elevated,
       'editorSuggestWidget.border': border,
       'editorSuggestWidget.selectedBackground': `${cyan}26`,
+      // The chosen row is tinted, not filled: its text stays the theme's (Monaco's is white).
+      'editorSuggestWidget.selectedForeground': text,
+      'editorSuggestWidget.selectedIconForeground': text,
+      'editorSuggestWidget.highlightForeground': blue,
+      'editorSuggestWidget.focusHighlightForeground': blue,
       'editorHoverWidget.background': elevated,
       'editorHoverWidget.border': border,
       'editorStickyScroll.background': panel,

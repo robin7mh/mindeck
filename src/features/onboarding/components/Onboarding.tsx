@@ -15,6 +15,7 @@ import { primaryButton, quietButton } from '@/features/cloud/components/CloudFor
 import { useOnboarding, type StepId } from '../store'
 import { browserImportStep } from '../slots'
 import { AgentsStep } from './AgentsStep'
+import { PhoneStep } from './PhoneStep'
 
 /** Welcome: the language and the look, first. */
 function WelcomeStep() {
@@ -129,6 +130,7 @@ function Wizard() {
     { id: 'import', render: () => <ImportStep /> },
     // Filled by the browser package (slots.ts) — only where the core can import browser data.
     ...(BrowserImport ? [{ id: 'browserImport' as const, render: () => <BrowserImport next={next} /> }] : []),
+    { id: 'phone', render: () => <PhoneStep /> },
     { id: 'done', render: () => <DoneStep /> }
   ]
   const index = Math.max(0, steps.findIndex((s) => s.id === step))
@@ -199,8 +201,8 @@ function Wizard() {
 
 /**
  * The first-start setup, over the app (desktop window): language and look,
- * coding agents, a first project, moving over from VS Code / Cursor, three
- * tips — on a real first start only. Skippable; Settings → Setup starts it again.
+ * coding agents, a first project, moving over from VS Code / Cursor, pairing
+ * the phone, two tips — on a real first start only. Skippable; Settings → Setup starts it again.
  */
 export function Onboarding() {
   const open = useOnboarding((s) => s.open)

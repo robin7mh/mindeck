@@ -16,11 +16,16 @@ import { getT } from '@/lib/i18n'
 const TOKEN_KEY = 'mindeck.token'
 /** This browser's device id — no secret: it only says this browser was paired (and where, local or session). */
 const DEVICE_KEY = 'mindeck.deviceId'
+/** This page's half of the device token — worth nothing without the other one, which is in the cookie. */
+const HALF_KEY = 'mindeck.sessionKey'
 
 export type SessionStatus = 'checking' | 'unpaired' | 'unreachable' | 'ready'
 
 // The device token is a bearer key to the whole core: the page never holds
-// it. The core keeps it in an HttpOnly cookie (FE-SEC-03) — persistent when
+// all of it. One half is in the core's HttpOnly cookie (FE-SEC-03), the other
+// in this origin's storage: a script here can't read the first, and another
+// server on this host, which gets the cookie too, never sees the second.
+// Both are persistent when
 // the browser "stays paired" (the default: pairing again needs a fresh code
 // from the core), a session cookie on a shared computer. A token kept in web
 // storage by an older version (or handed in by the desktop's remote window)
@@ -115,8 +120,9 @@ async function migrateToken(): Promise<string | null> {
   // (read() just looked in sessionStorage: it answers.)
   const remember = sessionStorage.getItem(TOKEN_KEY) === null
   try {
-    const { device } = await adoptBrowserSession(BASE_URL, token, remember)
+    const { device, key } = await adoptBrowserSession(BASE_URL, token, remember)
     write(DEVICE_KEY, device.id, remember)
+    write(HALF_KEY, key, remember)
   } catch (err) {
     // Unknown to the core (revoked, expired): gone for good. Anything else: try again next time.
     if ((err as { code?: string }).code !== 'unauthorized') return token
@@ -130,17 +136,19 @@ export const useSession = create<SessionState>((set, get) => {
    * Cookie session (no token), or — while a stored token could not be handed over yet — that token.
    * `paired`: this browser was paired before, so a rejection means "no longer paired".
    */
-  const connect = (token: string | undefined, paired: boolean) => {
+  const connect = (token: string | undefined, paired: boolean, key = read(HALF_KEY)) => {
     transport?.close()
     transport = createRemoteTransport({
       baseUrl: BASE_URL,
       token,
+      browserKey: key ?? undefined,
       onLinkState: (link) => set({ link }),
       onUnauthorized: () => {
         // Paired before: say so; a browser that never paired just pairs.
         const known = paired || read(DEVICE_KEY) !== null
         write(TOKEN_KEY, null)
         write(DEVICE_KEY, null)
+        write(HALF_KEY, null)
         transport?.close()
         transport = null
         setTransport(null)
@@ -187,8 +195,9 @@ export const useSession = create<SessionState>((set, get) => {
       try {
         const result = await pairBrowser(BASE_URL, code.trim(), name.trim(), remember)
         write(DEVICE_KEY, result.device.id, remember)
+        write(HALF_KEY, result.key, remember)
         write(TOKEN_KEY, null)
-        connect(undefined, true)
+        connect(undefined, true, result.key) // as answered: where nothing can be stored, it holds for this visit
         await loadInfo()
         return true
       } catch (err) {
@@ -199,9 +208,10 @@ export const useSession = create<SessionState>((set, get) => {
 
     logout: async () => {
       // The core removes this browser's device and deletes the cookie (a token not handed over yet: its device).
-      if (get().status === 'ready') await endBrowserSession(BASE_URL, read(TOKEN_KEY) ?? undefined).catch(() => {})
+      if (get().status === 'ready') await endBrowserSession(BASE_URL, { token: read(TOKEN_KEY) ?? undefined, browserKey: read(HALF_KEY) ?? undefined }).catch(() => {})
       write(TOKEN_KEY, null)
       write(DEVICE_KEY, null)
+      write(HALF_KEY, null)
       forgetBrowserData()
       transport?.close()
       transport = null

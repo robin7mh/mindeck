@@ -25,11 +25,26 @@ function fakeTarget(opts: { stale?: boolean; noValue?: boolean } = {}) {
     calls.push([method, params])
     switch (method) {
       case 'DOM.getDocument':
-        return { root: { nodeId: 1 } }
-      case 'DOM.querySelectorAll':
-        return { nodeIds: [7] }
-      case 'DOM.describeNode':
-        return { node: { backendNodeId: 120 } }
+        // The password field sits in a frame, in a shadow root.
+        return {
+          root: {
+            backendNodeId: 1,
+            nodeName: '#document',
+            children: [
+              { backendNodeId: 110, nodeName: 'INPUT', attributes: ['name', 'type', 'type', 'email'] },
+              { backendNodeId: 111, nodeName: 'INPUT' },
+              {
+                backendNodeId: 2,
+                nodeName: 'IFRAME',
+                contentDocument: {
+                  backendNodeId: 3,
+                  nodeName: '#document',
+                  children: [{ backendNodeId: 4, nodeName: 'X-LOGIN', shadowRoots: [{ backendNodeId: 5, nodeName: '#document-fragment', children: [{ backendNodeId: 120, nodeName: 'INPUT', attributes: ['id', 'pw', 'type', 'Password'] }] }] }]
+                }
+              }
+            ]
+          }
+        }
       case 'Accessibility.getFullAXTree':
         return {
           nodes: [
@@ -131,7 +146,7 @@ describe('browser tools for agents', () => {
         '</untrusted_web_content>'
       ].join('\n')
     )
-    expect(target.calls.map(([m]) => m)).toEqual(['Accessibility.getFullAXTree', 'DOM.getDocument', 'DOM.querySelectorAll', 'DOM.describeNode'])
+    expect(target.calls.map(([m]) => m)).toEqual(['Accessibility.getFullAXTree', 'DOM.getDocument'])
     expect(b.noteAgent).toHaveBeenCalledWith('t1', 'Claude Code', 'snapshot')
 
     expect(await run('browser_read', { maxChars: 500 })).toBe('<untrusted_web_content origin="http://localhost:5173/">\n# Shop — http://localhost:5173/\n\nPro plan €29\n</untrusted_web_content>')

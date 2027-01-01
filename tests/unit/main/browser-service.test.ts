@@ -97,13 +97,24 @@ describe('BrowserService · tabs and the session', () => {
 
     // Quit cleanly: a new tab, nothing of before open — ⌘⇧T brings the pages back, the last one first.
     const clean = await setup({ session: { ...session, exit: 'clean' }, sites })
-    expect(clean.b.state().tabs).toEqual([expect.objectContaining({ url: '' })])
-    expect(clean.b.state()).toMatchObject({ closed: 3, activeId: clean.b.state().tabs[0].id })
+    // Pinned tabs stay.
+    expect(clean.b.state().tabs).toEqual([expect.objectContaining({ id: 'p', pinned: true }), expect.objectContaining({ url: '' })])
+    expect(clean.b.state()).toMatchObject({ closed: 2, activeId: clean.b.state().tabs[1].id })
     expect(clean.b.state()).not.toHaveProperty('restorable')
     expect(clean.b.reopen()).toMatchObject({ url: 'https://b.dev/', pinned: false })
     expect(clean.b.reopen()).toMatchObject({ url: 'https://a.dev/', title: 'A', zoom: 1.25 })
-    expect(clean.b.reopen()).toMatchObject({ url: 'https://p.dev/', title: '', pinned: true })
     expect(clean.b.reopen()).toBeNull()
+
+    // "Continue where you left off": all of them, with their groups and splits; nothing waits.
+    const groups = [{ id: 'g', title: 'Docs', color: 'blue', collapsed: false }]
+    const grouped = { ...session, tabs: session.tabs.map((t) => (t && 'id' in t && t.id === 'a' ? { ...t, groupId: 'g' } : t)), groups }
+    const again = await setup({ session: { ...grouped, exit: 'clean' }, sites, deps: { settings: settingsStore({ browser: { restoreTabs: true } }) } })
+    expect(again.b.state().tabs.map((t) => t.id)).toEqual(['p', 'a', 'b'])
+    expect(again.b.state()).toMatchObject({ closed: 0, activeId: 'b', groups: [expect.objectContaining({ id: 'g', title: 'Docs' })] })
+    const gone = await setup({ session: { ...session, activeId: 'x', exit: 'clean' }, deps: { settings: settingsStore({ browser: { restoreTabs: true } }) } })
+    expect(gone.b.state().activeId).toBe('p')
+    const nothing = await setup({ deps: { settings: settingsStore({ browser: { restoreTabs: true } }) } })
+    expect(nothing.b.state().tabs).toEqual([expect.objectContaining({ url: '' })])
 
     // A crash: the same pages wait to be restored, and come back as they were.
     const crashed = await setup({ session: { ...session, exit: 'running' }, sites })

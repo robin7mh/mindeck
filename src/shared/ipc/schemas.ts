@@ -16,6 +16,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_REFS } from '@shared/type
 import { TERMINAL_CURSORS, TERMINAL_LIMITS } from '@shared/types/terminal'
 import { EXTENSION_SOURCES } from '@shared/types/browserExtensions'
 import { SHARED_ACCENTS, SHARED_SURFACES } from '@shared/types/appearance'
+import { editorPatch } from '@shared/editorSettings'
 import type { IpcChannel, IpcChannels } from './contract'
 
 const id = z.string().min(1).max(200)
@@ -300,7 +301,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'migrate:scan': none,
   'migrate:apply': z.object({ app: z.string().min(1).max(50) }),
   'editor:settings': none,
-  'editor:update': z.record(z.string(), z.unknown()),
+  'editor:update': editorPatch,
   'lint:file': z.object({ projectId: id, path, text: text(5_000_000) }),
   'lint:fix': z.object({ projectId: id, path, text: text(5_000_000) }),
   'lint:restart': none,
@@ -585,6 +586,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     askDownloadLocation: z.boolean().optional(),
     downloadDir: text(4096).optional(),
     searchSuggestions: z.boolean().optional(),
+    restoreTabs: z.boolean().optional(),
     bookmarksBar: z.boolean().optional(),
     newTabSuggestions: z.boolean().optional(),
     verticalTabs: z.boolean().optional(),

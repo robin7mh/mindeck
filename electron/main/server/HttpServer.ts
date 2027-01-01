@@ -9,7 +9,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, createWebSocketStream, type WebSocket } from 'ws'
 import { ADMIN_EVENTS, DESKTOP_EVENTS, TERMINAL_EVENTS, type IpcEvent } from '@shared/ipc/contract'
-import { EVENTS_PROTOCOL, FORWARD_PROTOCOL, TOKEN_PROTOCOL_PREFIX } from '@shared/ipc/transport'
+import { EVENTS_PROTOCOL, FORWARD_PROTOCOL, TOKEN_PROTOCOL_PREFIX, BROWSER_KEY_HEADER, BROWSER_KEY_PROTOCOL_PREFIX } from '@shared/ipc/transport'
 import type { PermissionRequest } from '@shared/types/ai'
 import type { CoreMode, Device, DeviceRole } from '@shared/types/server'
 import type { Router } from '../../ipc/router'
@@ -253,6 +253,23 @@ function socketToken(req: IncomingMessage): string | null {
   return offered ? offered.slice(TOKEN_PROTOCOL_PREFIX.length) : null
 }
 
+/** How much of a token the web UI's page keeps: 22 characters of base64url (132 bits) — about as much stays in the cookie. */
+const BROWSER_KEY_LENGTH = 22
+
+/** The web UI's token from its two halves (the cookie's and the page's) — undefined when the page names none. */
+function joined(half: string, key: unknown): string | undefined {
+  return typeof key === 'string' && key.length === BROWSER_KEY_LENGTH ? half + key : undefined
+}
+
+/** The half the web UI's page offers as a subprotocol when it opens the events socket. */
+function socketKey(req: IncomingMessage): string | undefined {
+  return String(req.headers['sec-websocket-protocol'] ?? '')
+    .split(',')
+    .map((p) => p.trim())
+    .find((p) => p.startsWith(BROWSER_KEY_PROTOCOL_PREFIX))
+    ?.slice(BROWSER_KEY_PROTOCOL_PREFIX.length)
+}
+
 /** The caller's address — a pipe through the relay has none (it is no TCP socket): `relay`, never loopback. */
 function clientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? RELAY_ADDRESS
@@ -332,7 +349,7 @@ async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<unknown
  *
  *   GET  /api/health           liveness (public; the version for paired devices)
  *   POST /api/pair             { code, name } → { token, device } (public, rate limited);
- *                              from the web UI with `cookie: true` → { device } + an HttpOnly cookie
+ *                              from the web UI with `cookie: true` → { device, key } + an HttpOnly cookie
  *   POST /api/session          Bearer token → the same token as the web UI's cookie (once, for tokens kept before)
  *   POST /api/logout           removes the calling device and deletes the cookie
  *   POST /api/rpc/<channel>    payload → IpcResult (Bearer token; calls that cost money or quota are rate limited per device)
@@ -344,7 +361,10 @@ async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<unknown
  *
  * No CORS. Credentials are explicit headers (the app, the desktop) — or, for
  * the web UI the core serves itself, an HttpOnly `SameSite=Strict` cookie
- * on `/api` that scripts in the page never see. A cookie counts only for a
+ * on `/api` that scripts in the page never see. It holds half of the token;
+ * the page names the other half (`X-Mindeck-Key`) from its own storage: a
+ * cookie goes to every port of the host, so to any dev server running there,
+ * and must be worth nothing by itself. A cookie counts only for a
  * request the browser marks as the core's own page (`sameOrigin`) and, for
  * calls, a JSON POST: cross-site requests cannot ride on it. Only requests
  * for the core's own names are answered (`hostAllowed`): DNS rebinding gets
@@ -641,9 +661,9 @@ export class HttpServer {
       const tls = encrypted(req) ? this.tls : undefined
       const pins = tls ? { fingerprint: tls.fingerprint, spkiFingerprint: tls.spkiFingerprint } : {}
       if (!asCookie) return send(res, 200, { ok: true, data: { ...result, ...pins } })
-      // The token goes into the cookie only — the page's scripts never see it.
-      this.setCookie(req, res, result.token, body?.remember !== false)
-      send(res, 200, { ok: true, data: { device: result.device, ...pins } })
+      // One half goes into the cookie, where the page's scripts never see it; the other to the page.
+      const pageKey = this.setCookie(req, res, result.token, body?.remember !== false)
+      send(res, 200, { ok: true, data: { device: result.device, key: pageKey, ...pins } })
     } catch (err) {
       // Only a wrong code is the caller's: anything else (a full disk, a store it can't read) goes to the log, like every failure.
       if ((err as { code?: string }).code !== 'bad-code') throw err
@@ -662,10 +682,14 @@ export class HttpServer {
     return `mindeck_${this.port}`
   }
 
-  /** `remember`: a persistent cookie ("stay paired in this browser"); else it ends with the browser session. */
-  private setCookie(req: IncomingMessage, res: ServerResponse, token: string, remember: boolean): void {
+  /**
+   * `remember`: a persistent cookie ("stay paired in this browser"); else it ends with the browser session.
+   * Returns the page's half of the token, which the cookie lacks.
+   */
+  private setCookie(req: IncomingMessage, res: ServerResponse, token: string, remember: boolean): string {
     const secure = encrypted(req) ? '; Secure' : ''
-    res.setHeader('Set-Cookie', `${this.cookieName()}=${token}; Path=/api; HttpOnly; SameSite=Strict${secure}${remember ? `; Max-Age=${COOKIE_MAX_AGE_S}` : ''}`)
+    res.setHeader('Set-Cookie', `${this.cookieName()}=${token.slice(0, -BROWSER_KEY_LENGTH)}; Path=/api; HttpOnly; SameSite=Strict${secure}${remember ? `; Max-Age=${COOKIE_MAX_AGE_S}` : ''}`)
+    return token.slice(-BROWSER_KEY_LENGTH)
   }
 
   /** The Set-Cookie that deletes the web UI's cookie. */
@@ -679,19 +703,19 @@ export class HttpServer {
 
   /**
    * Who calls: the device of the Bearer token — or, without one, of the web
-   * UI's cookie, which counts only from the web UI itself (CSRF). A cookie
+   * UI's cookie and the half its page names, which count only from the web UI itself (CSRF). A cookie
    * whose token the core no longer knows (revoked, expired) is deleted.
    */
   private async caller(req: IncomingMessage, res: ServerResponse, call: boolean): Promise<Device> {
     const header = bearer(req)
-    const token = header ?? cookie(req, this.cookieName())
-    if (header === undefined && token !== undefined) {
+    const half = header === undefined ? cookie(req, this.cookieName()) : undefined
+    if (half !== undefined) {
       if (!sameOrigin(req)) throw new HttpError(403, 'cross-origin', 'The browser session is used from the web UI on this Mindeck core’s own address only')
       if (call && !isJson(req)) throw new HttpError(415, 'bad-content-type', 'Calls with the browser session send application/json')
     }
-    const device = await this.opts.auth.verify(token)
+    const device = await this.opts.auth.verify(half === undefined ? header : joined(half, req.headers[BROWSER_KEY_HEADER.toLowerCase()]))
     if (device) return device
-    if (header === undefined && token !== undefined) this.clearCookie(req, res)
+    if (half !== undefined) this.clearCookie(req, res)
     throw new HttpError(401, 'unauthorized', 'Missing or invalid device token')
   }
 
@@ -704,8 +728,8 @@ export class HttpServer {
     this.requireWebUi(req)
     const device = await this.caller(req, res, true)
     const body = (await readJson(req, MAX_PAIR_BODY)) as { remember?: unknown } | undefined
-    this.setCookie(req, res, bearer(req)!, body?.remember !== false)
-    send(res, 200, { ok: true, data: { device } })
+    const key = this.setCookie(req, res, bearer(req)!, body?.remember !== false)
+    send(res, 200, { ok: true, data: { device, key } })
   }
 
   /** Signing out of the web UI: this device is removed on the core and the cookie deleted. */
@@ -772,7 +796,7 @@ export class HttpServer {
       socket.destroy()
       return
     }
-    // The app offers its token as a subprotocol; the web UI's browser sends its cookie — from the web UI only.
+    // The app offers its token as a subprotocol; the web UI its half of one beside its cookie — from the web UI only.
     const offered = socketToken(req)
     const fromCookie = offered === null ? cookie(req, this.cookieName()) : undefined
     if (fromCookie !== undefined && !sameOrigin(req)) {
@@ -783,7 +807,7 @@ export class HttpServer {
     // Nothing here may reject unhandled. A malformed URL is simply not authenticated.
     const url = URL.canParse(req.url as string, 'http://local') ? new URL(req.url as string, 'http://local') : null
     if (url?.pathname === '/api/forward') return this.forward(req, socket, head, url, offered)
-    const device = url?.pathname === '/api/events' ? await this.opts.auth.verify(offered ?? fromCookie).catch(() => undefined) : null
+    const device = url?.pathname === '/api/events' ? await this.opts.auth.verify(offered ?? (fromCookie && joined(fromCookie, socketKey(req)))).catch(() => undefined) : null
     // The device store failed: nothing is known about the token, so the cookie stays for the next attempt.
     if (device === undefined) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')

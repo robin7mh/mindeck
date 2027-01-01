@@ -464,13 +464,13 @@ const sessionFetch = (opts: { health?: boolean; pair?: 'ok' | 'bad'; info?: numb
     if (url.endsWith('/api/pair')) {
       if (opts.pair === 'bad') return { status: 401, body: { ok: false, error: { code: 'bad-code', message: 'Pairing code is invalid or expired' } } }
       jar.cookie = JSON.parse(init!.body!).cookie === true
-      return { status: 200, body: { ok: true, data: { device: { id: 'dev1', name: 'n', createdAt: '' } } } }
+      return { status: 200, body: { ok: true, data: { device: { id: 'dev1', name: 'n', createdAt: '' }, key: 'half-1' } } }
     }
     if (url.endsWith('/api/session')) {
       if (opts.session === 'down') return { status: 500, body: { ok: false, error: { code: 'error', message: 'Something went wrong' } } }
       if (auth !== 'Bearer old') return { status: 401, body: { ok: false, error: { code: 'unauthorized', message: 'nope' } } }
       jar.cookie = true
-      return { status: 200, body: { ok: true, data: { device: { id: 'dev-old', name: 'n', createdAt: '' } } } }
+      return { status: 200, body: { ok: true, data: { device: { id: 'dev-old', name: 'n', createdAt: '' }, key: 'half-old' } } }
     }
     if (url.endsWith('/api/logout')) {
       if (opts.logout === 'down') return { status: 0, throws: new Error('ECONNREFUSED') }
@@ -539,20 +539,21 @@ describe('session store', () => {
     expect(JSON.parse(called(fetch, '/api/pair')[0][1]!.body!)).toEqual({ code: 'ABCD-EFGH', name: 'Me', cookie: true, remember: true })
     expect(localStorage.getItem('mindeck.token')).toBeNull()
     expect(localStorage.getItem('mindeck.deviceId')).toBe('dev1')
-    // Calls and the socket carry no token: the browser sends the cookie.
-    expect(called(fetch, '/api/rpc/app:info')[0][1]!.headers).toEqual({ 'Content-Type': 'application/json' })
+    // Calls and the socket name this page's half only: the browser adds the cookie with the other.
+    expect(called(fetch, '/api/rpc/app:info')[0][1]!.headers).toEqual({ 'Content-Type': 'application/json', 'X-Mindeck-Key': 'half-1' })
     onEvent('system:tick', vi.fn())
-    expect(FakeSocket.all.at(-1)!.protocols).toEqual(['mindeck'])
+    expect(FakeSocket.all.at(-1)!.protocols).toEqual(['mindeck', 'mindeck.key.half-1'])
 
-    // Reload: the cookie still holds.
+    // Reload: the cookie and the stored half still hold.
     useSession.setState(initialSession, true)
     await useSession.getState().init()
     expect(useSession.getState().status).toBe('ready')
+    expect(called(fetch, '/api/rpc/app:info').at(-1)![1]!.headers).toMatchObject({ 'X-Mindeck-Key': 'half-1' })
 
     const out = withFetch(sessionFetch())
     await useSession.getState().logout()
     expect(called(out, '/api/logout')).toHaveLength(1)
-    expect(called(out, '/api/logout')[0][1]!.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(called(out, '/api/logout')[0][1]!.headers).toEqual({ 'Content-Type': 'application/json', 'X-Mindeck-Key': 'half-1' })
     expect(jar.cookie).toBe(false)
     expect(useSession.getState().status).toBe('unpaired')
     expect(localStorage.getItem('mindeck.deviceId')).toBeNull()

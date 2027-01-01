@@ -13,6 +13,7 @@ const chip =
 export function UpdateChip() {
   const t = useT()
   const status = useUpdate((s) => s.status)
+  const error = useUpdate((s) => s.error)
   useEffect(() => useUpdate.getState().connect(), [])
   if (status?.state === 'available' && status.downloadUrl) {
     return (
@@ -31,7 +32,7 @@ export function UpdateChip() {
       className={chip}
     >
       <ArrowUpCircle size={13} />
-      {t.update.chip(status.version ?? '')}
+      {error ?? t.update.chip(status.version ?? '')}
     </button>
   )
 }

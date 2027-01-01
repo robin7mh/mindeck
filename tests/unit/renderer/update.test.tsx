@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { UpdateStatus } from '@shared/types/server'
 import { useUpdate } from '@/features/update/store'
+import { useEditor } from '@/features/editor/store'
 import { UpdateChip } from '@/features/update/components/UpdateChip'
 import { AccountView } from '@/features/account/components/AccountView'
 import { useLocale } from '@/lib/i18n'
@@ -41,6 +42,12 @@ describe('update store', () => {
     expect(useUpdate.getState().status?.state).toBe('checking')
     await useUpdate.getState().install()
     expect(useUpdate.getState().error).toBe('No update is ready')
+    useEditor.setState({ tabs: [{ id: 't', dirty: true }] as never })
+    bridge.invoke.mockClear()
+    await useUpdate.getState().install()
+    expect(useUpdate.getState().error).toBe('Save your open files first')
+    expect(bridge.invoke).not.toHaveBeenCalled()
+    useEditor.setState({ tabs: [] })
     bridge.routes['update:check'] = () => fail('offline')
     await useUpdate.getState().check()
     expect(useUpdate.getState().error).toBe('offline')

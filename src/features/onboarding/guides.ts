@@ -1,5 +1,5 @@
-/** The programs the setup checks for: the coding agents, and Node.js, which Mindeck needs to connect Codex and Gemini CLI. */
-export type GuideId = 'claude-code' | 'codex' | 'gemini' | 'node'
+/** The programs the setup checks for: Git, the coding agents, and Node.js, which Mindeck needs to connect Codex and Gemini CLI. */
+export type GuideId = 'git' | 'claude-code' | 'codex' | 'gemini' | 'node'
 
 /** What the machine installs with (tools:runtimes). */
 export interface Machine {
@@ -46,6 +46,8 @@ function gemini(m: Machine): Pick<Guide, 'install' | 'sudo' | 'npm'> {
 export function guides(m: Machine): Guide[] {
   const windows = m.platform === 'win32'
   return [
+    // macOS: Apple's own (its installer window opens); on Linux it comes from the distribution, or Homebrew.
+    { id: 'git', name: 'Git', install: windows ? 'winget install --id Git.Git --exact' : m.platform === 'darwin' ? 'xcode-select --install' : m.brew ? 'brew install git' : undefined },
     {
       id: 'claude-code',
       name: 'Claude Code',

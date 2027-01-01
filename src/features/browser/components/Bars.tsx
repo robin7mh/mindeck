@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Camera, ChevronDown, ChevronUp, ClipboardList, ExternalLink, Bell, MapPin, Mic, MonitorUp, X } from 'lucide-react'
+import { AppWindow, Bot, Camera, ChevronDown, ChevronUp, ClipboardList, ExternalLink, Bell, MapPin, Mic, MonitorUp, X } from 'lucide-react'
 import type { BrowserPermissionKind, BrowserTab } from '@shared/types/browser'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
@@ -65,7 +65,8 @@ const PERMISSION_ICON: Record<BrowserPermissionKind, typeof Camera> = {
   geolocation: MapPin,
   clipboard: ClipboardList,
   screen: MonitorUp,
-  external: ExternalLink
+  external: ExternalLink,
+  popup: AppWindow
 }
 
 /** A page asks for something (camera, notifications, another app …): the user answers here, like Chrome's prompt. */

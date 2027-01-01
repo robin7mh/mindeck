@@ -160,7 +160,7 @@ function everywhere(requires: string, command: (ctx: InstallContext, quote: (wor
 }
 
 const npm = (...packages: string[]): Installs =>
-  everywhere('npm', ({ tools }, quote) => `npm install --prefix ${quote(join(tools, 'npm'))} --no-audit --no-fund --loglevel=error ${packages.join(' ')}`)
+  everywhere('npm', ({ tools }, quote) => `npm install --prefix ${quote(join(tools, 'npm'))} --no-audit --no-fund --loglevel=error ${packages.map((p) => (p.startsWith('@') ? quote(p) : p)).join(' ')}`)
 
 const brew = (formula: string): InstallSpec => ({ requires: 'brew', command: () => `brew install ${formula}` })
 
@@ -308,6 +308,12 @@ const luaDownload = download(
   ({ tools, arch }) => `${psGitHubAsset('LuaLS/lua-language-server', `-win32-${arch}\\.zip$`)}; ${psFetch(join(tools, 'lua-ls'), '$url', 'zip')}`,
   'tar.gz'
 )
+
+/** TypeScript's library for servers that check with it: the project's own, else the one installed beside them (TypeScript 7 has none of this kind). */
+export function typescriptLib(root: string, tools: string): string {
+  const lib = (dir: string) => join(dir, 'node_modules', 'typescript', 'lib')
+  return existsSync(join(lib(root), 'typescript.js')) ? lib(root) : lib(join(tools, 'npm'))
+}
 
 /** PowerShell's own requirement: always there on Windows. */
 const POWERSHELL = 'powershell'
@@ -474,5 +480,55 @@ export const CATALOG: Record<string, CatalogEntry> = {
   },
   dockerfile: {
     server: { name: 'Dockerfile Language Server', locate: npmBin('docker-langserver'), args: () => ['--stdio'], install: npm('dockerfile-language-server-nodejs') }
+  },
+  vue: {
+    // Version 2 is the last one that answers for a file's script by itself (3 needs a plugin inside the editor's tsserver).
+    server: {
+      name: 'Vue Language Server',
+      locate: npmBin('vue-language-server'),
+      args: () => ['--stdio'],
+      install: npm('@vue/language-server@2', 'typescript@5'),
+      initializationOptions: ({ root, tools }) => ({ typescript: { tsdk: typescriptLib(root, tools) }, vue: { hybridMode: false } })
+    }
+  },
+  svelte: {
+    server: { name: 'Svelte Language Server', locate: npmBin('svelteserver'), args: () => ['--stdio'], install: npm('svelte-language-server') }
+  },
+  astro: {
+    server: {
+      name: 'Astro Language Server',
+      locate: npmBin('astro-ls'),
+      args: () => ['--stdio'],
+      install: npm('@astrojs/language-server', 'typescript@5'),
+      initializationOptions: ({ root, tools }) => ({ typescript: { tsdk: typescriptLib(root, tools) } })
+    }
+  },
+  prisma: {
+    server: {
+      name: 'Prisma Language Server',
+      locate: npmBin('prisma-language-server'),
+      args: () => ['--stdio'],
+      install: npm('@prisma/language-server'),
+      settings: () => ({ prisma: { enableDiagnostics: true } })
+    }
+  },
+  tailwind: {
+    server: {
+      name: 'Tailwind CSS Language Server',
+      locate: npmBin('tailwindcss-language-server'),
+      args: () => ['--stdio'],
+      install: npm('@tailwindcss/language-server'),
+      settings: () => ({
+        editor: { tabSize: 2 },
+        tailwindCSS: {
+          validate: true,
+          classAttributes: ['class', 'className', 'ngClass', 'class:list'],
+          includeLanguages: {},
+          files: { exclude: ['**/.git/**', '**/node_modules/**'] },
+          experimental: { classRegex: [] },
+          lint: {}
+        }
+      })
+    }
   }
 }
