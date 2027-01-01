@@ -11,7 +11,7 @@ import { canManage, isLoopback, liveReach, myDeviceId, reachOf, useSettings, typ
 import { Advanced, Group, NumberField, Pill, Row, Segmented, SectionHeader, Switch, SwitchRow, btn, btnIcon, btnPrimary, SelectBox } from '../ui'
 
 /** The switches behind each choice. Anywhere needs the server, and HTTPS: the cloud must never see a connection in the clear. */
-const REACH_PATCH: Record<Reach, Partial<ServerConfig>> = {
+export const REACH_PATCH: Record<Reach, Partial<ServerConfig>> = {
   off: { lan: false, relay: false },
   lan: { enabled: true, lan: true, relay: false },
   any: { enabled: true, lan: true, relay: true, tls: true }
@@ -34,7 +34,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** Where away access stands — re-read every few seconds while it is on (connecting → online, a cloud restart). */
-function RelayLine() {
+export function RelayLine() {
   const s = useT().settings
   const relay = useSettings((st) => st.server?.relay)
   const refresh = useSettings((st) => st.refreshServer)
@@ -53,7 +53,7 @@ function RelayLine() {
 }
 
 /** A pairing code: the QR code, the code, and where to open it (or why nothing can reach this computer yet). */
-function PairingPanel() {
+export function PairingPanel() {
   const s = useT().settings
   const pairing = useSettings((st) => st.pairing)
   const closePairing = useSettings((st) => st.closePairing)

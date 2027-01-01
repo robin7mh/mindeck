@@ -24,6 +24,8 @@ export interface BrowserSettings {
   downloadDir: string
   /** The address bar asks the search engine for suggestions (what is typed goes to it). */
   searchSuggestions: boolean
+  /** Start with the tabs of last time (pinned ones always come back). */
+  restoreTabs: boolean
   /** The bookmarks bar under the toolbar (⌘⇧B). */
   bookmarksBar: boolean
   /** A new tab suggests the sites visited most and the projects' repositories — else just its search field, centred. */
@@ -44,6 +46,7 @@ export const DEFAULT_BROWSER_SETTINGS: BrowserSettings = {
   openLinksInMindeck: true,
   // What is typed in the address bar stays here until the user chooses to send it to their search engine.
   searchSuggestions: false,
+  restoreTabs: false,
   bookmarksBar: true,
   newTabSuggestions: true,
   verticalTabs: false,

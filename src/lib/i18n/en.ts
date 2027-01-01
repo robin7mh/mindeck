@@ -367,6 +367,7 @@ export const en = {
       project: 'First project',
       import: 'VS Code / Cursor',
       browserImport: 'Browser data',
+      phone: 'Phone',
       done: 'Done'
     },
     welcomeTitle: 'Welcome to Mindeck',
@@ -388,6 +389,13 @@ export const en = {
     needsNode: 'needs Node.js first',
     nodeHint: 'Mindeck needs Node.js to connect Codex and Gemini CLI.',
     nodeDownload: 'Get the installer at nodejs.org.',
+    gitHint: 'Mindeck and the agents use Git for changes, branches and pull requests. Apple’s installer opens in its own window; click “Check again” afterwards.',
+    gitHintWindows: 'Mindeck and the agents use Git for changes, branches and pull requests. On Windows, Claude Code works best with the Git Bash that comes with it.',
+    gitHintLinux: 'Mindeck and the agents use Git for changes, branches and pull requests. Install the package “git” with your package manager.',
+    phoneIntro: 'On your phone you see what your agents are working on, approve their actions and open your terminal, also when you’re out. Devices can reach this computer only if you allow it here.',
+    phonePair: 'Pair your phone',
+    phonePaired: (n: number) => (n === 1 ? '1 device is paired.' : `${n} devices are paired.`),
+    phoneLater: 'You can also do this later under Settings → Phone & remote access.',
     sudoHint: 'npm may not install globally on this computer — so the command asks for your password.',
     terminalHint: 'Runs in a terminal (also under Terminal later) — follow the steps there. Once the command is through, Mindeck checks again by itself.',
     projectIntro: 'Add a folder you work in. Mindeck reads its Git state, languages and scripts, and agents work in it.',
@@ -404,8 +412,7 @@ export const en = {
     splitDemo: 'Animation: one module, then a second one next to it',
     tips: [
       { title: 'Command palette', body: '⌘K (Ctrl+K on Windows and Linux) or ⇧⌘P finds every module, command, setting, project, file and note. ⌘/ lists all shortcuts.' },
-      { title: 'Agents', body: 'Agents → New chat starts Claude Code, Codex or Gemini in a project. They ask before they change anything.' },
-      { title: 'Mindeck on your phone', body: 'Pair your phone under Settings → Remote access: terminal, agents, notes and approvals then come along with you.' }
+      { title: 'Agents', body: 'Agents → New chat starts Claude Code, Codex or Gemini in a project. They ask before they change anything.' }
     ],
     settingsCard: 'Setup',
     settingsHint: 'Language, coding agents, the first project and moving over from VS Code — step by step.',
@@ -422,6 +429,7 @@ export const en = {
     error: 'Update failed',
     check: 'Check for updates',
     install: 'Restart & update',
+    unsaved: 'Save your open files first',
     chip: (version: string) => `Update ${version} · restart`,
     available: (version: string) => `Version ${version} is out — download it to update`,
     download: 'Download',
@@ -496,6 +504,7 @@ export const en = {
     lifetime: 'Lifetime',
     trial: 'Trial',
     trialLeft: (time: string) => `${time} of trial left`,
+    trialChipHint: 'After that Mindeck locks until you have the lifetime license. Your files and notes stay on your computer.',
     offlineUntil: (date: string) => `Works offline until ${date}`,
     offlineEnding: (days: number, date: string) =>
       `The offline certificate runs out ${days === 0 ? 'within a day' : `in ${days} ${days === 1 ? 'day' : 'days'}`} (${date}). Connect Mindeck to the internet once to renew it — without it, Mindeck locks once it has run out and the cloud can't be reached.`,
@@ -2356,6 +2365,8 @@ agents: {
     searchSuggestions: 'Search suggestions',
     searchSuggestionsHint: 'The address bar asks your search engine for suggestions — what you type goes to it as you type.',
     bookmarksBar: 'Show bookmarks bar',
+    restoreBrowserTabs: 'Continue where you left off',
+    restoreBrowserTabsHint: 'Opens the tabs of last time again; each loads when you look at it. Off: Mindeck starts with a new tab, ⌘⇧T brings the old ones back. Pinned tabs always stay.',
     newTabSuggestions: 'Suggestions on new tabs',
     newTabSuggestionsHint: 'Sites you visit most and your repositories. Off: just the search field, in the middle of the window.',
     importBrowser: 'Import from another browser…',

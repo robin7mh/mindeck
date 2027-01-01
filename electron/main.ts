@@ -383,7 +383,10 @@ async function startCore(): Promise<void> {
   const u = updates
   core.router.register('update:status', () => u.status())
   core.router.register('update:check', () => u.check())
-  core.router.register('update:install', () => u.install())
+  core.router.register('update:install', async () => {
+    if (u.status().state === 'ready' && !(await lifecycle.mayRestart())) return
+    u.install()
+  })
   u.start()
 
   registerDesktopIpc(core.router, {

@@ -358,6 +358,7 @@ export const de: Dict = {
       project: 'Erstes Projekt',
       import: 'VS Code / Cursor',
       browserImport: 'Browser-Daten',
+      phone: 'Handy',
       done: 'Fertig'
     },
     welcomeTitle: 'Willkommen bei Mindeck',
@@ -379,6 +380,13 @@ export const de: Dict = {
     needsNode: 'braucht zuerst Node.js',
     nodeHint: 'Mindeck braucht Node.js, um Codex und Gemini CLI anzubinden.',
     nodeDownload: 'Den Installer gibt es auf nodejs.org.',
+    gitHint: 'Mindeck und die Agenten nutzen Git für Änderungen, Branches und Pull Requests. Apples Installer öffnet sich in einem eigenen Fenster; klicke danach auf „Erneut prüfen“.',
+    gitHintWindows: 'Mindeck und die Agenten nutzen Git für Änderungen, Branches und Pull Requests. Claude Code arbeitet unter Windows am besten mit der Git Bash, die hier dabei ist.',
+    gitHintLinux: 'Mindeck und die Agenten nutzen Git für Änderungen, Branches und Pull Requests. Installiere das Paket „git“ mit deiner Paketverwaltung.',
+    phoneIntro: 'Mit dem Handy siehst du, woran deine Agenten arbeiten, gibst Aktionen frei und öffnest dein Terminal, auch von unterwegs. Erreichbar ist dieser Computer nur, wenn du es hier erlaubst.',
+    phonePair: 'Handy koppeln',
+    phonePaired: (n) => (n === 1 ? '1 Gerät ist gekoppelt.' : `${n} Geräte sind gekoppelt.`),
+    phoneLater: 'Das geht auch später unter Einstellungen → Handy & Fernzugriff.',
     sudoHint: 'npm darf auf diesem Mac nicht global installieren — der Befehl fragt deshalb nach deinem Passwort.',
     terminalHint: 'Läuft in einem Terminal (später auch unter Terminal) — folge den Schritten dort. Ist der Befehl durch, prüft Mindeck von selbst erneut.',
     projectIntro: 'Füge einen Ordner hinzu, in dem du arbeitest. Mindeck liest Git-Status, Sprachen und Skripte, und Agenten arbeiten darin.',
@@ -395,8 +403,7 @@ export const de: Dict = {
     splitDemo: 'Animation: ein Modul, dann ein zweites daneben',
     tips: [
       { title: 'Befehlspalette', body: '⌘K (Strg+K unter Windows und Linux) oder ⇧⌘P findet jedes Modul, jeden Befehl, jede Einstellung, Projekte, Dateien und Notizen. ⌘/ zeigt alle Tastenkürzel.' },
-      { title: 'Agenten', body: 'Agenten → Neuer Chat startet Claude Code, Codex oder Gemini in einem Projekt. Sie fragen, bevor sie etwas ändern.' },
-      { title: 'Mindeck auf dem Handy', body: 'Unter Einstellungen → Fernzugriff koppelst du dein Handy: Terminal, Agenten, Notizen und Freigaben sind dann auch unterwegs dabei.' }
+      { title: 'Agenten', body: 'Agenten → Neuer Chat startet Claude Code, Codex oder Gemini in einem Projekt. Sie fragen, bevor sie etwas ändern.' }
     ],
     settingsCard: 'Einrichtung',
     settingsHint: 'Sprache, Coding-Agenten, erstes Projekt und Umzug aus VS Code — Schritt für Schritt.',
@@ -413,6 +420,7 @@ export const de: Dict = {
     error: 'Update fehlgeschlagen',
     check: 'Nach Updates suchen',
     install: 'Neu starten & aktualisieren',
+    unsaved: 'Speichere zuerst deine offenen Dateien',
     chip: (version) => `Update ${version} · neu starten`,
     available: (version) => `Version ${version} ist da — zum Aktualisieren herunterladen`,
     download: 'Herunterladen',
@@ -486,6 +494,7 @@ export const de: Dict = {
     lifetime: 'Lifetime',
     trial: 'Testversion',
     trialLeft: (time) => `noch ${time} Testzeit`,
+    trialChipHint: 'Danach sperrt Mindeck, bis du die Lifetime-Lizenz hast. Deine Dateien und Notizen bleiben auf deinem Computer.',
     offlineUntil: (date) => `Funktioniert offline bis ${date}`,
     offlineEnding: (days, date) =>
       `Das Offline-Zertifikat läuft ${days === 0 ? 'in weniger als einem Tag' : `in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`} ab (${date}). Verbinde Mindeck einmal mit dem Internet, um es zu erneuern — sonst sperrt Mindeck, sobald es abgelaufen und die Cloud nicht erreichbar ist.`,
@@ -2325,6 +2334,8 @@ agents: {
     searchSuggestions: 'Suchvorschläge',
     searchSuggestionsHint: 'Die Adressleiste fragt deine Suchmaschine nach Vorschlägen – was du tippst, geht schon beim Tippen an sie.',
     bookmarksBar: 'Lesezeichenleiste anzeigen',
+    restoreBrowserTabs: 'Beim Start weitermachen, wo du aufgehört hast',
+    restoreBrowserTabsHint: 'Öffnet die Tabs vom letzten Mal wieder, geladen wird jeder erst beim Ansehen. Aus: Mindeck startet mit einem neuen Tab, ⌘⇧T holt die alten zurück. Angeheftete Tabs bleiben immer.',
     newTabSuggestions: 'Vorschläge auf neuen Tabs',
     newTabSuggestionsHint: 'Häufig besuchte Seiten und deine Repositories. Aus: nur das Suchfeld, mittig im Fenster.',
     importBrowser: 'Aus einem anderen Browser importieren …',

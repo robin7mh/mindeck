@@ -20,6 +20,7 @@ import { useAgents } from '@/features/agents/sessions'
 import { useProjects } from '@/features/projects/store'
 import { useSession } from '@/features/session/store'
 import { useTerminals } from '@/features/terminal/store'
+import { useSettings } from '@/features/settings/store'
 import { useLocale } from '@/lib/i18n'
 import { GeneralSection } from '@/features/settings/components/sections/GeneralSection'
 
@@ -151,6 +152,16 @@ describe('the browser-import slot', () => {
 })
 
 describe('install guides', () => {
+  it('Git: Apple’s own, winget, Homebrew — or the distribution’s', () => {
+    const git = (m: Machine) => guides(m)[0].install
+    expect([git({ platform: 'darwin', brew: true }), git({ platform: 'win32' }), git({ platform: 'linux', brew: true }), git({ platform: 'linux' })]).toEqual([
+      'xcode-select --install',
+      'winget install --id Git.Git --exact',
+      'brew install git',
+      undefined
+    ])
+  })
+
   it('each platform and machine its own commands', () => {
     const by = (m: Machine) => Object.fromEntries(guides(m).map((g) => [g.id, g]))
     const mac = { platform: 'darwin' }
@@ -197,11 +208,14 @@ describe('Onboarding', () => {
       'projects:list': () => [],
       'projects:pickFolder': () => ({ path: '/code/shop' }),
       'projects:add': () => project('shop'),
-      'migrate:scan': () => []
+      'migrate:scan': () => [],
+      'server:status': () => ({ running: false, configurable: false, urls: [], config: { enabled: false, lan: false, relay: false } }),
+      'server:devices': () => [],
+      'permission:grants': () => []
     })
     render(<Onboarding />)
     const dialog = screen.getByRole('dialog', { name: 'Set up Mindeck' })
-    expect(within(dialog).getByText('Step 1 of 5')).toBeInTheDocument()
+    expect(within(dialog).getByText('Step 1 of 6')).toBeInTheDocument()
     expect(current()).toHaveTextContent('Welcome')
     expect(screen.getByText('Welcome to Mindeck')).toBeInTheDocument()
     // Language and look right here.
@@ -244,12 +258,14 @@ describe('Onboarding', () => {
     expect(bridge.invoke).toHaveBeenCalledWith('migrate:scan', undefined)
 
     next()
+    expect(current()).toHaveTextContent('Phone')
+    await settle()
+    next()
     expect(current()).toHaveTextContent('Done')
     expect(screen.getByText('Split screen')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Animation: one module, then a second one next to it' })).toBeInTheDocument()
     expect(screen.getByText('Command palette')).toBeInTheDocument()
     expect(screen.getByText('Agents')).toBeInTheDocument()
-    expect(screen.getByText('Mindeck on your phone')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Skip setup' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Start working/ }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -350,6 +366,60 @@ describe('Onboarding', () => {
     expect(screen.getByRole('button', { name: 'Copy: winget install --id OpenJS.NodeJS.LTS --exact' })).toBeInTheDocument()
   })
 
+  it('agents: Git is missing — how to get it, per platform', async () => {
+    for (const [platform, hint] of [
+      ['darwin', /Apple’s installer/],
+      ['win32', /Git Bash/],
+      ['linux', /your package manager/]
+    ] as const) {
+      useSession.setState({ info: { mode: 'desktop', version: '1.0.0', platform, hostname: 'x', remoteTerminal: false } })
+      installBridge({ 'agents:detect': () => agents(), 'tools:runtimes': () => [{ name: 'git', found: false }] })
+      act(() => useOnboarding.setState({ step: 'agents' }))
+      const { unmount } = render(<Onboarding />)
+      await settle()
+      expect(screen.getByText(hint)).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('phone: nothing reaches this computer until the user says so; then a code pairs the phone', async () => {
+    const config = { enabled: true, lan: false, relay: false, tls: true, port: 7777, remoteTerminal: false, keepAwake: false }
+    let status: Record<string, unknown> = { running: true, configurable: true, urls: ['https://127.0.0.1:7777'], config }
+    let devices: unknown[] = []
+    const bridge = installBridge({
+      'server:status': () => status,
+      'server:devices': () => devices,
+      'permission:grants': () => [],
+      'projects:list': () => [],
+      'server:configure': (patch: object) => (status = { ...status, urls: ['https://192.168.1.4:7777'], config: { ...(status.config as object), ...patch } }),
+      'server:createPairingCode': () => ({ code: '123456', expiresAt: '2027-01-01T00:10:00Z', role: 'member', urls: ['https://192.168.1.4:7777'] })
+    })
+    useSettings.setState({ server: undefined, devices: [], pairing: undefined, busy: false, error: undefined })
+    act(() => useOnboarding.setState({ step: 'phone' }))
+    const { unmount } = render(<Onboarding />)
+    expect(screen.queryByText('Where may devices connect from?')).not.toBeInTheDocument() // not loaded yet
+    await settle()
+    expect(screen.getByText(/only if you allow it here/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pair your phone' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Home network' }))
+    await settle()
+    expect(bridge.invoke).toHaveBeenCalledWith('server:configure', { enabled: true, lan: true, relay: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Pair your phone' }))
+    await settle()
+    expect(bridge.invoke).toHaveBeenCalledWith('server:createPairingCode', { role: 'member' })
+    expect(screen.getByText('123456')).toBeInTheDocument()
+    unmount()
+
+    devices = [{ id: 'd', name: 'Pixel', role: 'member', createdAt: '2027-01-01T00:00:00Z' }]
+    status = { ...status, running: false, relay: { state: 'connecting' }, config: { ...config, relay: true } }
+    act(() => useSettings.setState({ pairing: undefined, error: 'port in use' }))
+    render(<Onboarding />)
+    await settle()
+    expect(screen.getByRole('button', { name: 'Pair your phone' })).toBeDisabled()
+    expect(screen.getByText('1 device is paired.')).toBeInTheDocument()
+    expect(screen.getByText('port in use')).toBeInTheDocument()
+  })
+
   it('a project that can’t be added says why; skipping and closing end the setup', async () => {
     installBridge({ 'projects:list': () => [project('api')], 'projects:pickFolder': () => fail('dialog failed') })
     act(() => useOnboarding.setState({ step: 'project' }))
@@ -371,7 +441,7 @@ describe('Onboarding', () => {
   })
 
   it('the browser package’s step, between moving over and done, when the core can import browser data', async () => {
-    installBridge({ 'migrate:scan': () => [] })
+    installBridge({ 'migrate:scan': () => [], 'server:status': () => fail('no'), 'server:devices': () => [] })
     const channels = IPC_CHANNELS as unknown as string[]
     channels.push(BROWSER_IMPORT_CHANNEL)
     try {
@@ -382,11 +452,11 @@ describe('Onboarding', () => {
       ))
       act(() => useOnboarding.setState({ step: 'import' }))
       render(<Onboarding />)
-      expect(screen.getByText('Step 4 of 6')).toBeInTheDocument()
+      expect(screen.getByText('Step 4 of 7')).toBeInTheDocument()
       next()
       expect(current()).toHaveTextContent('Browser data')
       fireEvent.click(screen.getByRole('button', { name: 'Import bookmarks' }))
-      expect(current()).toHaveTextContent('Done')
+      expect(current()).toHaveTextContent('Phone')
     } finally {
       channels.pop()
     }

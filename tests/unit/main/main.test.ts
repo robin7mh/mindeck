@@ -484,10 +484,14 @@ describe('main process boot', () => {
     expect(on.get('update:status')!()).toMatchObject({ state: 'idle' })
     await on.get('update:check')!()
     expect(h.updater.checkForUpdates).toHaveBeenCalled()
-    expect(() => on.get('update:install')!()).toThrow('No update is ready')
+    await expect(on.get('update:install')!()).rejects.toThrow('No update is ready')
     h.updater.listeners.get('update-downloaded')!({ version: '0.2.0' })
     expect(win.webContents.send).toHaveBeenCalledWith('update:status', expect.objectContaining({ state: 'ready', version: '0.2.0' }))
-    on.get('update:install')!()
+    h.running = { agents: 1, terminals: 0 }
+    await on.get('update:install')!() // asked, and cancelled
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled()
+    h.running = { agents: 0, terminals: 0 }
+    await on.get('update:install')!()
     expect(h.updater.quitAndInstall).toHaveBeenCalledWith(false, true)
   })
 
