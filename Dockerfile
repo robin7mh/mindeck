@@ -14,7 +14,7 @@
 # front of it): a rebuild gets the same bytes. To update, take the new digest of
 # the tag (`docker buildx imagetools inspect node:26-bookworm`) — Dependabot
 # proposes it (.github/dependabot.yml).
-FROM node:26-bookworm@sha256:b7087bc4d973034b30854b378ba107f9fab622b47514cb7e2592e41b8bab8d49 AS build
+FROM node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be AS build
 WORKDIR /app
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 COPY package.json package-lock.json ./
@@ -28,7 +28,7 @@ ARG MINDECK_CLOUD_URL=
 ARG MINDECK_CLOUD_KEY=
 RUN npm run web:build && npm run server:build && npm prune --omit=dev
 
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 WORKDIR /app
 # git for project detection (and the opt-in remote terminal). Overridable,
 # e.g. --build-arg APT_PACKAGES= where no Debian mirror is reachable.
