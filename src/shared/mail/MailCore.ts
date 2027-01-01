@@ -635,6 +635,11 @@ export class MailCore {
     return this.writer.undoSend(id)
   }
 
+  /** What waits for Undo goes now. */
+  flush(): Promise<void> {
+    return this.writer.flush()
+  }
+
   outbox(): MailOutgoing[] {
     return this.writer.outboxList()
   }

@@ -48,7 +48,8 @@ import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
 import { PasswordService } from '../services/passwords/PasswordService'
 import { MailService } from '../services/mail/MailService'
-import { MailAssist } from '../services/mail/assist'
+import { MailAssist } from '@shared/mail/assist'
+import { askAbout } from '../services/mail/assist'
 import { mailClients } from '../services/mail/clients'
 import { MusicService } from '../services/music/MusicService'
 import { mediaRemoteAdapter } from '../services/music/adapter'
@@ -661,7 +662,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     mail,
     new MailAssist({
       mail,
-      ai,
+      ask: askAbout(ai),
       context: contextBuilder.build.bind(contextBuilder),
       vault,
       projects,

@@ -323,4 +323,6 @@ export interface MailOutgoing {
   /** Why it failed (MailErrorCode, or `mail-unknown`: it may have gone out — the app couldn't tell). */
   error?: string
   message?: string
+  /** Sent, but not to these: the server refused their addresses. */
+  refused?: string[]
 }

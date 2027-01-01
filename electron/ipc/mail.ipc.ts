@@ -1,5 +1,5 @@
 import type { Router } from './router'
-import type { MailAssist } from '../main/services/mail/assist'
+import type { MailAssist } from '@shared/mail/assist'
 import type { MailService } from '../main/services/mail/MailService'
 
 /** Binds the mail:* contract channels to MailService (who may call which: CHANNEL_ACCESS). */

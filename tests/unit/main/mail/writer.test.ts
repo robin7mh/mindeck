@@ -116,7 +116,7 @@ describe('MailWriter', () => {
     clock = Date.UTC(2026, 11, 24, 9)
     password = 'pw'
     sent = []
-    send = vi.fn(async (_server: unknown, _creds: unknown, envelope: SmtpEnvelope, raw: Buffer) => void sent.push({ envelope, raw }))
+    send = vi.fn(async (_server: unknown, _creds: unknown, envelope: SmtpEnvelope, raw: Buffer) => (sent.push({ envelope, raw }), []))
     published = []
     mark = vi.fn<(id: string, flag: string) => void>()
     writers = []
@@ -665,12 +665,24 @@ describe('MailWriter', () => {
     await expect(w.undoSend(draft.id)).rejects.toMatchObject({ code: 'mail-sent-already' })
   })
 
+  it('sent, but the server refused someone: said who; flush sends what waits for Undo at once', async () => {
+    const w = await make()
+    send.mockResolvedValueOnce(['weg@example.org'])
+    const draft = await w.compose({})
+    await w.send({ id: draft.id, to: [{ address: 'a@example.org' }, { address: 'weg@example.org' }] })
+    await w.flush()
+    expect(published.at(-1)).toMatchObject({ state: 'sent', refused: ['weg@example.org'] })
+    await w.flush()
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('while it is going: no second delivery, no undo; a draft never sent comes back from Undo as it is', async () => {
     const w = await make()
     const draft = await w.compose({})
     expect(await w.undoSend(draft.id)).toMatchObject({ id: draft.id })
     let release!: () => void
-    send.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
+    send.mockImplementationOnce(() => new Promise<string[]>((r) => (release = () => r([]))))
     await w.send({ id: draft.id, to: [{ address: 'a@example.org' }] })
     await vi.advanceTimersByTimeAsync(UNDO_MS)
     await vi.waitFor(() => expect(published.at(-1)?.state).toBe('sending'))

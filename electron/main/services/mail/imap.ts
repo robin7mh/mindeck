@@ -281,11 +281,12 @@ export function createImapTransport(opts: { tls?: ConnectionOptions } = {}): Mai
       }
     },
 
-    async send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<void> {
+    async send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<string[]> {
       let handedOver = false
       const transport = smtp(server, credentials, () => (handedOver = true))
       try {
-        await transport.sendMail({ envelope: { from: envelope.from, to: envelope.to }, raw })
+        const { rejected } = await transport.sendMail({ envelope: { from: envelope.from, to: envelope.to }, raw })
+        return rejected.map(String)
       } catch (err) {
         // Refused in the server's words: not sent. No answer after all of it went over: nobody knows.
         if (handedOver && (err as { responseCode?: unknown }).responseCode === undefined) throw mailError('mail-unknown', (err as Error).message)

@@ -110,6 +110,7 @@ export interface MailTransport {
   /**
    * Sends a finished message as it is (`raw`: its headers and body, without Bcc). `mail-unknown` when the
    * server had all of it but its answer never came: it may be on its way, so nobody sends it again unasked.
+   * Resolves the recipients the server refused while it took the mail for the others.
    */
-  send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Uint8Array): Promise<void>
+  send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Uint8Array): Promise<string[]>
 }

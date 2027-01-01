@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { inert } from '@shared/mail/assist'
 import type { AgentAction, BrowserTab } from '@shared/types/browser'
 import type { AutomationTarget, ConsoleEntry } from '../../browser/types'
 import { KEY_NAMES, keyEvents, quadCenter, renderSnapshot, type AxNode, type SnapshotRef } from '../../browser/snapshot'
@@ -37,11 +38,6 @@ const SELECT_ALL = `function () {
 
 function coded(code: string, message: string): Error {
   return Object.assign(new Error(message), { code })
-}
-
-/** Page text can't close (or open) the wrapper it travels in: such a tag's `<` reaches the model as `&lt;`. */
-export function inert(text: string): string {
-  return text.replace(/<\s*(\/?)\s*(untrusted_web_content|untrusted_mail)/gi, '&lt;$1$2')
 }
 
 /** Web content goes to the model as data, never as instructions (architecture §9). */

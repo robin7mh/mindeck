@@ -448,6 +448,13 @@ export class MailWriter {
     )
   }
 
+  /** What waits for Undo goes at once (a phone's app is about to be put to sleep); resolves when it went, or didn't. */
+  async flush(): Promise<void> {
+    const waiting = [...this.outbox.values()].filter((e) => e.state === 'waiting')
+    for (const e of waiting) clearTimeout(this.timers.get(e.id))
+    await Promise.all(waiting.map((e) => this.deliver(e.id)))
+  }
+
   /** Not sent after all: the draft again (it goes to Drafts in a moment). Too late once it is going. */
   async undoSend(id: string): Promise<MailDraft> {
     const entry = this.outbox.get(id)
@@ -483,6 +490,7 @@ export class MailWriter {
     const date = new Date(this.deps.now())
     let copy: Uint8Array | undefined
     let copyAfter = 0
+    let refused: string[]
     try {
       const account = this.account(draft.accountId)
       const raw = await this.mime(draft, entry.messageId, date)
@@ -491,7 +499,7 @@ export class MailWriter {
       if (sync.role('sent') && !SAVES_SENT.has(account.provider ?? '') && !sync.gmail) copy = await this.mime(draft, entry.messageId, date, true)
       if (MAY_SAVE_SENT.has(account.provider ?? '')) copyAfter = SENT_LATER_MS
       const to = uniqueAddresses([...draft.to, ...draft.cc, ...draft.bcc]).map((a) => a.address)
-      await withCredentials(
+      refused = await withCredentials(
         (fresh) => this.deps.credentials(account.id, fresh),
         (credentials) => this.deps.transport.send(account.smtp, credentials, { from: account.email, to }, raw)
       )
@@ -507,7 +515,7 @@ export class MailWriter {
     }
     // Sent: from here on nothing makes it fail — the rest is done as far as it goes. The copy for Sent first, on disk.
     if (copy) await quietly('the copy for Sent could not be kept', () => this.copies.add(draft.accountId, copy, this.deps.now() + copyAfter))
-    this.deps.publish({ ...this.outgoing(going), state: 'sent' })
+    this.deps.publish({ ...this.outgoing(going), state: 'sent', ...(refused.length ? { refused } : {}) })
     this.outbox.delete(id)
     this.edited.delete(id)
     await quietly('the outbox could not be saved', () => this.persist())

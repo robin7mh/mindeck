@@ -176,6 +176,7 @@ export const de: Dict = {
       waiting: (s: number) => `Wird in ${s} s gesendet …`,
       sending: 'Wird gesendet …',
       sent: 'Gesendet',
+      refused: (who: string) => `Der Server hat diese Adressen abgelehnt, dort kommt die Mail nicht an: ${who}`,
       failed: 'Nicht gesendet',
       undo: 'Rückgängig',
       open: 'Öffnen',

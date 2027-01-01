@@ -483,6 +483,16 @@ describe('Outbox', () => {
     return render(<Outbox />)
   }
 
+  it('sent, but not to everyone: who is missing stays on screen until it is dismissed', () => {
+    vi.useFakeTimers()
+    show([out({ state: 'sent', refused: ['weg@example.org', 'auch@example.org'] })])
+    act(() => void vi.advanceTimersByTime(60_000))
+    expect(screen.getByText(/weg@example\.org, auch@example\.org/)).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Dismiss'))
+    expect(useMail.getState().outgoing).toEqual([])
+    vi.useRealTimers()
+  })
+
   it('counts down the undo time by its own timer, then says it is going; Undo takes it back', async () => {
     const undoSend = vi.fn((_: { id: string }) => draft({ id: 'o1' }))
     core({ 'mail:undoSend': undoSend })

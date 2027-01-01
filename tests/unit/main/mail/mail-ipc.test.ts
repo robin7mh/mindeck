@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Router } from '../../../../electron/ipc/router'
 import { registerMailIpc } from '../../../../electron/ipc/mail.ipc'
-import type { MailAssist } from '../../../../electron/main/services/mail/assist'
+import type { MailAssist } from '@shared/mail/assist'
 import type { MailService } from '../../../../electron/main/services/mail/MailService'
 
 /** Any method call answers with its name — enough to see which one ran with what. */

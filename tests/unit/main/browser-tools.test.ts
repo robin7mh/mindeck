@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BROWSER_READ_TOOLS, BROWSER_TOOLS, browserTools, inert, type BrowserAgentApi } from '../../../electron/main/services/ai/tools/browser'
+import { BROWSER_READ_TOOLS, BROWSER_TOOLS, browserTools, type BrowserAgentApi } from '../../../electron/main/services/ai/tools/browser'
+import { inert } from '@shared/mail/assist'
 import type { ToolDefinition } from '../../../electron/main/services/ai/tools/types'
 import type { AutomationTarget, ConsoleEntry } from '../../../electron/main/services/browser/types'
 import type { BrowserTab } from '@shared/types/browser'

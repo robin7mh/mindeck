@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, Loader2, X } from 'lucide-react'
 import type { MailOutgoing } from '@shared/types/mail'
+import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useMail } from '../store'
 
@@ -21,19 +22,21 @@ function Toast({ out }: { out: MailOutgoing }) {
     return () => window.clearInterval(timer)
   }, [waiting, out.undoMs])
 
+  // Sent to all: gone by itself. Somebody didn't get it: the user has to see that.
+  const refused = out.refused?.join(', ')
   useEffect(() => {
-    if (out.state !== 'sent') return
+    if (out.state !== 'sent' || refused) return
     const timer = window.setTimeout(() => useMail.getState().dismiss(out.id), SENT_MS)
     return () => window.clearTimeout(timer)
-  }, [out.state, out.id])
+  }, [out.state, out.id, refused])
 
   const subject = out.subject || m.noSubject
-  const why = (out.error && m.errors[out.error]) || out.message
+  const why = refused ? o.refused(refused) : (out.error && m.errors[out.error]) || out.message
   const store = useMail.getState()
   return (
     <div role="status" className="pointer-events-auto flex max-w-[520px] items-center gap-2 rounded-lg border border-hud/60 bg-elevated px-3 py-2 font-sans text-[12.5px] text-text-primary shadow-lg">
-      {out.state === 'failed' ? (
-        <AlertTriangle size={14} className="shrink-0 text-danger" />
+      {out.state === 'failed' || refused ? (
+        <AlertTriangle size={14} className={cn('shrink-0', refused ? 'text-amber' : 'text-danger')} />
       ) : out.state === 'sent' ? (
         <Check size={14} className="shrink-0 text-green" />
       ) : (

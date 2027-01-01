@@ -82,6 +82,7 @@ describe('mail against a real IMAP server', () => {
         if (auth.username === 'testuser' && auth.password === 'testpass') cb(null, { user: 'testuser' })
         else cb(new Error('Invalid username or password'))
       },
+      onRcptTo: (address, _session, cb) => cb(address.address.startsWith('weg@') ? Object.assign(new Error('No such user here'), { responseCode: 550 }) : null),
       onData(stream, session, cb) {
         const chunks: Buffer[] = []
         stream.on('data', (c: Buffer) => chunks.push(c))
@@ -313,6 +314,15 @@ describe('mail against a real IMAP server', () => {
     await mail.syncNow()
     await new Promise((r) => setTimeout(r, 300))
     expect(received).toHaveLength(1)
+  })
+
+  it('a server that refuses one of several recipients: sent to the others, and said who did not get it', async () => {
+    const transport = createImapTransport({ tls: { ca: cert } })
+    const to = { host: 'localhost', port: (smtp.server.address() as { port: number }).port, security: 'tls' as const }
+    const login = { username: 'testuser', password: 'testpass' }
+    expect(await transport.send(to, login, { from: 'test@example.com', to: ['lena@example.org', 'weg@example.org'] }, Buffer.from('Subject: x\r\n\r\nx'))).toEqual(['weg@example.org'])
+    expect(received.map((r) => r.to)).toEqual([['lena@example.org']])
+    await expect(transport.send(to, login, { from: 'test@example.com', to: ['weg@example.org'] }, Buffer.from('x'))).rejects.toMatchObject({ responseCode: 550 })
   })
 
   it('refuses a wrong password at once, with the reason', async () => {

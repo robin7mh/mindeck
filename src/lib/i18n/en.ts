@@ -182,6 +182,7 @@ export const en = {
       waiting: (s: number) => `Sending in ${s} s…`,
       sending: 'Sending…',
       sent: 'Sent',
+      refused: (who: string) => `The server refused these addresses; the mail does not reach them: ${who}`,
       failed: 'Not sent',
       undo: 'Undo',
       open: 'Open',

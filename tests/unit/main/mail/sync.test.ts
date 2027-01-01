@@ -108,6 +108,8 @@ describe('AccountSync', () => {
 
     await vi.waitFor(() => expect(cache.folder('Sent')?.items.get(1)?.preview).toBe('Gesendet'))
     const inbox = cache.folder('INBOX')!.items
+    // (Two days old: the last one fetched.)
+    await vi.waitFor(() => expect(inbox.get(2)?.preview).toBe('Schon gelesen'))
     const preview = (subject: string) => [...inbox.values()].find((e) => e.subject === subject)?.preview
     expect(preview('Gelesen')).toBe('Schon gelesen')
     expect(preview('Leer')).toBe(' ')

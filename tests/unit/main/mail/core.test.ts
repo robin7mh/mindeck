@@ -108,6 +108,7 @@ it('files that can’t be read right now: the cache and the drafts start without
     discover: vi.fn()
   })
   await mail.init()
+  await mail.flush()
   expect([mail.accounts(), mail.rules(), mail.outbox()]).toEqual([[], [], []])
   error.mockRestore()
   warn.mockRestore()

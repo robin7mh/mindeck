@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MailDraft, MailEnvelope, MailMessage } from '@shared/types/mail'
-import { mailText, mailTools, mailSummary, MAIL_TOOLS, untrustedMail, type MailAgentApi } from '../../../../electron/main/services/ai/tools/mail'
+import { mailTools, mailSummary, MAIL_TOOLS, type MailAgentApi } from '../../../../electron/main/services/ai/tools/mail'
 import type { LlmProvider, LlmRequest, LlmTurn } from '../../../../electron/main/services/ai/llm'
-import { MailAssist, type MailAssistDeps } from '../../../../electron/main/services/mail/assist'
+import { MailAssist, mailText, untrustedMail, type MailAssistDeps } from '@shared/mail/assist'
+import { askAbout } from '../../../../electron/main/services/mail/assist'
 import { MailService } from '../../../../electron/main/services/mail/MailService'
 import { FakeMailServer } from './fakeServer'
 
@@ -130,7 +131,7 @@ describe('MailAssist', () => {
         saveDraft: vi.fn(async (u) => draft({ text: u.text })),
         projectOf: vi.fn(() => 'p1' as string | undefined)
       },
-      ai: { provider: async () => provider, model: async () => 'claude-opus-5-6' },
+      ask: askAbout({ provider: async () => provider, model: async () => 'claude-opus-5-6' }),
       context: vi.fn(async () => '<context>\nProjekt Shop\n</context>'),
       vault: { status: vi.fn(async () => ({ exists: true })), create: vi.fn(async () => ({ path: 'E-Mails/x.md' })), writeBody: vi.fn(async (path: string) => ({ path })) },
       projects: { list: () => [{ id: 'p1', name: 'Shop' }] },

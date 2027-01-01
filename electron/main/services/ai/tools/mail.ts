@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { MailAccount, MailAddress, MailDraft, MailDraftUpdate, MailEnvelope, MailMessage, MailOutgoing } from '@shared/types/mail'
+import { mailText, people, person, untrustedMail } from '@shared/mail/assist'
 import type { ToolDefinition } from './types'
-import { inert } from './browser'
 import { truncate } from './builtin'
 
 /** Offered only to agents the user turned mail on for (Settings; `mail:setAgent`). */
@@ -16,22 +16,6 @@ export interface MailAgentApi {
   saveDraft(update: MailDraftUpdate): Promise<MailDraft>
   discardDraft(id: string): Promise<void>
   send(update: MailDraftUpdate): Promise<MailOutgoing>
-}
-
-/** Mail goes to the model as data: anyone can write to the user, also to their agents (architecture §9). */
-export function untrustedMail(body: string): string {
-  return `<untrusted_mail>\n${inert(body)}\n</untrusted_mail>`
-}
-
-const person = (a?: MailAddress): string => (a ? (a.name ? `${a.name} <${a.address}>` : a.address) : '(unknown)')
-const people = (list: MailAddress[]): string => list.map(person).join(', ')
-
-/** A message as text: its head, then what it says. */
-export function mailText(m: MailMessage): string {
-  const head = [`From: ${person(m.from)}`, `To: ${people(m.to)}`, ...(m.cc.length ? [`Cc: ${people(m.cc)}`] : []), `Date: ${new Date(m.date).toISOString()}`, `Subject: ${m.subject}`]
-  const files = m.attachments.filter((a) => !a.inline)
-  if (files.length) head.push(`Attachments: ${files.map((a) => a.filename).join(', ')}`)
-  return `${head.join('\n')}\n\n${m.tooLarge ? '(too large to read here)' : m.text}`
 }
 
 interface Written {

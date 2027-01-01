@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const flow = vi.hoisted(() => ({ instances: [] as { opts: Record<string, unknown> }[], connect: vi.fn() }))
-const mailer = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[], verify: vi.fn(), close: vi.fn(), sendMail: vi.fn(async (_mail: unknown) => ({})) }))
+const mailer = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[], verify: vi.fn(), close: vi.fn(), sendMail: vi.fn(async (_mail: unknown) => ({ rejected: [] as string[] })) }))
 vi.mock('imapflow', () => ({
   ImapFlow: class extends EventEmitter {
     capabilities = new Map()

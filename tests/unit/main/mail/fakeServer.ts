@@ -143,6 +143,7 @@ export class FakeMailServer {
         await this.step('send', envelope.to.join(','))
         if (!this.knows(creds)) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
         this.sent.push({ server, envelope, raw })
+        return []
       }
     }
   }
