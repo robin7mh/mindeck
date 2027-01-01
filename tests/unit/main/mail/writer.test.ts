@@ -591,8 +591,16 @@ describe('MailWriter', () => {
     await again.send({ id: last.id, to: [{ address: 'a@example.org' }] })
     await vi.advanceTimersByTimeAsync(UNDO_MS)
     await vi.waitFor(async () => expect(await copies()).toHaveLength(1))
+    expect(again.suggest('a@ex')).toContainEqual({ address: 'a@example.org' })
+    accounts.push(account({ id: 'a2', email: 'zwei@example.com' }))
     await again.removeAccount('a1')
     expect(await copies()).toEqual([])
+    expect(again.suggest('a@ex')).toContainEqual({ address: 'a@example.org' })
+    // With the last one, whom it wrote to.
+    accounts.shift()
+    await again.removeAccount('a2')
+    expect(again.suggest('')).toEqual([{ name: 'Shop', address: 'shop@example.net' }])
+    expect(await exists(join(dir, 'contacts.json'))).toBe(false)
   })
 
   it('not sent: failed with the reason, kept (in Drafts too); a passing reason goes again once the account is back — with the same Message-ID', async () => {

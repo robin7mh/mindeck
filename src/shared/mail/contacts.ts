@@ -56,6 +56,12 @@ export class MailContacts {
     await this.files.write(FILE, JSON.stringify({ written: [...this.written.values()] }))
   }
 
+  /** The last account went: nobody written to from it stays known. */
+  async clear(): Promise<void> {
+    this.written.clear()
+    await this.files.remove(FILE)
+  }
+
   /** The best matches for what is typed (in the address or the name), never one's own. */
   suggest(query: string, seen: Iterable<SeenAddress>, own: (address: string) => boolean, limit = 8): MailAddress[] {
     const q = query.trim().toLowerCase()

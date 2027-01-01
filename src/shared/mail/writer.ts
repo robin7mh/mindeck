@@ -572,6 +572,7 @@ export class MailWriter {
       await this.drafts.remove(d.id)
     }
     await this.copies.removeAccount(accountId)
+    if (this.deps.accounts().every((a) => a.id === accountId)) await this.contacts.clear()
     await this.persist()
   }
 

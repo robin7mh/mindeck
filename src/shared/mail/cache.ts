@@ -126,10 +126,13 @@ export class MailCache {
   reset(path: string, uidValidity: string, since: number): CachedFolder {
     const entry: CachedFolder = { meta: { path, uidValidity, exists: 0, since }, items: new Map() }
     this.folders.set(path, entry)
-    // Settled either way: a body saved after it is written all the same.
-    const cleared: Promise<void> = Promise.allSettled([this.files.remove(`${this.folderDir(path)}/bodies`)]).then(() => {
-      if (this.clearing.get(path) === cleared) this.clearing.delete(path)
-    })
+    // One after the other (two at once: the slower one would take a body saved after the other), settled either way.
+    const cleared: Promise<void> = Promise.resolve(this.clearing.get(path))
+      .then(() => this.files.remove(`${this.folderDir(path)}/bodies`))
+      .catch(() => {})
+      .then(() => {
+        if (this.clearing.get(path) === cleared) this.clearing.delete(path)
+      })
     this.clearing.set(path, cleared)
     this.bump(path)
     return entry

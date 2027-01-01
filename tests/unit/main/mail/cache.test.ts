@@ -106,6 +106,31 @@ describe('MailCache', () => {
     expect(String(await cache.body('INBOX', 3))).toBe('neu')
   })
 
+  it('two resets in a row: a slow first removal does not take a body saved after the second', async () => {
+    const files = diskFiles(join(dir, 'slow'))
+    let slow = true
+    let broken = false
+    const cache = new MailCache({ ...files, remove: async (path) => {
+      if (slow) {
+        slow = false
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      }
+      if (broken) throw new Error('EBUSY')
+      await files.remove(path)
+    } })
+    await cache.load()
+    cache.reset('INBOX', '1', 0)
+    cache.reset('INBOX', '2', 0)
+    await cache.saveBody('INBOX', 3, Buffer.from('neu'))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(String(await cache.body('INBOX', 3))).toBe('neu')
+    // One that fails holds nothing up.
+    broken = true
+    cache.reset('INBOX', '3', 0)
+    await cache.saveBody('INBOX', 4, Buffer.from('vier'))
+    expect(String(await cache.body('INBOX', 4))).toBe('vier')
+  })
+
   it('drops folders gone from the server, skips damaged files, and writes a moment later together', async () => {
     const root = join(dir, 'acc')
     const cache = new MailCache(diskFiles(root))
