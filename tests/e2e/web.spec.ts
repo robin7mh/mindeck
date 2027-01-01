@@ -60,6 +60,8 @@ const test = base.extend<{ core: Core; paired: Page; shells: boolean }>({
     await page.goto(core.url)
     await page.getByLabel('Pairing code').fill(await core.code())
     await page.getByRole('button', { name: 'Pair device' }).click()
+    // Answered first: a page that reloads before that lacks its half of the token.
+    await page.getByLabel('Pairing code').waitFor({ state: 'detached' })
     await page.locator('[data-boot]').waitFor({ state: 'detached' })
     await dismissTips(page)
     await use(page)
