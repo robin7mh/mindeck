@@ -609,6 +609,47 @@ describe('AccountSync', () => {
     expect(status.slice(before).map((s) => s.state)).toEqual(['offline'])
   })
 
+  it('a folder an account should have is made when it is needed, once — below the inbox where the server keeps its folders there', async () => {
+    server = new FakeMailServer([{ path: 'INBOX', role: 'inbox', delimiter: '.' }])
+    server.root = 'INBOX.'
+    server.deliver('INBOX', { subject: 'Weg' })
+    const { sync } = make({ transport: server.transport() })
+    await sync.connect()
+    // The inbox alone says nothing about where: the other place is tried.
+    expect(await Promise.all([sync.place('sent'), sync.place('sent')])).toEqual(['INBOX.Sent', 'INBOX.Sent'])
+    expect(server.log.filter((l) => l.startsWith('create'))).toEqual(['create Sent', 'create INBOX.Sent'])
+    expect(sync.role('sent')).toBe('INBOX.Sent')
+    // Now it does. A message moved meanwhile waits for its folder.
+    sync.move('INBOX', [1], { role: 'trash' })
+    await vi.waitFor(() => expect(server.folder('INBOX.Trash').messages.size).toBe(1))
+    expect(server.log.filter((l) => l.startsWith('create')).slice(2)).toEqual(['create INBOX.Trash'])
+    // One whose kind the server doesn't tell: where it was made.
+    expect(await sync.place('junk')).toBe('INBOX.Junk')
+    server.fail('create', new Error('NO quota'))
+    await expect(sync.place('archive')).rejects.toThrow('NO quota')
+
+    // A server that tells no delimiter: a dot, as the old ones have it.
+    const plain = new FakeMailServer([{ path: 'INBOX', role: 'inbox', delimiter: '' }])
+    plain.root = 'INBOX.'
+    const other = make({ transport: plain.transport(), cache: new MailCache(diskFiles(join(dir, 'b'))) })
+    await other.sync.connect()
+    expect(await other.sync.place('drafts')).toBe('INBOX.Drafts')
+  })
+
+  it('makes no folder beside Gmail’s own, and a move whose folder can’t be made is taken back', async () => {
+    server.folders.delete('Papierkorb')
+    server.deliver('INBOX', { subject: 'Eins' })
+    const { sync } = make()
+    await sync.connect()
+    server.fail('create', new Error('NO permission'))
+    sync.move('INBOX', [1], { role: 'trash' })
+    expect(subjects('INBOX')).toEqual([])
+    await vi.waitFor(() => expect(subjects('INBOX')).toEqual(['Eins']))
+    server.gmail = true
+    expect(await sync.place('trash')).toBeUndefined()
+    expect(server.folders.has('Trash')).toBe(false)
+  })
+
   it('a change the server refuses is taken back: the mail shows again, the flags as they are there', async () => {
     server.deliver('INBOX', { subject: 'Eins' })
     server.deliver('INBOX', { subject: 'Zwei' })

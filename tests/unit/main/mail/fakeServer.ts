@@ -20,7 +20,7 @@ export interface FakeFolder {
   messages: Map<number, Stored>
 }
 
-type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'append' | 'expunge' | 'watch' | 'settle' | 'ping' | 'send'
+type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'create' | 'append' | 'expunge' | 'watch' | 'settle' | 'ping' | 'send'
 
 /** A mail the SMTP side took. */
 export interface SentMail {
@@ -40,6 +40,8 @@ export class FakeMailServer {
   sessions: FakeSession[] = []
   gmail = false
   condstore = true
+  /** Folders can be made only below this (`INBOX.`: a server that keeps everything there). */
+  root = ''
   /** APPEND tells the new UID (UIDPLUS). */
   uidplus = true
   password = 'pw'
@@ -276,6 +278,16 @@ export class FakeSession implements MailSession {
       const next = target.next++
       target.messages.set(next, { ...m, env: { ...m.env, uid: next } })
     }
+  }
+
+  async create(path: string): Promise<string> {
+    await this.server.step('create', path)
+    this.alive()
+    if (!path.startsWith(this.server.root)) throw Object.assign(new Error('NO'), { responseText: 'Invalid mailbox name.' })
+    const delimiter = [...this.server.folders.values()][0].delimiter
+    const roles: Record<string, MailFolderRole> = { Sent: 'sent', Drafts: 'drafts', Trash: 'trash', Archive: 'archive' }
+    this.server.folders.set(path, { path, role: roles[path.slice(this.server.root.length)], selectable: true, delimiter, uidValidity: '1', next: 1, modseq: 1, messages: new Map() })
+    return path
   }
 
   async append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined> {

@@ -369,11 +369,16 @@ export class MailWriter {
   }
 
   private async uploadNow(id: string): Promise<void> {
-    const draft = this.drafts.get(id)
-    if (!draft || draft.onServer || this.going(id)) return
-    const sync = this.deps.sync(draft.accountId)
-    const path = sync.role('drafts')
-    if (!sync.online || !path) return
+    const due = (): StoredDraft | undefined => {
+      const d = this.drafts.get(id)
+      return d && !d.onServer && !this.going(id) ? d : undefined
+    }
+    const accountId = due()?.accountId
+    const sync = accountId === undefined ? undefined : this.deps.sync(accountId)
+    const path = sync?.online ? await sync.place('drafts') : undefined
+    // (As it is now: making the folder took a moment.)
+    const draft = due()
+    if (!sync || !path || draft?.accountId !== accountId || !draft) return
     const saved = draft.saved
     const messageId = `<draft.${saved}.${id}@mindeck.invalid>`
     const raw = await this.mime(draft, messageId, new Date(this.deps.now()), true)
@@ -496,7 +501,7 @@ export class MailWriter {
       const raw = await this.mime(draft, entry.messageId, date)
       // The copy for Sent (with the Bcc only the sender sees) — unless the provider keeps one itself (Gmail).
       const sync = this.deps.sync(account.id)
-      if (sync.role('sent') && !SAVES_SENT.has(account.provider ?? '') && !sync.gmail) copy = await this.mime(draft, entry.messageId, date, true)
+      if (!SAVES_SENT.has(account.provider ?? '') && !sync.gmail) copy = await this.mime(draft, entry.messageId, date, true)
       if (MAY_SAVE_SENT.has(account.provider ?? '')) copyAfter = SENT_LATER_MS
       const to = uniqueAddresses([...draft.to, ...draft.cc, ...draft.bcc]).map((a) => a.address)
       refused = await withCredentials(
@@ -531,10 +536,9 @@ export class MailWriter {
     const run = (this.copying.get(accountId) ?? Promise.resolve()).then(() =>
       quietly('the copy for Sent could not be saved', async () => {
         const sync = this.deps.sync(accountId)
-        const path = sync.role('sent')
-        if (!path) return
         for (const copy of await this.copies.list(accountId, this.deps.now())) {
-          await sync.append(path, copy.raw, ['\\Seen'], copy.messageId, true)
+          // (Undefined only for Gmail, of which there are no copies.)
+          await sync.append((await sync.place('sent'))!, copy.raw, ['\\Seen'], copy.messageId, true)
           await this.copies.remove(copy.id)
         }
       })

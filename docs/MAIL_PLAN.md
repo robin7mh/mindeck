@@ -385,6 +385,13 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - **Messgrößen:** Anteil der Nutzer mit mindestens einem Konto, Mails pro Tag in Mindeck gelesen, „Antwort entwerfen“ pro Woche.
 - **Google-Prüfung** vor dem öffentlichen Start klären (Phase 4), Kosten und Zeit einplanen.
 
+### Nachtrag 01.01.2027: eine Engine für Desktop und Handy
+
+- **Der Kern liegt in `src/shared/mail/`** (Konten, Abgleich, Cache, Suche, Schreiben, Postausgang, KI-Teil). Der Desktop gibt ihm Dateien, `imapflow` und `nodemailer` hinein, das Handy seine eigenen Dateien und ein eigenes IMAP/SMTP über native Verbindungen (`docs/ANYWHERE_PLAN.md`, Schritt 2h). Beide verhalten sich dadurch gleich.
+- **Abgelehnte Empfänger:** Nimmt der Server die Mail nur für einen Teil der Empfänger an, geht sie an diese raus, und Mindeck nennt die abgelehnten Adressen. Der Hinweis bleibt stehen, bis man ihn schließt. Lehnt er alle ab, ist die Mail nicht gesendet.
+- **Fehlende Ordner:** Hat ein Postfach keinen Ordner für Gesendetes, Entwürfe, Archiv, Papierkorb oder Werbung, legt Mindeck ihn an, sobald er gebraucht wird (`AccountSync.place`; je nach Server unter `INBOX.`). Vorher ging die Kopie nach „Gesendet“ verloren, und Löschen und Archivieren schlugen fehl. Bei Gmail wird nichts angelegt.
+- **Ungetestet mit echten Anbietern.** Geprüft ist alles gegen `hoodiecrow-imap`, `smtp-server` und GreenMail.
+
 ## Reihenfolge und Aufwand (grob)
 
 | Phase | Wert | Aufwand |

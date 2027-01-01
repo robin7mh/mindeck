@@ -86,6 +86,8 @@ export interface MailSession {
   append(path: string, raw: Uint8Array, flags: string[]): Promise<number | undefined>
   /** Messages gone for good (flagged deleted, then expunged — only these, where the server can). */
   expunge(path: string, uids: number[]): Promise<void>
+  /** A folder made; where it is then (some servers keep everything below the inbox). Fine when it is there already. */
+  create(path: string): Promise<string>
   /** The folder IDLE watches between commands (the inbox). */
   watch(path: string): Promise<void>
   /** Back to the watched folder after commands in others — and a change for it, as what came meanwhile came unseen. */

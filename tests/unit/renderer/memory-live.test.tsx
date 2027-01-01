@@ -3,7 +3,7 @@ import { createRef } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CompletionContext, currentCompletions, startCompletion, type Completion, type CompletionResult } from '@codemirror/autocomplete'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { ensureSyntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, forceParsing } from '@codemirror/language'
 import { EditorSelection, EditorState, type Extension, type Range as DecoRange } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
 import type { NoteMeta } from '@shared/types/memory'
@@ -67,7 +67,8 @@ function mount(doc: string, extra: Extension[] = [], cursor = doc.length) {
   const parent = document.createElement('div')
   document.body.append(parent)
   const view = new EditorView({ parent, state: EditorState.create({ doc, selection: EditorSelection.cursor(cursor), extensions: [lang(), ...extra] }) })
-  ensureSyntaxTree(view.state, view.state.doc.length, 1e9)
+  // Parsed to the end, and drawn with that: on a busy machine the first look ends early.
+  forceParsing(view, view.state.doc.length, 1e9)
   views.push(view)
   return view
 }

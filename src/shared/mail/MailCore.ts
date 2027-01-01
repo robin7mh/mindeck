@@ -514,7 +514,7 @@ export class MailCore {
   move(ids: string[], to: MailMoveTarget): void {
     for (const g of this.grouped(ids)) {
       const sync = this.sync(g.accountId)
-      const target = typeof to === 'object' ? to.folder : (sync.role(to) ?? (to === 'archive' && sync.gmail ? sync.role('all') : to === 'inbox' ? sync.inbox : undefined))
+      const target = typeof to === 'object' ? to.folder : (sync.role(to) ?? (to === 'archive' && sync.gmail ? sync.role('all') : to === 'inbox' ? sync.inbox : sync.gmail ? undefined : { role: to }))
       if (!target) throw mailError('mail-no-folder', `This account has no ${String(to)} folder`)
       if (target !== g.path) sync.move(g.path, g.uids, target)
     }

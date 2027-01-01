@@ -304,6 +304,27 @@ describe('mail against a real IMAP server', () => {
     }
   })
 
+  it('a new mailbox with nothing but the inbox: Drafts, Sent and Trash are made when they are needed', async () => {
+    const bare = hoodiecrow({ secureConnection: true, plugins: ['IDLE', 'UIDPLUS'], storage: { INBOX: { messages: [{ raw: 'From: a@example.org\r\nSubject: Weg damit\r\n\r\nx' }] }, '': { separator: '/' } } })
+    await new Promise<void>((resolve) => bare.listen(0, resolve))
+    try {
+      const account = await mail.addAccount({ email: 'testuser@example.com', password: 'testpass', username: 'testuser', ...servers(), imap: { host: 'localhost', port: bare.address().port, security: 'tls' } })
+      await vi.waitFor(() => expect(mail.accounts()[0].status.syncedAt).toBeGreaterThan(0), { timeout: 10_000 })
+      const draft = await mail.compose({ accountId: account.id })
+      await mail.saveDraft({ id: draft.id, to: [{ address: 'joerg@example.org' }], subject: 'Hallo', text: 'x', close: true })
+      await vi.waitFor(() => expect(bare.getMailbox('Drafts').messages).toHaveLength(1), { timeout: 5000 })
+      await mail.send({ id: draft.id })
+      await vi.waitFor(() => expect(bare.getMailbox('Sent').messages).toHaveLength(1), { timeout: 5000 })
+      const [item] = (await mail.list({ accountId: account.id })).items
+      mail.move([item.id], 'trash')
+      await vi.waitFor(() => expect(bare.getMailbox('Trash').messages).toHaveLength(1), { timeout: 5000 })
+      await vi.waitFor(() => expect(mail.folders(account.id).map((f) => f.role)).toEqual(['inbox', 'drafts', 'sent', 'trash']), { timeout: 5000 })
+    } finally {
+      await mail.dispose()
+      await new Promise<void>((resolve) => bare.close(resolve))
+    }
+  })
+
   it('never sends a mail twice: the connection broke after the server had it — said so, and left to the user', async () => {
     const account = await addAccount()
     const draft = await mail.compose({ accountId: account.id })

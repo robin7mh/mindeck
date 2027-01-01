@@ -1,6 +1,6 @@
 import type { MailAccountStatus, MailFolderRole } from '../types/mail'
 import type { StoredAccount } from './accounts'
-import type { CachedEnvelope, MailCache, QueuedOp } from './cache'
+import type { CachedEnvelope, MailCache, OwnRole, QueuedOp } from './cache'
 import { withCredentials, type GetCredentials } from './credentials'
 import { classify, mailError } from './errors'
 import type { MailPlatform } from './files'
@@ -45,6 +45,8 @@ export interface AccountSyncDeps {
 
 const blank = (env: RemoteEnvelope): CachedEnvelope => ({ ...env, preview: '' })
 
+const FOLDER_NAMES: Record<OwnRole, string> = { sent: 'Sent', drafts: 'Drafts', archive: 'Archive', trash: 'Trash', junk: 'Junk' }
+
 /** A server search's hit: where it is, and its envelope. */
 export interface Found {
   path: string
@@ -71,6 +73,7 @@ export class AccountSync {
   private prefetching = false
   private retryTimer?: ReturnType<typeof setTimeout>
   private pollTimer?: ReturnType<typeof setTimeout>
+  private making = new Map<OwnRole, Promise<string>>()
   private changeTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private countsTimer?: ReturnType<typeof setTimeout>
   /** Folders opened since the start: the poll keeps them current. */
@@ -93,6 +96,39 @@ export class AccountSync {
 
   role(role: MailFolderRole): string | undefined {
     return this.deps.cache.folderList().find((f) => f.role === role && f.selectable)?.path
+  }
+
+  /**
+   * The folder of this kind, made on the server if it has none: new mailboxes at small providers often come with
+   * the inbox alone, and every mail program makes the others (named in English, by which they know each other's).
+   * Undefined: Gmail, which has its own, perhaps hidden from IMAP.
+   */
+  place(role: OwnRole): Promise<string | undefined> {
+    const known = this.role(role)
+    if (known || this.gmail) return Promise.resolve(known)
+    const making = this.making.get(role) ?? this.make(role).finally(() => this.making.delete(role))
+    this.making.set(role, making)
+    return making
+  }
+
+  private async make(role: OwnRole): Promise<string> {
+    const name = FOLDER_NAMES[role]
+    const others = this.deps.cache.folderList().filter((f) => f.role !== 'inbox')
+    const delimiter = this.deps.cache.folderList()[0]?.delimiter || '.'
+    const below = `INBOX${delimiter}${name}`
+    // Where the server has its other folders; with the inbox alone, the other place if it won't have this one.
+    const places = others.length ? [others.every((f) => f.path.startsWith(`INBOX${delimiter}`)) ? below : name] : [name, below]
+    let failed: unknown
+    for (const path of places) {
+      try {
+        const made = await this.run((s) => s.create(path))
+        await this.refreshFolders()
+        return this.role(role) ?? made
+      } catch (err) {
+        failed = err
+      }
+    }
+    throw failed
   }
 
   get inbox(): string {
@@ -389,7 +425,8 @@ export class AccountSync {
     this.enqueue({ kind: 'flag', path, uidValidity: folder.meta.uidValidity, uids, add, remove })
   }
 
-  move(path: string, uids: number[], to: string): void {
+  /** Into a folder, or the one of this kind (made when the change goes to the server). */
+  move(path: string, uids: number[], to: string | { role: OwnRole }): void {
     const folder = this.deps.cache.folder(path)
     if (!folder) throw mailError('mail-not-found', 'The folder is not synced')
     this.deps.cache.remove(path, uids)
@@ -444,12 +481,13 @@ export class AccountSync {
     for (let op = cache.queued()[0]; op && this.session; op = cache.queued()[0]) {
       const job = op
       try {
+        const to = job.kind !== 'move' ? undefined : typeof job.to === 'string' ? job.to : await this.place(job.to.role)
         await this.run(async (s) => {
           const state = await s.open(job.path)
           // The folder started over meanwhile: its UIDs mean other messages now.
           if (state.uidValidity !== job.uidValidity) return
           if (job.kind === 'flag') await s.setFlags(job.path, job.uids, job.add, job.remove)
-          else if (job.kind === 'move') await s.move(job.path, job.uids, job.to)
+          else if (job.kind === 'move') await s.move(job.path, job.uids, to!)
           else await s.expunge(job.path, job.uids)
         })
       } catch (err) {

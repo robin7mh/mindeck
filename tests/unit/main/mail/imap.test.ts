@@ -92,6 +92,7 @@ function fakeClient() {
     messageFlagsAdd: vi.fn(async () => true),
     messageFlagsRemove: vi.fn(async () => true),
     messageMove: vi.fn(async () => ({})),
+    mailboxCreate: vi.fn(async (path: string) => ({ path: `INBOX.${path}`, created: true })),
     append: vi.fn(async (): Promise<unknown> => ({ destination: 'Drafts', uid: 12, uidValidity: 7n })),
     messageDelete: vi.fn(async () => true),
     noop: vi.fn(async () => {}),
@@ -151,6 +152,8 @@ describe('ImapSession', () => {
     expect(client.messageFlagsRemove).toHaveBeenCalledWith('1', ['\\Flagged'], { uid: true })
     await session.move('INBOX', [1, 2], 'Archiv')
     expect(client.messageMove).toHaveBeenCalledWith('1:2', 'Archiv', { uid: true })
+    // A folder made: where the server has it (its prefix before the name).
+    expect(await session.create('Sent')).toBe('INBOX.Sent')
     // APPEND: its UID where the server tells; expunged: only those UIDs.
     expect(await session.append('Drafts', Buffer.from('raw'), ['\\Draft'])).toBe(12)
     expect(client.append).toHaveBeenLastCalledWith('Drafts', Buffer.from('raw'), ['\\Draft'])

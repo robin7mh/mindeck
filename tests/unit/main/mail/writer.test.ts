@@ -44,6 +44,11 @@ function fakeSync() {
     role(r: string) {
       return sync.roles[r]
     },
+    place: vi.fn(async (r: string): Promise<string> => {
+      const path = sync.roles[r]
+      if (!path) throw new Error('NO [CANNOT]')
+      return path
+    }),
     append: vi.fn(async (path: string, raw: Buffer, flags: string[], messageId?: string) => {
       const placed = sync.noUid ? undefined : ++uid
       sync.appended.push({ path, raw, flags, messageId, uid: placed })
@@ -338,7 +343,7 @@ describe('MailWriter', () => {
     expect(sync.appended).toHaveLength(2)
     w.online('a1')
     await vi.waitFor(() => expect(sync.appended).toHaveLength(3))
-    // No Drafts folder: only here.
+    // No Drafts folder, and the server won't have one: only here.
     sync.roles.drafts = undefined
     await w.saveDraft({ id: draft.id, text: 'fünf', close: true })
     await vi.advanceTimersByTimeAsync(0)
@@ -378,6 +383,20 @@ describe('MailWriter', () => {
     await vi.waitFor(() => expect(sync.appended).toHaveLength(1))
     await vi.waitFor(async () => expect((await readFile(join(dir, 'drafts', draft.id, 'draft.json'), 'utf8')).includes('"uid":40')).toBe(true))
     expect((await w.saveDraft({ id: draft.id })).onServer).toBe(false)
+
+    // Thrown away while its folder is being made: nothing goes up.
+    const early = await w.compose({})
+    sync.place.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (release = r))
+      return 'Drafts'
+    })
+    const places = sync.place.mock.calls.length
+    await w.saveDraft({ id: early.id, text: 'doch nicht', close: true })
+    await vi.waitFor(() => expect(sync.place).toHaveBeenCalledTimes(places + 1))
+    await w.discardDraft(early.id)
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sync.append).toHaveBeenCalledTimes(1)
 
     const gone = await w.compose({})
     sync.append.mockImplementationOnce(async () => {
@@ -514,7 +533,7 @@ describe('MailWriter', () => {
     expect(toSent()).toEqual([['Sent', expect.any(Buffer), ['\\Seen'], (await parsed(sent[0].raw)).messageId, true]])
   })
 
-  it('a copy in Sent: none where the provider keeps one (Gmail), none without a Sent folder; an account without a name sends without one', async () => {
+  it('a copy in Sent: none where the provider keeps one (Gmail); kept here while the server has no folder for it; an account without a name sends without one', async () => {
     const w = await make()
     const go = async () => {
       const d = await w.compose({})
@@ -531,6 +550,10 @@ describe('MailWriter', () => {
     sync.roles.sent = undefined
     await go()
     expect(sync.append).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalledWith('[mail] the copy for Sent could not be saved:', 'NO [CANNOT]'))
+    const waiting = await readdir(join(dir, 'copies'))
+    expect(waiting).toHaveLength(1)
+    await rm(join(dir, 'copies', waiting[0]))
     expect((await parsed(sent.at(-1)!.raw)).from?.value).toEqual([{ name: '', address: 'max@example.com' }])
     // A Sent copy that fails, a mark that fails: the mail is sent all the same.
     sync.roles.sent = 'Sent'

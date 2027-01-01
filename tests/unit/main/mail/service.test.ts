@@ -446,11 +446,13 @@ describe('MailService', () => {
 
     mail.move([one.id], 'archive')
     mail.move([two.id], { folder: 'Papierkorb' })
-    expect(() => mail.move([three.id], 'junk')).toThrow(expect.objectContaining({ code: 'mail-no-folder' }))
     mail.move([three.id], 'inbox')
     await vi.waitFor(() => expect(server.folder('Papierkorb').messages.size).toBe(1))
     expect(server.folder('Archiv').messages.size).toBe(1)
     expect(server.log.filter((l) => l.startsWith('move'))).toEqual(['move INBOX 1 → Archiv', 'move INBOX 2 → Papierkorb'])
+    // No folder for it yet: made.
+    mail.move([three.id], 'junk')
+    await vi.waitFor(() => expect(server.folder('Junk').messages.size).toBe(1))
 
     // Gmail: archiving is All Mail; an INBOX the server doesn't mark is the inbox all the same.
     const gmail = new FakeMailServer([{ path: 'INBOX' }, { path: '[Gmail]/Alle Nachrichten', role: 'all' }, { path: 'Später' }])
@@ -462,6 +464,8 @@ describe('MailService', () => {
     const ga = await g.mail.addAccount({ email: 'max@example.com', password: 'pw', imap: imap(), smtp: smtp() })
     await synced(g.mail, ga.id)
     const [mine] = await inbox(g.mail, ga)
+    // (Gmail has all of them; one it hides from IMAP is not made a second time.)
+    expect(() => g.mail.move([mine.id], 'trash')).toThrow(expect.objectContaining({ code: 'mail-no-folder' }))
     g.mail.move([mine.id], 'archive')
     const [later] = (await g.mail.list({ accountId: ga.id, folder: 'Später' })).items
     g.mail.move([later.id], 'inbox')

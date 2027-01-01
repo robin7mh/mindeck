@@ -30,10 +30,13 @@ export interface CachedFolder {
   items: Map<number, CachedEnvelope>
 }
 
+/** Folders every account should have; made on the server when one is needed and missing. */
+export type OwnRole = 'sent' | 'drafts' | 'archive' | 'trash' | 'junk'
+
 /** A queued change for the server (made here already, sent once it is reachable). */
 export type QueuedOp =
   | { kind: 'flag'; path: string; uidValidity: string; uids: number[]; add: string[]; remove: string[] }
-  | { kind: 'move'; path: string; uidValidity: string; uids: number[]; to: string }
+  | { kind: 'move'; path: string; uidValidity: string; uids: number[]; /** A folder, or what kind of one where there is none yet (made then). */ to: string | { role: OwnRole } }
   | { kind: 'expunge'; path: string; uidValidity: string; uids: number[] }
 
 /** The folder's directory name: the path can hold anything (`/`, `[Gmail]`, umlauts). */

@@ -927,7 +927,8 @@ describe('HttpServer — events socket', () => {
     // Inline edits are the asking device's code.
     hub.publish('ai:inlineDelta', { requestId: 'q', text: 'desktop' })
     hub.publish('ai:inlineDelta', { requestId: 'q', text: 'mine', device: device.id })
-    await tick(80)
+    await vi.waitFor(() => expect(messages.length).toBeGreaterThan(3))
+    await tick(20) // and nothing after them
     expect(messages.slice(1)).toEqual([
       { channel: 'agents:message', payload: { sessionId: 'shared', message: {} }, seq: 1 },
       { channel: 'liveServer:changed', payload: [{ projectId: 'shared' }], seq: 2 },

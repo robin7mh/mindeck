@@ -207,6 +207,11 @@ export class ImapSession implements MailSession {
     })
   }
 
+  async create(path: string): Promise<string> {
+    // (One that is there already is no error; the server's prefix is put before it where it needs one.)
+    return (await this.client.mailboxCreate(path)).path
+  }
+
   async append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined> {
     // APPEND needs no folder selected: IDLE pauses for it, the watched folder stays.
     const res = await this.client.append(path, raw, flags)
