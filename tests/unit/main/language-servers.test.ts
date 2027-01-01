@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { tempDir } from './helpers'
 import { FrameReader, frame, LspClient, type RpcProcess } from '../../../electron/main/services/lsp/LspClient'
 import { documentLanguage, GenericBackend, markdown, spawnServer } from '../../../electron/main/services/lsp/GenericBackend'
-import { LspService } from '../../../electron/main/services/lsp/LspService'
+import { LspService, usesTailwind } from '../../../electron/main/services/lsp/LspService'
 import { LANGUAGES, languageOf, isTypeScriptFile } from '@shared/types/languages'
 import { shellArgs } from '../../../electron/main/lib/shellArgs'
 import { CATALOG, javaDebugJar } from '../../../electron/main/services/tools/catalog'
@@ -656,5 +656,125 @@ describe('LspService routes each file to its backend', () => {
     const bare = new LspService({ resolveRoot: () => root, trusted: () => true, locate: () => undefined })
     expect(await bare.open('p', 'src/a.py', '')).toEqual({ available: false, language: 'python' })
     bare.dispose()
+  })
+})
+
+describe('the web frameworks’ servers', () => {
+  it('Vue and Astro check with the project’s TypeScript, else the one installed beside them', async () => {
+    const root = await tempDir('mindeck-tsdk-')
+    const sdk = (id: string) => (CATALOG[id].server.initializationOptions!({ root, tools: '/t' }) as { typescript: { tsdk: string } }).typescript.tsdk
+    expect(sdk('vue')).toBe(join('/t', 'npm', 'node_modules', 'typescript', 'lib'))
+    await mkdir(join(root, 'node_modules/typescript/lib'), { recursive: true })
+    await writeFile(join(root, 'node_modules/typescript/lib/typescript.js'), '')
+    expect([sdk('vue'), sdk('astro')]).toEqual(Array(2).fill(join(root, 'node_modules', 'typescript', 'lib')))
+    for (const id of ['vue', 'svelte', 'astro', 'prisma', 'tailwind']) expect(CATALOG[id].server.args({ root, tools: '/t' })).toEqual(['--stdio'])
+    expect(CATALOG.prisma.server.settings!(root)).toEqual({ prisma: { enableDiagnostics: true } }) // without an answer it crashes
+    expect(CATALOG.tailwind.server.settings!(root)).toHaveProperty('tailwindCSS.validate', true)
+  })
+
+  it('which project uses Tailwind: the nearest package.json that names it, never one outside', async () => {
+    const root = await tempDir('mindeck-tw-')
+    await mkdir(join(root, 'apps/web/src'), { recursive: true })
+    await writeFile(join(root, 'package.json'), '{"devDependencies":{"typescript":"5"}}')
+    expect(await usesTailwind(root, 'apps/web/src/a.tsx')).toBe(false)
+    expect(await usesTailwind(root, 'a.css')).toBe(false)
+    await writeFile(join(root, 'apps/web/package.json'), '{"devDependencies":{"@tailwindcss/vite":"^4"}}')
+    expect(await usesTailwind(root, 'apps/web/src/a.tsx')).toBe(true)
+    expect(await usesTailwind(root, '../a.tsx')).toBe(false)
+  })
+
+  async function tailwind(handlers: Record<string, Handler> = {}, installed: (id: string) => boolean = (id) => id === 'tailwind' || id === 'svelte') {
+    const root = await realpath(await tempDir('mindeck-tw-'))
+    await writeFile(join(root, 'package.json'), '{"dependencies":{"tailwindcss":"^4"}}')
+    for (const f of ['a.html', 'a.svelte', 'a.tsx', 'a.css', 'a.php']) await writeFile(join(root, f), '')
+    const servers: Record<string, FakeServer> = {}
+    const lsp = new LspService({
+      resolveRoot: (id) => (id === 'p' ? root : undefined),
+      trusted: () => true,
+      locate: () => undefined, // no tsserver
+      servers: {
+        tools: { dir: '/t', locate: async (id) => (installed(id) ? `/bin/${id}` : undefined) },
+        spawn: (command) => {
+          const s = new FakeServer({ initialize: () => ({ capabilities: { completionProvider: { resolveProvider: true } } }), ...(command === '/bin/tailwind' ? handlers : { 'textDocument/hover': () => null, 'textDocument/completion': () => [{ label: 'own' }] }) })
+          servers[command.slice(5)] = s
+          return s as unknown as RpcProcess
+        },
+        timeoutMs: 200
+      }
+    })
+    return { lsp, servers, uri: (f: string) => pathToFileURL(join(root, f)).href }
+  }
+
+  it('Tailwind answers beside the file’s own server — and alone where there is none', async () => {
+    const fix = (uri: string) => [{ title: 'Use flex', edit: { changes: { [uri]: [{ range: lsRange(0, 0, 0, 2), newText: 'flex' }] } } }]
+    let html = ''
+    const { lsp, servers, uri } = await tailwind({
+      'textDocument/hover': () => ({ contents: '.flex { display: flex }' }),
+      'textDocument/completion': () => [{ label: 'flex', data: 1 }],
+      'completionItem/resolve': (item: { label: string }) => ({ ...item, detail: 'display: flex' }),
+      'textDocument/codeAction': () => fix(html)
+    })
+    html = uri('a.html')
+    // Its own server and Tailwind's.
+    expect(await lsp.open('p', 'a.svelte', '<p class="fl">')).toEqual({ available: true, language: 'svelte' })
+    expect(servers.tailwind.notifications('textDocument/didOpen')).toEqual([{ textDocument: { uri: uri('a.svelte'), languageId: 'svelte', version: 1, text: '<p class="fl">' } }])
+    const both = await lsp.completions('p', 'a.svelte', 1, 13)
+    expect(both.map((c) => c.name)).toEqual(['own', 'flex'])
+    expect(await lsp.completionDetails('p', 'a.svelte', 1, 13, 'flex', undefined, both[1].data)).toMatchObject({ detail: 'display: flex' })
+    expect((await lsp.hover('p', 'a.svelte', 1, 11))?.markdown).toContain('display: flex')
+    // HTML has no server of its own here: Tailwind alone, whose files go in as what they are.
+    expect(await lsp.open('p', 'a.html', '<p>')).toEqual({ available: true, language: 'tailwind' })
+    expect((await lsp.completions('p', 'a.html', 1, 1)).map((c) => c.name)).toEqual(['flex'])
+    expect(await lsp.open('p', 'a.tsx', '')).toEqual({ available: true, language: 'tailwind' })
+    expect(servers.tailwind.notifications('textDocument/didOpen').at(-1)).toMatchObject({ textDocument: { languageId: 'typescriptreact' } })
+    await expect(lsp.hover('p', '../a.html', 1, 1)).rejects.toMatchObject({ code: 'lsp-unavailable' }) // outside the project
+    await lsp.change('p', 'a.html', '<b>')
+    expect(servers.tailwind.notifications('textDocument/didChange')).toHaveLength(1)
+
+    servers.tailwind.send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri: html, diagnostics: [{ range: lsRange(0, 0, 0, 2), message: 'conflict', severity: 2 }] } })
+    servers.svelte.send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri: uri('a.svelte'), diagnostics: [{ range: lsRange(0, 0, 0, 2), message: 'type' }] } })
+    await tick()
+    const found = await lsp.diagnostics('p', ['a.html', 'a.svelte'])
+    expect(found['a.html'].map((d) => d.message)).toEqual(['conflict'])
+    expect(found['a.svelte'].map((d) => d.message)).toEqual(['type'])
+    expect(await lsp.codeFixes('p', 'a.html', range(1, 1, 1, 3), [])).toEqual([{ title: 'Use flex', files: [{ path: 'a.html', edits: [{ range: range(1, 1, 1, 3), newText: 'flex' }] }] }])
+
+    await lsp.close('p', 'a.html')
+    expect(servers.tailwind.notifications('textDocument/didClose')).toHaveLength(1)
+    await expect(lsp.hover('p', 'a.html', 1, 1)).rejects.toMatchObject({ code: 'lsp-unavailable' })
+    lsp.dispose()
+    await tick()
+    expect(servers.tailwind.killed).toBe(true)
+  })
+
+  it('a companion that isn’t installed, fails or doesn’t answer changes nothing', async () => {
+    const none = await tailwind({}, (id) => id === 'svelte')
+    expect(await none.lsp.open('p', 'a.svelte', '')).toEqual({ available: true, language: 'svelte' })
+    expect(await none.lsp.open('p', 'a.php', '')).toEqual({ available: false, language: 'php' })
+    await expect(none.lsp.open('nope', 'a.svelte', '')).rejects.toMatchObject({ code: 'not-found' })
+    none.lsp.dispose()
+
+    const slow = await tailwind({ 'textDocument/completion': () => new Promise(() => {}), 'textDocument/hover': () => new Promise(() => {}) })
+    await slow.lsp.open('p', 'a.svelte', '')
+    expect((await slow.lsp.completions('p', 'a.svelte', 1, 1)).map((c) => c.name)).toEqual(['own'])
+    expect(await slow.lsp.hover('p', 'a.svelte', 1, 1)).toBeNull()
+    slow.lsp.dispose()
+
+    const broken = await tailwind({}, (id) => {
+      if (id === 'tailwind') throw new Error('boom')
+      return true
+    })
+    expect(await broken.lsp.open('p', 'a.svelte', '')).toEqual({ available: true, language: 'svelte' })
+    broken.lsp.dispose()
+  })
+
+  it('of more suggestions than the editor shows, those that begin with what is typed come first', async () => {
+    const all = [...Array.from({ length: 1500 }, (_, i) => ({ label: `x-${i}` })), { label: 'flex' }]
+    const { lsp } = await tailwind({ 'textDocument/completion': () => all })
+    await lsp.open('p', 'a.html', '<p class="p-1 fl">')
+    const names = (await lsp.completions('p', 'a.html', 1, 17)).map((c) => c.name)
+    expect([names.length, names[0]]).toEqual([1000, 'flex'])
+    expect((await lsp.completions('p', 'a.html', 9, 1))[0].name).toBe('x-0') // a line that isn't there
+    lsp.dispose()
   })
 })

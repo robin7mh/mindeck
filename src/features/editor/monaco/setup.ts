@@ -4,6 +4,7 @@ import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker'
 import CssWorker from 'monaco-editor/language/css/css.worker.js?worker'
 import HtmlWorker from 'monaco-editor/language/html/html.worker.js?worker'
 import TsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker'
+import { registerGrammars } from './grammars'
 import { monacoTheme } from './theme'
 
 // Monaco — the editor core of VS Code — loads only with the Editor module
@@ -51,6 +52,8 @@ for (const defaults of [monaco.typescript.typescriptDefaults, monaco.typescript.
     allowNonTsExtensions: true
   })
 }
+
+registerGrammars(monaco)
 
 export const THEME = 'mindeck'
 
