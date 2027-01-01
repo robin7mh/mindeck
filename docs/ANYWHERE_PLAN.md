@@ -326,7 +326,7 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 
 ---
 
-**2f – Assistent auf dem Handy (01.01.2027, gebaut, noch nicht in der laufenden App geprüft):** `src/lib/pocket/{model,assistant,assistant-tools}.ts` im Handy-Repo. Antwortet mit eigenem API-Schlüssel oder Mindeck Cloud, wenn kein Rechner erreichbar ist, und immer für Projekte auf dem Handy. Lesen läuft sofort, Schreiben und Agentenstart warten auf ein Ja. Offen: Simulator, echtes Modell, dann 2g und 2h.
+**2f – Assistent auf dem Handy (01.01.2027):** `src/lib/pocket/{model,assistant,assistant-tools}.ts` im Handy-Repo. Antwortet mit eigenem API-Schlüssel oder Mindeck Cloud, wenn kein Rechner erreichbar ist oder dort keine KI eingerichtet ist, und immer für Projekte auf dem Handy. Lesen läuft sofort, Schreiben und Agentenstart warten auf ein Ja. Ein Auftrag an den ausgeschalteten Rechner wartet wie in 2e. Bricht eine Antwort ab, weil die App im Hintergrund war, wird sie danach neu geholt. Der KI-Stift im Editor geht auch in eigenen Repos. Im iOS-Simulator geprüft, gegen einen Nachbau von Anthropic und eine lokale Cloud; ein echtes Modell steht aus.
 
 ## Phase 3 – Cloud-Core „Always-On“ (Mac aus, trotzdem arbeiten) · Abo
 
