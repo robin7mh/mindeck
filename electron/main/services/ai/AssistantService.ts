@@ -30,6 +30,8 @@ export interface AssistantDeps {
   store: ConversationStore
   runs: RunStore
   tools: ToolRegistry
+  /** Whether the user turned their mail on for an agent (its mail tools are not offered otherwise). */
+  mail?: (agentId: string) => boolean
   permissions: PermissionService
   events: EventBus
   context: ContextBuilder
@@ -246,7 +248,7 @@ export class AssistantService {
             effort: r.effort,
             system: agent.systemPrompt,
             messages: conv.transcript,
-            tools: this.deps.tools.forModel(agent.tools),
+            tools: this.deps.tools.forModel(agent.tools.filter((name) => this.offered(agent, name))),
             webTools: agent.web,
             maxTokens: MAX_TOKENS,
             signal,
@@ -352,6 +354,10 @@ export class AssistantService {
     this.deps.publish('ai:delta', { conversationId: conv.id, messageId: reply.id, text })
   }
 
+  private offered(agent: AgentDefinition, tool: string): boolean {
+    return agent.tools.includes(tool) && (!this.deps.tools.get(tool)?.mail || !!this.deps.mail?.(agent.id))
+  }
+
   /** One tool call through allowlist → schema → permission gate → execution. */
   private async execute(
     call: Extract<LlmBlock, { type: 'tool_call' }>,
@@ -386,7 +392,7 @@ export class AssistantService {
     }
 
     // 1. allowlist — rejected before the policy engine is even consulted
-    if (!tool || !agent.tools.includes(call.name)) {
+    if (!tool || !this.offered(agent, call.name)) {
       event('tool.denied', { reason: 'not-allowed' })
       return finish('denied', `The tool ${call.name} is not available to the ${agent.name} agent.`, true)
     }
@@ -396,6 +402,10 @@ export class AssistantService {
       event('tool.denied', { reason: 'remote-shell-disabled' })
       const what = tool.risk === 'read' ? 'Reading terminals' : 'Changing files and running commands'
       return finish('denied', `${what} is disabled for remote devices on this Mindeck core.`, true)
+    }
+    if (tool.mail && remote && r.ctx.role !== 'admin') {
+      event('tool.denied', { reason: 'remote-forbidden' })
+      return finish('denied', 'This device may not use the user’s mail.', true)
     }
     // 2. schema
     const parsed = this.deps.tools.parse(tool, call.input)

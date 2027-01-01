@@ -12,7 +12,7 @@ const queues = new Map<string, Promise<void>>()
  * last. Each write gets a fresh temp file, so `mode` always applies, and a
  * failed one is cleaned up — it rejects its caller but never blocks the next.
  */
-export function writeAtomic(file: string, data: string, mode?: number): Promise<void> {
+export function writeAtomic(file: string, data: string | Uint8Array, mode?: number): Promise<void> {
   const run = (queues.get(file) ?? Promise.resolve()).then(async () => {
     await mkdir(dirname(file), { recursive: true })
     const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`

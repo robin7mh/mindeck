@@ -28,27 +28,45 @@ export const LANGUAGES: LanguageInfo[] = [
   { id: 'lua', name: 'Lua', extensions: ['.lua'], monaco: ['lua'] },
   { id: 'yaml', name: 'YAML', extensions: ['.yaml', '.yml'], monaco: ['yaml'] },
   { id: 'shell', name: 'Shell', extensions: ['.sh', '.bash'], monaco: ['shell'] },
-  { id: 'dockerfile', name: 'Dockerfile', extensions: ['.dockerfile'], filenames: ['Dockerfile', 'Containerfile'], monaco: ['dockerfile'] }
+  { id: 'dockerfile', name: 'Dockerfile', extensions: ['.dockerfile'], filenames: ['Dockerfile', 'Containerfile'], monaco: ['dockerfile'] },
+  { id: 'vue', name: 'Vue', extensions: ['.vue'], monaco: ['vue'] },
+  { id: 'svelte', name: 'Svelte', extensions: ['.svelte'], monaco: ['svelte'] },
+  { id: 'astro', name: 'Astro', extensions: ['.astro'], monaco: ['astro'] },
+  { id: 'prisma', name: 'Prisma', extensions: ['.prisma'], monaco: ['prisma'] },
+  // No files of its own: it answers beside the file's own language (companionOf).
+  { id: 'tailwind', name: 'Tailwind CSS', extensions: [], monaco: [] }
 ]
+
+/** Files with classes in them: Tailwind's server joins in, in projects that use it. */
+const TAILWIND_EXTENSIONS = ['.html', '.htm', '.css', '.scss', '.less', '.js', '.jsx', '.tsx', '.vue', '.svelte', '.astro', '.php']
+/** Monaco's ids of the files among them that have no other language server. */
+export const COMPANION_MONACO = ['html', 'css', 'scss', 'less']
 
 /** TypeScript and JavaScript run on the project's own tsserver, not a language server from here. */
 export const TS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
 
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
+/** A file's ending, lower case, with the dot; '' without one. */
+export function extensionOf(path: string): string {
+  const name = base(path)
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot).toLowerCase() : ''
+}
+
+/** The language whose server answers beside the file's own (Tailwind CSS). */
+export function companionOf(path: string): LanguageInfo | undefined {
+  return TAILWIND_EXTENSIONS.includes(extensionOf(path)) ? LANGUAGES.find((l) => l.id === 'tailwind') : undefined
+}
+
 /** The language a project file belongs to, if the editor has one for it. */
 export function languageOf(path: string): LanguageInfo | undefined {
   const name = base(path)
-  const dot = name.lastIndexOf('.')
-  const ext = dot > 0 ? name.slice(dot).toLowerCase() : ''
+  const ext = extensionOf(path)
   return LANGUAGES.find((l) => l.filenames?.includes(name) || (ext !== '' && l.extensions.includes(ext)))
 }
 
-export const isTypeScriptFile = (path: string): boolean => {
-  const name = base(path)
-  const dot = name.lastIndexOf('.')
-  return dot > 0 && TS_EXTENSIONS.includes(name.slice(dot).toLowerCase())
-}
+export const isTypeScriptFile = (path: string): boolean => TS_EXTENSIONS.includes(extensionOf(path))
 
 /** One piece of a language's tooling: its language server or its debugger. */
 export interface ToolState {

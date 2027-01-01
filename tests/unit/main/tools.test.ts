@@ -57,12 +57,14 @@ describe('the tools catalog', () => {
     expect(command('python', 'darwin', 0, 'debugger')).toBe("python3 -m pip install --upgrade --quiet --target '/my tools/debugpy' debugpy")
     expect(command('python', 'win32', 0, 'debugger')).toBe("python -m pip install --upgrade --quiet --target '/my tools/debugpy' debugpy")
     expect(command('python', 'linux', 0, 'debugger')).toContain('python3 -m pip')
+    // PowerShell takes a bare @word for a variable.
+    expect(command('astro', 'win32')).toBe("npm install --prefix '/my tools/npm' --no-audit --no-fund --loglevel=error '@astrojs/language-server' typescript@5")
     expect(command('cpp', 'darwin')).toBe('brew install llvm')
     expect(command('cpp', 'win32')).toBe('winget install --id LLVM.LLVM --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity')
     expect(command('cpp', 'win32', 1)).toBe('scoop install llvm')
     expect(command('cpp', 'win32', 2)).toContain("Where-Object { $_ -match '/clangd-windows-[^/]*\\.zip$' }")
     expect(command('cpp', 'win32', 2)).toContain('Expand-Archive -Force "$d\\download.zip" $d')
-    expect(command('cpp', 'linux')).toContain("grep -E '/clangd-linux-[^/]*\\.zip$'")
+    expect(command('cpp', 'linux')).toContain("grep -E '/clangd-linux-[^/]*'\\\\'.zip$'")
     expect(command('cpp', 'linux', 1)).toBe('pkexec apt-get install -y clangd')
     expect(command('cpp', 'linux', 2)).toBe('pkexec dnf install -y clang-tools-extra')
     expect(command('cpp', 'linux', 3)).toBe('pkexec pacman -S --needed --noconfirm clang')
@@ -74,7 +76,7 @@ describe('the tools catalog', () => {
     expect(command('java', 'win32', 0, 'debugger')).toContain("$url = (Invoke-RestMethod -UseBasicParsing 'https://open-vsx.org/api/vscjava/vscode-java-debug').files.download")
     expect(command('kotlin', 'linux', 0, 'debugger')).toMatch(/adapter\.zip -o .* && chmod \+x '\/my tools\/kotlin-debug'\/adapter\/bin\/kotlin-debug-adapter$/)
     expect(command('kotlin', 'win32')).toContain("Invoke-WebRequest -UseBasicParsing 'https://github.com/fwcd/kotlin-language-server/releases/latest/download/server.zip'")
-    expect(command('lua', 'linux', 0, 'server', 'arm64')).toContain("grep -E '-linux-arm64\\.tar\\.gz$'")
+    expect(command('lua', 'linux', 0, 'server', 'arm64')).toContain("grep -E '-linux-arm64'\\\\'.tar'\\\\'.gz$'")
     expect(command('lua', 'win32', 1)).toContain("$_ -match '-win32-x64\\.zip$'")
     expect(command('swift', 'win32')).toContain('Swift.Toolchain')
     expect(command('go', 'win32')).toBe('go install golang.org/x/tools/gopls@latest')
@@ -273,6 +275,15 @@ describe('ToolsService', () => {
       { name: 'npm', found: true, path: join(quiet.bin, 'npm'), version: undefined },
       { name: 'git', found: false }
     ])
+
+    // macOS: /usr/bin/git is there even without Apple's developer tools — then it only offers to install them.
+    // xcode-select is a Mac's own: the CI's Linux gets a stand-in on the PATH.
+    await program(quiet.bin, 'xcode-select')
+    const mac = (selected: string) =>
+      new ToolsService({ dir: quiet.dir, path: async () => `/usr/bin:${quiet.bin}`, platform: 'darwin', exec: async (file, args) => (args[0] === '-p' ? selected : file.endsWith('/git') ? 'git version 2.50.1' : ''), where: async () => new Map() })
+    const git = async (tools: ToolsService) => (await tools.runtimes()).find((r) => r.name === 'git')
+    expect(await git(mac(''))).toEqual({ name: 'git', found: false })
+    expect(await git(mac('/Library/Developer/CommandLineTools'))).toMatchObject({ found: true, version: '2.50.1' })
 
     // Windows: the prefix itself (%AppData%\\npm), and no Homebrew looked for.
     await writeFile(join(quiet.bin, 'npm.cmd'), '')

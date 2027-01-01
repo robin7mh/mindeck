@@ -16,7 +16,7 @@ import type {
   LspSymbol,
   LspTextEdit
 } from '@shared/types/lsp'
-import { LANGUAGES, languageOf, type LanguageInfo } from '@shared/types/languages'
+import { extensionOf, LANGUAGES, languageOf, type LanguageInfo } from '@shared/types/languages'
 import { confine } from '../../lib/confine'
 import { shellCommand, shellEnv, shellQuote } from '../terminal/TerminalService'
 import { shellArgs } from '../../lib/shellArgs'
@@ -94,8 +94,10 @@ const SEVERITY: Record<number, LspDiagnostic['severity']> = { 1: 'error', 2: 'wa
 /** The languageId a server expects for a file. */
 export function documentLanguage(path: string, lang: LanguageInfo): string {
   if (lang.id === 'shell') return 'shellscript'
+  const ext = extensionOf(path)
+  // Tailwind reads the file as what it is.
+  if (lang.id === 'tailwind') return { '.js': 'javascript', '.jsx': 'javascriptreact', '.tsx': 'typescriptreact', '.htm': 'html' }[ext] ?? ext.slice(1)
   if (lang.id !== 'cpp') return lang.id
-  const ext = path.slice(path.lastIndexOf('.')).toLowerCase()
   return { '.c': 'c', '.h': 'c', '.m': 'objective-c', '.mm': 'objective-cpp' }[ext] ?? 'cpp'
 }
 
@@ -165,6 +167,8 @@ export interface GenericOptions {
   trusted?: (projectId: string) => boolean
   tools: ServerTools
   spawn?: (command: string, args: string[], cwd: string) => RpcProcess
+  /** Which language answers for a file (default: its own). */
+  languageOf?: (path: string) => LanguageInfo | undefined
   /** A server published new diagnostics for this project. */
   onDiagnostics?: (event: { projectId: string }) => void
   timeoutMs?: number
@@ -189,8 +193,18 @@ export class GenericBackend {
 
   constructor(private readonly opts: GenericOptions) {}
 
+  private language(path: string): LanguageInfo | undefined {
+    return (this.opts.languageOf ?? languageOf)(path)
+  }
+
+  /** The file is open at its server. */
+  async has(projectId: string, path: string): Promise<boolean> {
+    const found = await this.find(projectId, path)
+    return !!found?.session.open.has(found.file)
+  }
+
   async open(projectId: string, path: string, text: string): Promise<{ available: boolean }> {
-    const lang = languageOf(path)
+    const lang = this.language(path)
     const session = lang && (await this.session(projectId, lang))
     if (!session) return { available: false }
     const file = await confine(session.root, path)
@@ -243,7 +257,14 @@ export class GenericBackend {
       ...position(doc, line, offset),
       context: trigger ? { triggerKind: 2, triggerCharacter: trigger } : { triggerKind: 1 }
     }))
-    const items = Array.isArray(result) ? result : (result?.items ?? [])
+    let items = Array.isArray(result) ? result : (result?.items ?? [])
+    if (items.length > MAX_COMPLETIONS) {
+      // Tailwind sends every class it knows: those that begin with what is typed come first.
+      const { session, file } = await this.required(projectId, path)
+      const before = session.open.get(file)?.text.split('\n')[line - 1]?.slice(0, offset - 1) ?? ''
+      const typed = /[^\s"'`=]*$/.exec(before)![0]
+      items = [...items.filter((i) => i.label.startsWith(typed)), ...items.filter((i) => !i.label.startsWith(typed))]
+    }
     return items.slice(0, MAX_COMPLETIONS).map((item) => {
       const edit = item.textEdit
       return {
@@ -459,7 +480,7 @@ export class GenericBackend {
   }
 
   private async find(projectId: string, path: string): Promise<{ session: Session; file: string } | undefined> {
-    const lang = languageOf(path)
+    const lang = this.language(path)
     const session = lang && this.sessions.get(this.key(projectId, lang))
     if (!session) return undefined
     return { session, file: await confine(session.root, path) }

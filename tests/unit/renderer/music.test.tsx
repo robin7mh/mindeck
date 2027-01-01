@@ -162,13 +162,19 @@ describe('MusicPanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(en.music.errors['music-failed'])
   })
 
-  it('plays big, with the cover as its color; a live stream has no bar, another app no volume', async () => {
+  it('plays big, in the user’s accent, not the cover’s colors; a live stream has no bar, another app no volume', async () => {
     vi.useFakeTimers()
     const { bridge } = core(state({ now: now({ artworkId: 'a' }) }), { 'music:volume': () => null })
     const view = render(<MusicPanel />)
     await act(async () => vi.advanceTimersByTimeAsync(10))
-    expect(view.container.querySelectorAll('img')).toHaveLength(2)
+    expect(view.container.querySelectorAll('img')).toHaveLength(1)
+    expect(view.container.querySelector('.from-cyan\\/10')).toBeInTheDocument()
+    expect(screen.getByText('Spotify').parentElement).toHaveClass('text-cyan')
     expect(screen.getByText('0:10')).toBeInTheDocument()
+    // the bar is Mindeck's own, filled up to the position
+    const position = screen.getByRole('slider', { name: 'Position' })
+    expect(position).toHaveClass('slider')
+    expect(position.style.getPropertyValue('--at')).toBe('0.05')
     await act(async () => vi.advanceTimersByTimeAsync(2000))
     expect(screen.getByText('0:12')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Volume' }))
@@ -177,6 +183,11 @@ describe('MusicPanel', () => {
     await act(async () => bridge.emit('music:changed', state({ now: now({ duration: 0, appName: 'Safari', app: 'com.apple.Safari' }) })))
     expect(screen.queryByRole('slider')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Volume' })).toBeNull()
+    // paused: calm, without the accent
+    await act(async () => bridge.emit('music:changed', state({ now: now({ playing: false, duration: 0.2 }) })))
+    expect(view.container.querySelector('.from-cyan\\/10')).toBeNull()
+    expect(screen.getByText('Spotify').parentElement).toHaveClass('text-text-muted')
+    expect(screen.getByRole('slider', { name: 'Position' }).style.getPropertyValue('--at')).toBe('0')
   })
 
   it('says why the volume can’t be had', async () => {

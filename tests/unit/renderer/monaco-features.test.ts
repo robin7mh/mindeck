@@ -521,6 +521,16 @@ describe('TypeScript through tsserver', () => {
     expect(await resolve(list.suggestions[2])).toBe(list.suggestions[2])
     const foreign = { label: 'x' }
     expect(await resolve(foreign)).toBe(foreign)
+    // A space asks only inside a class list (Tailwind's next class); a list cut short is asked again.
+    const asked = calls('lsp:completions').length
+    const space = (line: string) => {
+      Object.assign(m, { getLineContent: () => line })
+      return provider('completion').provideCompletionItems(m, { lineNumber: 3, column: line.length + 1 }, { triggerCharacter: ' ' })
+    }
+    for (const line of ['const a = ', '<p class="a" ', '<p title="a ']) expect(await space(line)).toEqual({ suggestions: [] })
+    expect(calls('lsp:completions')).toHaveLength(asked)
+    routes['lsp:completions'] = () => Array.from({ length: 1000 }, (_, i) => ({ name: `c${i}`, kind: 'const', sortText: '1' }))
+    for (const line of ['<p class="flex ', "<p className={'flex ", '<p className="flex ']) expect(await space(line)).toMatchObject({ incomplete: true })
     routes['lsp:completions'] = () => Promise.reject(new Error('x'))
     expect(await provider('completion').provideCompletionItems(m, pos, {})).toEqual({ suggestions: [] })
     routes['lsp:completionDetails'] = () => Promise.reject(new Error('x'))

@@ -1,6 +1,6 @@
 # Plan: Mindeck Anywhere – die App lebt auch ohne Mac
 
-**Stand:** 2026-12-27 (Phase 2 neu gefasst, Phasen 3–5 zurückgestellt) · freigegeben von Robin am 2026-10-27 · **Phase 1 (Relay) umgesetzt**, dazu Dev-Server am Handy öffnen (siehe „Umsetzung Phase 1“ unten)
+**Stand:** 2026-12-27 (Phase 2 neu gefasst, Phasen 3–5 zurückgestellt) · freigegeben von Robin am 2026-10-27 · **Phase 1 (Relay) umgesetzt, Phase 2 (2a–2h) gebaut am 01.01.2027, noch nicht ausgeliefert**, dazu Dev-Server am Handy öffnen (siehe „Umsetzung Phase 1“ unten)
 **Gegenstück:** `mindeck-cloud` (Relay, Inbox, Cloud-Cores), `mindeck-mobile` (Wegwahl, Pocket). Alle Repos auf `develop`.
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2, §2.1, §9, §12.4, §12.7, dazu [`API.md`](API.md) (Encryption, Pairing) und [`MOBILE-REMOTE-2026-10.md`](MOBILE-REMOTE-2026-10.md) (Stand der App, M1–M5).
 **Regeln:** Neue Fähigkeiten werden **einmal** in `src/shared/ipc/contract.ts` und `schemas.ts` angelegt. Jeder neue Weg zum Core läuft durch den Router, eine eigene Policy gibt es nicht.
@@ -295,6 +295,40 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 | 2h Mail, Passwörter | Alltag | groß |
 
 **Version 1 für den Launch:** 2a, 2b, 2c, 2d. Den Spike zu 2d zuerst, er entscheidet über die Werbebotschaft.
+
+### Umsetzung Phase 2 (ab 2026-12-28)
+
+**Entschieden (Robin, 2026-12-28):** Umfang ist 2a bis 2h. Käufer nutzen die App auch, ohne je einen Rechner zu koppeln. Lifetime kommt zusätzlich als In-App-Kauf (Apple-Entwicklerkonto ist da). Die GitHub-App wird später registriert, bis dahin läuft 2c gegen ein nachgebautes GitHub.
+
+**2a und der erste Teil von 2b: Handy ↔ Rechner.** So gebaut, mit diesen Abweichungen vom Text oben:
+
+- **Kein Router, ein Transport.** `src/lib/pocket/transport.ts` sitzt vor dem echten Core-Transport und entscheidet je Aufruf: Core da → Core. Sonst antwortet das Handy, aus seinem Gedächtnis (`vault.ts`, lesen und schreiben) oder aus den letzten Antworten des Cores (`cache.ts`, nur lesen).
+- **Dieselbe Logik statt einer zweiten.** Links, Graph, Suche und Vorlagen liegen in `src/shared/memory` und laufen auf beiden Seiten.
+- **Versionen statt Hash.** `memory:versions` nennt je Notiz eine Version des Textes, `memory:readMany` holt Notizen in Paketen, `memory:write` und `memory:trash` nehmen `expectedVersion` und antworten sonst `conflict`.
+- **Abgleich** (`sync.ts`): Ändern schlägt Löschen. Haben beide Seiten geändert, behält der Rechner den Namen, der Handy-Text liegt als `Name (iPhone JJJJ-MM-TT).md` daneben, und die App sagt es. Notizen vom Handy kommen erst nach einem Ja in das Gedächtnis eines anderen Rechners. Fehlen dort plötzlich die meisten Notizen (Rechner neu aufgesetzt), fragt die App, statt ihre Kopien zu löschen.
+- **Lizenz offline ohne neues Token.** Die Cloud stellt Handys bewusst keine signierten Lizenzen aus (CL-SEC-04). Das Handy merkt sich in der Keychain, wann die Cloud die Lizenz zuletzt bestätigt hat; das gilt 30 Tage.
+- **Nicht gespeichert** werden Passwörter, Mail, offene Freigaben, `terminal:list` und `system:snapshot`: geheim oder einen Moment später falsch.
+- Eine Datenbank je Konto. Abmelden löscht sie nur, wenn der gekoppelte Rechner alles hat; Konto löschen löscht sie immer.
+
+**2b, zweiter Teil: Abgleich über die Cloud, Schnellerfassung, Teilen.** Modul `vault` in `mindeck-cloud`, Ende-zu-Ende verschlüsselt, 200 MB, mit Wiederherstellungsschlüssel. Ist der Abgleich am Rechner an, holt sich ein Handy mit Admin-Rolle den Schlüssel von ihm. Schnellerfassung mit Text, Foto und Sprache; Mindeck ist Teilen-Ziel.
+
+**2c: Projekte von GitHub.** `src/lib/github/` in der App. Ein Projekt vom Handy hat eine Kennung `gh:<repo>` und beantwortet dieselben Kanäle wie eins am Rechner (`scm:*`, `files:*`, `github:*`, `search:*`). Anmeldung per Device Flow (sobald die GitHub-App registriert ist) oder mit einem Token. Zugangsdaten bleiben auf dem Handy, die Daten gehen direkt zu GitHub.
+
+**2d: Agents bei GitHub.** Abweichungen: Claude Code läuft als CLI statt über `claude-code-action`, in zwei getrennten Jobs. Der Agent darf nur lesen, erst der zweite Job veröffentlicht. Den Pull Request öffnet das Handy mit der Anmeldung des Users. Der API-Key geht verschlüsselt in die Secrets des Repos. Ein Abo-Token trägt der User selbst bei GitHub ein, die App nimmt es nie an. Gegen ein nachgebautes GitHub geprüft, noch nie in echten Actions.
+
+**2e: Aufträge an einen Rechner, der aus ist.** Statt HPKE ein eigener Schlüssel je gekoppeltem Gerät: Der Core gibt ihn über die bestehende, gepinnte Verbindung heraus (`server:inboxKey`), beide Richtungen sind getrennt abgeleitet (`src/shared/crypto/inbox.ts`). Erlaubt sind nur `agents:create` und `agents:send`; Notizen laufen über den Abgleich. `agents:send` mit `resume` setzt eine Sitzung fort, die mit dem Rechner endete. Der `InboxService` merkt sich jeden Auftrag, bevor er ihn startet. Wird Mindeck dabei beendet, startet er ihn nicht noch einmal, sondern sagt es.
+
+**2f: Assistent auf dem Handy (01.01.2027).** `src/lib/pocket/{model,assistant,assistant-tools}.ts` im Handy-Repo. Antwortet mit eigenem API-Schlüssel oder Mindeck Cloud, wenn kein Rechner erreichbar ist oder dort keine KI eingerichtet ist, und immer für Projekte auf dem Handy. Lesen läuft sofort, Schreiben und Agentenstart warten auf ein Ja. Ein Auftrag an den ausgeschalteten Rechner wartet wie in 2e. Bricht eine Antwort ab, weil die App im Hintergrund war, wird sie danach neu geholt. Der KI-Stift im Editor geht auch in eigenen Repos. Im iOS-Simulator geprüft, gegen einen Nachbau von Anthropic und eine lokale Cloud; ein echtes Modell steht aus.
+
+**2g: Eigene Server per SSH (01.01.2027).** Kein fremdes SSH-Modul: Das native Modul (`modules/mindeck-net`) öffnet nur TCP- und TLS-Verbindungen, SSH und SFTP liegen in TypeScript darüber (`src/lib/ssh/`, nur aktuelle Verfahren, strikter Schlüsseltausch). Anmeldung mit dem Schlüssel des Handys, einer Schlüsseldatei oder einem Passwort. Der Schlüssel des Servers wird einmal bestätigt, ein geänderter abgelehnt. Terminals liegen in denselben Reitern wie die des Rechners; mit tmux läuft die Sitzung nach einem Abbruch weiter. Geprüft gegen ein echtes OpenSSH. **Offen:** „Mindeck auf deinem Server einrichten“. Dafür muss es erst ein Release oder ein veröffentlichtes Image geben, das der Server laden kann.
+
+**2h: Passwörter und Mail ohne Rechner (01.01.2027).**
+- **Passwörter:** eigener Bestand auf dem Handy oder eine Kopie vom Mac, verschlüsselt in der Datenbank, Schlüssel hinter Face ID und zusätzlich mit dem Passwort des Nutzers versiegelt. Sind beide offen, gleichen sie sich ab; ein auf beiden Seiten geänderter Zugang bleibt doppelt. Ein neu aufgesetzter Mac bekommt sie zurück. Mit einem echten gekoppelten Mac noch nicht geprüft.
+- **Mail:** Die Mail-Engine des Desktops liegt jetzt in `src/shared/mail/` und läuft unverändert am Handy. IMAP, SMTP und MIME sind dort eigene Bausteine (`src/lib/mail/`) über die nativen Verbindungen. Die Server findet die App über bekannte Anbieter, die Thunderbird-Liste, Autoconfig und DNS. Ist ein Rechner gekoppelt, stehen beide nebeneinander, und ein Konto, das beide haben, erscheint einmal: das vom Rechner, solange er antwortet, sonst das vom Handy. Beim Verlassen der App geht raus, was noch unterwegs ist.
+- **Grenzen der Mail am Handy:** Mitteilungen über neue Mails gibt es nur für Konten auf dem Rechner, denn iOS lässt keine dauerhafte Verbindung zu. Outlook.com und Google Workspace brauchen die Anmeldung über den Anbieter, also zuerst eine Registrierung bei Google und Microsoft. Gmail geht mit App-Passwort.
+- **Geprüft** im iOS-Simulator gegen GreenMail (TLS, Umlaute, Japanisch, Anhänge, Senden beim Verlassen, Rechner an und aus). Die Android-App ist gebaut, aber nicht gelaufen; echte Anbieter stehen aus.
+
+**Lifetime im App Store (01.01.2027).** Apple verlangt (Richtlinie 3.1.3 (b)), dass es die Lizenz auch in der App zu kaufen gibt. Auf dem iPhone kauft man sie über StoreKit 2 (`modules/mindeck-store`). Die Cloud prüft Apples Signatur selbst und schaltet das Konto frei, das beim Kauf genannt wurde. Erstattungen meldet Apple direkt an die Cloud. Testkäufe zählen nur für das Prüfkonto. Google erlaubt Apps, in denen man nur nutzt, was man anderswo gekauft hat, aber keinen Weg dorthin: Auf Android gibt es deshalb keinen Kaufknopf mehr, und die Konto-Seite zeigt den Kauf nicht, wenn die App sie öffnet. Im Simulator mit einem nachgebauten App Store geprüft (Kauf, Freigabe durch Eltern, Wiederherstellen, Erstattung, Cloud weg). **Offen:** Produkt, Vertrag und Mitteilungsadresse in App Store Connect; die Schritte stehen in `mindeck-mobile/store/README.md`.
 
 ### Tests
 - **Mobile:** `router.ts`, `db.ts`-Migrationen, Outbox und Konflikte, Pocket-Transport gegen dieselben Schemas wie der Core; GitHub gegen einen Fake; Handtest im Flugmodus auf dem iPhone.

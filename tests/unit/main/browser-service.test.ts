@@ -97,13 +97,24 @@ describe('BrowserService · tabs and the session', () => {
 
     // Quit cleanly: a new tab, nothing of before open — ⌘⇧T brings the pages back, the last one first.
     const clean = await setup({ session: { ...session, exit: 'clean' }, sites })
-    expect(clean.b.state().tabs).toEqual([expect.objectContaining({ url: '' })])
-    expect(clean.b.state()).toMatchObject({ closed: 3, activeId: clean.b.state().tabs[0].id })
+    // Pinned tabs stay.
+    expect(clean.b.state().tabs).toEqual([expect.objectContaining({ id: 'p', pinned: true }), expect.objectContaining({ url: '' })])
+    expect(clean.b.state()).toMatchObject({ closed: 2, activeId: clean.b.state().tabs[1].id })
     expect(clean.b.state()).not.toHaveProperty('restorable')
     expect(clean.b.reopen()).toMatchObject({ url: 'https://b.dev/', pinned: false })
     expect(clean.b.reopen()).toMatchObject({ url: 'https://a.dev/', title: 'A', zoom: 1.25 })
-    expect(clean.b.reopen()).toMatchObject({ url: 'https://p.dev/', title: '', pinned: true })
     expect(clean.b.reopen()).toBeNull()
+
+    // "Continue where you left off": all of them, with their groups and splits; nothing waits.
+    const groups = [{ id: 'g', title: 'Docs', color: 'blue', collapsed: false }]
+    const grouped = { ...session, tabs: session.tabs.map((t) => (t && 'id' in t && t.id === 'a' ? { ...t, groupId: 'g' } : t)), groups }
+    const again = await setup({ session: { ...grouped, exit: 'clean' }, sites, deps: { settings: settingsStore({ browser: { restoreTabs: true } }) } })
+    expect(again.b.state().tabs.map((t) => t.id)).toEqual(['p', 'a', 'b'])
+    expect(again.b.state()).toMatchObject({ closed: 0, activeId: 'b', groups: [expect.objectContaining({ id: 'g', title: 'Docs' })] })
+    const gone = await setup({ session: { ...session, activeId: 'x', exit: 'clean' }, deps: { settings: settingsStore({ browser: { restoreTabs: true } }) } })
+    expect(gone.b.state().activeId).toBe('p')
+    const nothing = await setup({ deps: { settings: settingsStore({ browser: { restoreTabs: true } }) } })
+    expect(nothing.b.state().tabs).toEqual([expect.objectContaining({ url: '' })])
 
     // A crash: the same pages wait to be restored, and come back as they were.
     const crashed = await setup({ session: { ...session, exit: 'running' }, sites })
@@ -164,6 +175,7 @@ describe('BrowserService · tabs and the session', () => {
     expect(host.create).toHaveBeenLastCalledWith(ex.id, 'https://example.com/', { agent: false, zoom: 1, muted: false })
     expect(b.state().activeId).toBe(ex.id)
 
+    b.devServers.feed({ id: 't1' }, 'Local: http://localhost:3000/\n')
     const dev = b.open({ url: 'localhost:3000', background: true })
     expect(dev).toMatchObject({ url: 'http://localhost:3000/', shared: true })
     expect(b.state().activeId).toBe(ex.id)
@@ -706,6 +718,7 @@ describe('BrowserService · agents', () => {
     b.attach(host)
     const priv = b.open({ url: 'https://bank.example/' })
     expect(() => b.agentTab()).toThrow('No tab is shared with agents')
+    b.devServers.feed({ id: 't1' }, 'http://localhost:5173/\nhttp://localhost:3000/\n')
     const local = b.open({ url: 'localhost:5173', background: true })
     expect(b.agentTabs().map((t) => t.id)).toEqual([local.id])
     expect(b.agentTab().id).toBe(local.id) // the active tab is private: the first shared one
@@ -732,6 +745,26 @@ describe('BrowserService · agents', () => {
     expect(b.state().tabs.find((t) => t.id === second.id)!.agent).not.toHaveProperty('detail')
   })
 
+  it('local pages: agents see what a terminal or Live Server serves here, not every tool on this computer', async () => {
+    const { b, host } = await setup()
+    b.attach(host)
+    const urls = () => b.agentTabs().map((t) => t.url)
+    b.open({ url: 'http://localhost:8080/admin', background: true })
+    b.open({ url: 'http://127.0.0.1:5173/shop', background: true })
+    b.open({ url: 'http://localhost:8888/tree', background: true })
+    b.open({ url: 'http://127.0.0.1:5500/index.html', background: true })
+    expect(urls()).toEqual([])
+    b.devServers.feed({ id: 't1' }, '  Local: http://localhost:5173/\n')
+    b.devServers.feed({ id: 't2' }, 'http://localhost:8888/tree?token=abc\nhttp://localhost:8888/tree?token=abc\nhttp://127.0.0.1:8888/tree\n')
+    b.setLivePorts([5500])
+    expect(urls()).toEqual(['http://127.0.0.1:5173/shop', 'http://127.0.0.1:5500/index.html'])
+    // the tool behind the token ended, a dev server got its port
+    b.devServers.exit('t2')
+    b.devServers.feed({ id: 't3' }, 'http://localhost:8888/\n')
+    b.setLivePorts([])
+    expect(urls()).toEqual(['http://127.0.0.1:5173/shop', 'http://localhost:8888/tree'])
+  })
+
   it('lets agents open, navigate and act on tabs — loading pages first, waiting for them', async () => {
     const { b, host, events } = await setup()
     b.attach(host)
@@ -756,6 +789,7 @@ describe('BrowserService · agents', () => {
     expect(host.go).toHaveBeenLastCalledWith(id, 'back')
 
     // a restored, never shown tab gets its view first
+    b.devServers.feed({ id: 't1' }, 'http://localhost:4000/\n')
     const local = b.open({ url: 'localhost:4000', background: true })
     b.detach()
     b.attach(host)

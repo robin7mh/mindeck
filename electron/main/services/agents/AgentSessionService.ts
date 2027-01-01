@@ -347,8 +347,10 @@ export class AgentSessionService {
     const images = extra.images ?? []
     checkInput(extra.refs ?? [], images)
     if (!text.trim() && !extra.refs?.length && !images.length) throw coded('bad-input', 'An empty message')
+    const again = !!extra.resume && !l.session.live
+    if (again && l.session.kind !== 'claude-code') await this.resume(id)
     const acp = l.session.live ? l.acp : undefined
-    if (!acp) this.running(id)
+    if (!acp && !again) this.running(id)
     const refs = await resolveRefs(extra.refs ?? [], l.session.cwd, this.deps.vaultRoot ?? (async () => undefined))
     if (acp) {
       await acp.ready
@@ -356,7 +358,8 @@ export class AgentSessionService {
       return void this.acpSend(l, acp, text, prompt, attachments(refs, images))
     }
     const line = claudePrompt(text, refs, await saveImages(this.imageDir(id), images))
-    this.type(l, line)
+    if (again) await this.resume(id, line)
+    else this.type(l, line)
   }
 
   /** Types into Claude Code's prompt: several lines as a paste, then Enter (separately, so the TUI sees the paste end first). */
@@ -440,11 +443,11 @@ export class AgentSessionService {
   }
 
   /** Start the agent again in the same folder (Claude Code continues its transcript). */
-  async resume(id: string): Promise<AgentSession> {
+  async resume(id: string, prompt?: string): Promise<AgentSession> {
     const l = this.require(id)
     if (l.session.live) return l.session
     if (!existsSync(l.session.cwd)) throw coded('not-found', 'The working folder is gone')
-    if (l.session.kind === 'claude-code') await this.launch(l, { resume: true })
+    if (l.session.kind === 'claude-code') await this.launch(l, { resume: true, prompt })
     else this.launchAcp(l)
     return l.session
   }

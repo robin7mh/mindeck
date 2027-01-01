@@ -20,7 +20,7 @@ interface AgentsState {
   branches: Record<string, SessionBranch | null>
   diff?: FileDiff
   /** "New chat" dialog — optionally with a first message (e.g. from the dashboard). */
-  dialog?: { prompt?: string }
+  dialog?: { prompt?: string; projectId?: string }
   busy: boolean
   error?: string
 
@@ -28,7 +28,7 @@ interface AgentsState {
   connect: () => () => void
   refresh: () => Promise<void>
   detect: () => Promise<void>
-  openDialog: (prompt?: string) => void
+  openDialog: (prompt?: string, projectId?: string) => void
   closeDialog: () => void
   create: (req: CreateSessionRequest) => Promise<boolean>
   open: (id: string) => Promise<void>
@@ -161,8 +161,8 @@ export const useAgents = create<AgentsState>((set, get) => {
       }
     },
 
-    openDialog: (prompt) => {
-      set({ dialog: { prompt } })
+    openDialog: (prompt, projectId) => {
+      set({ dialog: { prompt, projectId } })
       void get().detect()
     },
     closeDialog: () => set({ dialog: undefined }),

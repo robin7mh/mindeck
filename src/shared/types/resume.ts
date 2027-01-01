@@ -4,6 +4,7 @@
 
 import type { AgentSession } from './agents'
 import type { PermissionRequest } from './ai'
+import type { MailProjectItem } from './mail'
 import type { Project } from './project'
 import type { TerminalInfo } from './terminal'
 
@@ -16,6 +17,8 @@ export type ResumeItem =
   | { type: 'chat'; key: string; state: 'approval'; at: string; approval: PermissionRequest }
   /** A shell with a program in the foreground. */
   | { type: 'terminal'; key: string; state: 'working'; at: string; terminal: TerminalInfo; program: string }
+  /** A mail of a project's people nobody answered yet. */
+  | { type: 'mail'; key: string; state: 'waiting'; at: string; item: MailProjectItem }
   /** `at`: its last commit or agent message, whichever is newer. */
   | { type: 'project'; key: string; at?: string; project: Project }
 
@@ -24,12 +27,16 @@ export interface ResumeSources {
   approvals: PermissionRequest[]
   terminals: TerminalInfo[]
   projects: Project[]
+  /** The projects' mail (`mail:projects`), where there is any. */
+  mail?: MailProjectItem[]
 }
 
 /** How many rows Core shows. */
 export const RESUME_ROWS = 3
 /** An agent that failed is the user's turn this long; later it is history. */
 const ERROR_MS = 24 * 60 * 60 * 1000
+/** A mail waits for an answer this long; later nobody expects one. */
+const MAIL_MS = 14 * 24 * 60 * 60 * 1000
 
 const time = (iso?: string) => (iso && Date.parse(iso)) || 0
 const newest = (a: { at?: string }, b: { at?: string }) => time(b.at) - time(a.at)
@@ -51,7 +58,7 @@ const programName = (running: string) => (/^\d+\.\d+\.\d+/.test(running) ? 'clau
  * leaves room for it — there is always a way back into the work itself. A project whose agent or
  * shell is listed has no row of its own. `more`: agents and shells that found no room.
  */
-export function resumeList({ sessions, approvals, terminals, projects }: ResumeSources, limit = RESUME_ROWS, now = Date.now()): { items: ResumeItem[]; more: number } {
+export function resumeList({ sessions, approvals, terminals, projects, mail = [] }: ResumeSources, limit = RESUME_ROWS, now = Date.now()): { items: ResumeItem[]; more: number } {
   const asked = new Set(approvals.map((a) => a.conversationId))
   const agents = sessions.flatMap((session): ResumeItem[] => {
     const state = stateOf(session, asked, now)
@@ -70,6 +77,12 @@ export function resumeList({ sessions, approvals, terminals, projects }: ResumeS
   )
 
   const all = [...agents, ...chats, ...shells]
+  // Beside the work itself: the newest one, so mail never fills the list.
+  const letters = mail
+    .filter((m) => m.open && now - m.mail.date < MAIL_MS && projects.some((p) => p.id === m.projectId))
+    .sort((a, b) => b.mail.date - a.mail.date)
+    .slice(0, 1)
+    .map((item): ResumeItem => ({ type: 'mail', key: `mail:${item.mail.id}`, state: 'waiting', at: new Date(item.mail.date).toISOString(), item }))
   const inState = (...states: ResumeState[]) => all.filter((x) => x.type !== 'project' && states.includes(x.state)).sort(newest)
   const turn = [...inState('approval'), ...inState('waiting', 'error')]
   const running = inState('working')
@@ -86,8 +99,8 @@ export function resumeList({ sessions, approvals, terminals, projects }: ResumeS
   const free = (rows: ResumeItem[]) => worked.filter((w) => w.type === 'project' && !rows.some((r) => projectOf(r) === w.project.id))
 
   let items = [...turn, ...running].slice(0, limit)
-  items = [...items, ...[...done, ...free([...items, ...done])].sort(newest)].slice(0, limit)
+  items = [...items, ...letters, ...[...done, ...free([...items, ...done])].sort(newest)].slice(0, limit)
   const spare = free(items)[0]
   if (spare && turn.length < limit && items.length === limit && !items.some((x) => x.type === 'project')) items = [...items.slice(0, -1), spare]
-  return { items, more: all.length - items.filter((x) => x.type !== 'project').length }
+  return { items, more: all.length - items.filter((x) => x.type !== 'project' && x.type !== 'mail').length }
 }

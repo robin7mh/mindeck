@@ -1,6 +1,6 @@
 import { createServer as createHttpServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http'
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
-import { createServer as createNetServer, type Server as NetServer, type Socket } from 'node:net'
+import { connect, createServer as createNetServer, type Server as NetServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { Duplex } from 'node:stream'
 import { connect as tlsConnect, type TLSSocket } from 'node:tls'
@@ -207,8 +207,11 @@ describe('HttpServer — dev-server tunnels (WS /api/forward)', () => {
   })
 
   it('tries the names in order (Vite on macOS listens on ::1 only)', async () => {
-    const dev = await echoServer('::1').catch(() => null)
+    let dev = await echoServer('::1').catch(() => null)
     if (!dev) return // no IPv6 loopback here
+    // Another program's server on 127.0.0.1 with the same number would answer first.
+    const taken = (port: number) => new Promise<boolean>((r) => void connect(port, '127.0.0.1').once('connect', function (this: Socket) { r(!!this.destroy()) }).once('error', () => r(false)))
+    while (await taken(dev.port)) dev = await echoServer('::1')
     const { http, token } = await core({ forward: (_d, port) => ({ hosts: ['127.0.0.1', '::1'], port }) })
     const ws = new WebSocket(forwardUrl(`https://127.0.0.1:${http.port}`, dev.port), forwardProtocols(token), { rejectUnauthorized: false })
     await new Promise((r) => ws.once('open', r))

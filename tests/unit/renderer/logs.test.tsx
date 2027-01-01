@@ -4,7 +4,8 @@ import { fail, installBridge, settle } from './bridge'
 import type { MindeckEvent } from '@shared/types/events'
 import { LogsView, logKind } from '@/features/logs/components/LogsView'
 
-const now = Date.now()
+// Noon of today: "4 seconds ago" must not be yesterday when the tests run at midnight.
+const now = new Date().setHours(12, 0, 0, 0)
 const at = (msAgo: number) => new Date(now - msAgo).toISOString()
 const ev = (id: string, type: MindeckEvent['type'], msAgo: number, payload: Record<string, unknown> = {}, extra: Partial<MindeckEvent> = {}): MindeckEvent => ({
   id,

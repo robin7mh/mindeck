@@ -495,16 +495,19 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
   const post = (url: string, headers: Record<string, string>, body?: unknown) => fetch(url, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) })
   /** `name=value` of the Set-Cookie, and its attributes. */
   const setCookie = (res: Response) => res.headers.get('set-cookie') ?? ''
+  /** A token as the web UI holds it: one half in the cookie, the other named by the page. */
+  const half = (token: string) => token.slice(0, -22)
+  const key = (token: string) => ({ 'X-Mindeck-Key': token.slice(-22) })
 
-  it('pairing from the web UI sets an HttpOnly SameSite=Strict cookie on /api — the token never reaches the page', async () => {
+  it('pairing from the web UI sets an HttpOnly SameSite=Strict cookie on /api — the page gets only its half of the token', async () => {
     const { base, auth, http } = await startHttp()
     const name = `mindeck_${http.port}`
     const own = { ...json, Origin: base }
     let { code } = await auth.createPairingCode()
     const res = await post(`${base}/api/pair`, own, { code, name: 'Firefox · Linux', cookie: true })
     const body = (await res.json()) as { data: Record<string, unknown> }
-    expect(body).toEqual({ ok: true, data: { device: expect.objectContaining({ name: 'Firefox · Linux' }) } })
-    expect(JSON.stringify(body)).not.toContain('mindeck_') // no token in the answer
+    expect(body).toEqual({ ok: true, data: { device: expect.objectContaining({ name: 'Firefox · Linux' }), key: expect.stringMatching(/^[\w-]{22}$/) } })
+    expect(JSON.stringify(body)).not.toContain('mindeck_') // only its half of the token in the answer
     const cookie = setCookie(res)
     expect(cookie).toMatch(new RegExp(`^${name}=mindeck_[A-Za-z0-9_-]+; Path=/api; HttpOnly; SameSite=Strict; Max-Age=34560000$`))
     // Plain HTTP (this computer): no Secure flag; "don't stay paired": a session cookie.
@@ -540,7 +543,7 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
 
     // Calls riding on the cookie: only from the web UI, only as JSON.
     const token = (await auth.pair((await auth.createPairingCode()).code, 'browser')).token
-    const jar = { Cookie: `other=1; mindeck_${http.port}=${token}` }
+    const jar = { Cookie: `other=1; mindeck_${http.port}=${half(token)}`, ...key(token) }
     const call = (headers: Record<string, string>) => post(`${base}/api/rpc/app:info`, { ...jar, ...headers }, null)
     expect(await (await call({ ...json, Origin: base })).json()).toMatchObject({ ok: true, data: { transport: 'remote', deviceId: expect.any(String) } })
     expect((await call({ ...json, 'Sec-Fetch-Site': 'same-origin' })).status).toBe(200)
@@ -556,12 +559,12 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
       Object.defineProperty(socket, 'remoteAddress', { get: () => '192.168.1.50' })
       accept(socket, ...rest)
     }
-    const fromLan = await raw(http.port, `POST /api/rpc/app:info HTTP/1.1\r\nHost: 127.0.0.1:${http.port}\r\nOrigin: https://mindeck.example.com\r\nX-Forwarded-Host: mindeck.example.com\r\nContent-Type: application/json\r\nCookie: mindeck_${http.port}=${token}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull`)
+    const fromLan = await raw(http.port, `POST /api/rpc/app:info HTTP/1.1\r\nHost: 127.0.0.1:${http.port}\r\nOrigin: https://mindeck.example.com\r\nX-Forwarded-Host: mindeck.example.com\r\nContent-Type: application/json\r\nCookie: mindeck_${http.port}=${half(token)}\r\nX-Mindeck-Key: ${key(token)['X-Mindeck-Key']}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull`)
     expect(fromLan).toMatch(/^HTTP\/1\.1 403 /)
     internals.accept = accept
     for (const headers of attempts) expect((await call(headers)).status, JSON.stringify(headers)).toBe(403)
     expect((await call({ Origin: base })).status).toBe(415) // fetch says text/plain
-    const bare = await raw(http.port, `POST /api/rpc/app:info HTTP/1.1\r\nHost: 127.0.0.1:${http.port}\r\nOrigin: ${base}\r\nCookie: mindeck_${http.port}=${token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`)
+    const bare = await raw(http.port, `POST /api/rpc/app:info HTTP/1.1\r\nHost: 127.0.0.1:${http.port}\r\nOrigin: ${base}\r\nCookie: mindeck_${http.port}=${half(token)}\r\nX-Mindeck-Key: ${key(token)['X-Mindeck-Key']}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`)
     expect(bare).toMatch(/^HTTP\/1\.1 415 /) // no type at all
     expect((await call({ 'Content-Type': 'application/jsonp', Origin: base })).status).toBe(415)
     expect((await call({ 'Content-Type': 'application/json; charset=utf-8', Origin: base })).status).toBe(200)
@@ -569,15 +572,28 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
     const viaBearer = await post(`${base}/api/rpc/app:info`, { Authorization: `Bearer ${await startToken(auth)}`, Cookie: `mindeck_${http.port}=${token}` }, null)
     expect(viaBearer.status).toBe(200)
     // Another core's cookie (another port) means nothing here.
-    expect((await post(`${base}/api/rpc/app:info`, { ...json, Origin: base, Cookie: `mindeck_1=${token}` }, null)).status).toBe(401)
+    expect((await post(`${base}/api/rpc/app:info`, { ...json, Origin: base, Cookie: `mindeck_1=${half(token)}`, ...key(token) }, null)).status).toBe(401)
     expect((await post(`${base}/api/rpc/app:info`, { ...json, Origin: base, Cookie: `mindeck_${http.port}=` }, null)).status).toBe(401)
+  })
+
+  it('the cookie alone is worth nothing: another server on this host gets it too (ports share cookies)', async () => {
+    const { base, auth, http } = await startHttp()
+    const { token } = await auth.pair((await auth.createPairingCode()).code, 'browser')
+    // What a dev server on another port could do with it: say it is the web UI — without the page's half.
+    const call = (cookie: string, more: Record<string, string> = {}) => post(`${base}/api/rpc/app:info`, { ...json, Origin: base, Cookie: `mindeck_${http.port}=${cookie}`, ...more }, null)
+    expect((await call(half(token), key(token))).status).toBe(200)
+    expect((await call(half(token))).status).toBe(401)
+    expect((await call(half(token), { 'X-Mindeck-Key': 'x'.repeat(22) })).status).toBe(401)
+    expect((await call(half(token), { 'X-Mindeck-Key': '' })).status).toBe(401)
+    expect((await call(half(token), { Authorization: `Bearer ${half(token)}` })).status).toBe(401)
+    expect((await call(token)).status).toBe(401) // a whole token in the cookie (from before) counts no more
   })
 
   it('a cookie whose device was removed (or expired) answers 401 and is deleted', async () => {
     const { base, auth, http } = await startHttp()
     const { token, device } = await auth.pair((await auth.createPairingCode()).code, 'browser')
     await auth.revoke(device.id)
-    const res = await post(`${base}/api/rpc/app:info`, { ...json, Origin: base, Cookie: `mindeck_${http.port}=${token}` }, null)
+    const res = await post(`${base}/api/rpc/app:info`, { ...json, Origin: base, Cookie: `mindeck_${http.port}=${half(token)}`, ...key(token) }, null)
     expect(res.status).toBe(401)
     expect(setCookie(res)).toBe(`mindeck_${http.port}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0`)
     // A wrong Bearer token deletes nothing (it is no cookie).
@@ -588,15 +604,15 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
     const { base, auth, http, hub } = await startHttp()
     const { token, device } = await auth.pair((await auth.createPairingCode()).code, 'browser')
     const wsUrl = `${base.replace('http', 'ws')}/api/events`
-    const open = (headers: Record<string, string>) =>
+    const open = (headers: Record<string, string>, protocols = ['mindeck', `mindeck.key.${token.slice(-22)}`]) =>
       new Promise<{ ws: WebSocket; messages: unknown[] }>((resolve, reject) => {
-        const ws = new WebSocket(wsUrl, ['mindeck'], { headers })
+        const ws = new WebSocket(wsUrl, protocols, { headers })
         const messages: unknown[] = []
         ws.on('message', (data) => messages.push(JSON.parse(String(data))))
         ws.once('open', () => resolve({ ws, messages }))
         ws.once('error', reject)
       })
-    const jar = `mindeck_${http.port}=${token}`
+    const jar = `mindeck_${http.port}=${half(token)}`
     const { messages } = await open({ Cookie: jar, Origin: base })
     await tick(20)
     hub.publish('memory:changed', { paths: ['a.md'] })
@@ -608,6 +624,8 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
     // Cross-site WebSocket hijacking: another page's socket gets nothing.
     await expect(open({ Cookie: jar, Origin: 'http://evil.example' })).rejects.toThrow('403')
     await expect(open({ Cookie: jar })).rejects.toThrow('403')
+    // The cookie without the page's half.
+    await expect(open({ Cookie: jar, Origin: base }, ['mindeck'])).rejects.toThrow('401')
     // A cookie the core no longer knows: 401, and it is deleted.
     const answer = await raw(http.port, `GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:${http.port}\r\nOrigin: ${base}\r\nCookie: mindeck_${http.port}=mindeck_gone\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.from('0123456789abcdef').toString('base64')}\r\nSec-WebSocket-Protocol: mindeck\r\n\r\n`)
     expect(answer).toMatch(/^HTTP\/1\.1 401 Unauthorized\r\nSet-Cookie: mindeck_\d+=; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=0\r\n/)
@@ -617,9 +635,9 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
     const { base, token, device, http } = await startHttp()
     const own = { ...json, Origin: base, Authorization: `Bearer ${token}` }
     const res = await post(`${base}/api/session`, own, { remember: true })
-    expect(await res.json()).toEqual({ ok: true, data: { device: expect.objectContaining({ id: device.id }) } })
-    expect(setCookie(res)).toBe(`mindeck_${http.port}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=34560000`)
-    expect(setCookie(await post(`${base}/api/session`, own, { remember: false }))).toBe(`mindeck_${http.port}=${token}; Path=/api; HttpOnly; SameSite=Strict`)
+    expect(await res.json()).toEqual({ ok: true, data: { device: expect.objectContaining({ id: device.id }), key: token.slice(-22) } })
+    expect(setCookie(res)).toBe(`mindeck_${http.port}=${half(token)}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=34560000`)
+    expect(setCookie(await post(`${base}/api/session`, own, { remember: false }))).toBe(`mindeck_${http.port}=${half(token)}; Path=/api; HttpOnly; SameSite=Strict`)
     expect(setCookie(await post(`${base}/api/session`, own))).toContain('Max-Age=34560000')
     expect((await post(`${base}/api/session`, { ...json, Origin: base }, {})).status).toBe(401) // no token to hand over
     expect((await post(`${base}/api/session`, { ...own, Authorization: 'Bearer mindeck_wrong' }, {})).status).toBe(401)
@@ -630,9 +648,9 @@ describe('HttpServer — the web UI’s browser session (FE-SEC-03)', () => {
   it('signing out removes the device on the core and deletes the cookie', async () => {
     const { base, auth, http } = await startHttp()
     const { token, device } = await auth.pair((await auth.createPairingCode()).code, 'browser')
-    const jar = { Cookie: `mindeck_${http.port}=${token}` }
+    const jar = { Cookie: `mindeck_${http.port}=${half(token)}`, ...key(token) }
     const socket = await new Promise<WebSocket>((resolve) => {
-      const ws = new WebSocket(`${base.replace('http', 'ws')}/api/events`, ['mindeck'], { headers: { ...jar, Origin: base } })
+      const ws = new WebSocket(`${base.replace('http', 'ws')}/api/events`, ['mindeck', `mindeck.key.${token.slice(-22)}`], { headers: { ...jar, Origin: base } })
       ws.once('open', () => resolve(ws))
     })
     const closed = new Promise<number>((r) => socket.once('close', (code) => r(code)))
@@ -909,7 +927,8 @@ describe('HttpServer — events socket', () => {
     // Inline edits are the asking device's code.
     hub.publish('ai:inlineDelta', { requestId: 'q', text: 'desktop' })
     hub.publish('ai:inlineDelta', { requestId: 'q', text: 'mine', device: device.id })
-    await tick(80)
+    await vi.waitFor(() => expect(messages.length).toBeGreaterThan(3))
+    await tick(20) // and nothing after them
     expect(messages.slice(1)).toEqual([
       { channel: 'agents:message', payload: { sessionId: 'shared', message: {} }, seq: 1 },
       { channel: 'liveServer:changed', payload: [{ projectId: 'shared' }], seq: 2 },

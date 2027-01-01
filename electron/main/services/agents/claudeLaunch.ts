@@ -24,6 +24,8 @@ export const MEMORY_READ_TOOLS = ['mcp__mindeck__memory_search', 'mcp__mindeck__
 export const MCP_BROWSER_READ_TOOLS = ['mcp__mindeck__browser_tabs', 'mcp__mindeck__browser_snapshot', 'mcp__mindeck__browser_read', 'mcp__mindeck__browser_screenshot', 'mcp__mindeck__browser_console']
 /** So does reading a terminal: only the ones an agent started a command in. */
 export const MCP_TERMINAL_READ_TOOLS = ['mcp__mindeck__terminal_read']
+/** Offered only where the user turned mail on for Claude Code: that was the yes. */
+export const MCP_MAIL_READ_TOOLS = ['mcp__mindeck__mail_search', 'mcp__mindeck__mail_read']
 /** And marking its progress on the plan Mindeck shows: it changes nothing but that. */
 export const MCP_PLAN_TOOLS = [PLAN_TOOL_KEY]
 
@@ -98,10 +100,11 @@ export function claudeArgs(input: LaunchInput): string[] {
     ...MEMORY_READ_TOOLS,
     ...MCP_BROWSER_READ_TOOLS,
     ...MCP_TERMINAL_READ_TOOLS,
+    ...MCP_MAIL_READ_TOOLS,
     ...MCP_PLAN_TOOLS
   ]
   // `--allowedTools` takes several values: the prompt must not be read as one more.
-  if (input.prompt && !input.resume) args.push('--', input.prompt)
+  if (input.prompt) args.push('--', input.prompt)
   return args
 }
 

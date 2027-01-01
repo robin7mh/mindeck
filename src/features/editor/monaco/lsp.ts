@@ -1,6 +1,6 @@
 import { ipc, onEvent } from '@shared/ipc/client'
 import type { LspDiagnostic, LspFileEdits, LspRange, LspSymbol, LspTextEdit } from '@shared/types/lsp'
-import { LANGUAGES as SERVED_LANGUAGES } from '@shared/types/languages'
+import { COMPANION_MONACO, LANGUAGES as SERVED_LANGUAGES } from '@shared/types/languages'
 import { monaco } from './setup'
 import { fileOf } from './uri'
 import { bufferText, tabKey, useEditor } from '../store'
@@ -11,8 +11,12 @@ type File = { projectId: string; path: string }
 export { fileOf }
 type Model = monaco.editor.ITextModel
 
-/** Monaco languages with a language service: TypeScript / JavaScript (tsserver) and every registry language. */
-const LANGUAGES = ['typescript', 'javascript', ...SERVED_LANGUAGES.flatMap((l) => l.monaco)]
+/** Monaco languages with a language service: TypeScript / JavaScript (tsserver), every registry language, and those only Tailwind's server adds to. */
+const LANGUAGES = ['typescript', 'javascript', ...SERVED_LANGUAGES.flatMap((l) => l.monaco), ...COMPANION_MONACO]
+/** This many suggestions are a list cut short: ask again as the word grows. */
+const CUT_SHORT = 1000
+/** The cursor stands in a class list (`class="flex |"`): there a space begins the next class. */
+const IN_CLASSES = /\bclass(?:Name|:list)?\s*=\s*(?:\{\s*)?(["'`])(?:(?!\1).)*$/
 const OWNER = 'lsp'
 /** Edits reach the server this long after the last keystroke (queries send them at once). */
 const SYNC_MS = 250
@@ -324,8 +328,9 @@ export function setupLsp(): void {
     })
 
     monaco.languages.registerCompletionItemProvider(language, {
-      triggerCharacters: ['.', '"', "'", '`', '/', '@', '<', '#'],
+      triggerCharacters: ['.', '"', "'", '`', '/', '@', '<', '#', ' '],
       async provideCompletionItems(model, position, context) {
+        if (context.triggerCharacter === ' ' && !IN_CLASSES.test(model.getLineContent(position.lineNumber).slice(0, position.column - 1))) return { suggestions: [] }
         const file = await ready(model)
         if (!file) return { suggestions: [] }
         const where = at(model, position)
@@ -333,6 +338,7 @@ export function setupLsp(): void {
         const word = model.getWordUntilPosition(position)
         const fallback = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn)
         return {
+          incomplete: entries.length >= CUT_SHORT || undefined,
           suggestions: entries.map((e) => {
             const item: monaco.languages.CompletionItem = {
               label: e.source || e.detail ? { label: e.name, description: e.source ?? e.detail } : e.name,

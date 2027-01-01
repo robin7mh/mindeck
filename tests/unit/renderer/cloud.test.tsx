@@ -6,6 +6,7 @@ import { cloudError, formatDuration, useCloud } from '@/features/cloud/store'
 import { CloudNotice, SignInForm } from '@/features/cloud/components/CloudForms'
 import { CloudScreen, LicenseGate } from '@/features/cloud/components/LicenseGate'
 import { OfflineChip } from '@/features/cloud/components/OfflineChip'
+import { TrialChip } from '@/features/cloud/components/TrialChip'
 import { useWorkspace } from '@/features/workspace/store'
 import { AccountView } from '@/features/account/components/AccountView'
 import { SideNavigation } from '@/components/nav/SideNavigation'
@@ -358,6 +359,26 @@ describe('CloudScreen', () => {
     expect(screen.getByText('Zahlung angefochten – Lizenz pausiert')).toBeInTheDocument()
   })
 
+  it('offers a way on when no answer about the license comes', async () => {
+    vi.useFakeTimers()
+    try {
+      const bridge = installBridge({ 'cloud:refresh': () => locked('checking'), 'cloud:logout': () => locked('signed_out') })
+      show(locked('checking'))
+      act(() => void vi.advanceTimersByTime(9_900))
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      act(() => void vi.advanceTimersByTime(200))
+      expect(screen.getByText('No answer about your license')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      expect(bridge.invoke).toHaveBeenCalledWith('cloud:refresh', undefined)
+      await act(async () => {})
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      expect(bridge.invoke).toHaveBeenCalledWith('cloud:logout', undefined)
+      await act(async () => {})
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('waits while checking; keeps buttons off while busy; works without a known account', () => {
     installBridge()
     const { rerender } = show(locked('checking'))
@@ -486,6 +507,31 @@ describe('OfflineChip', () => {
     act(() => useCloud.setState({ status: status({ offlineUntil: '2026-10-27T12:00:00.000Z' }) }))
     expect(screen.getByRole('button', { name: 'Offline-Lizenz endet in 10 Tagen' })).toBeInTheDocument()
     vi.useRealTimers()
+  })
+})
+
+describe('TrialChip', () => {
+  it('counts down the trial’s last hour, the last 15 minutes in red, and opens the profile', () => {
+    const left = (trialRemainingSeconds: number, over: Partial<CloudStatus> = {}) =>
+      act(() => useCloud.setState({ status: status({ enforced: true, allowed: true, state: 'active', license: { ...TRIAL, trialRemainingSeconds }, ...over }) }))
+    const { container } = render(<TrialChip />)
+    expect(container).toBeEmptyDOMElement()
+    left(3_601)
+    expect(container).toBeEmptyDOMElement()
+    left(3_600)
+    const chip = screen.getByRole('button', { name: '1 h 0 min of trial left' })
+    expect(chip.className).toContain('text-amber')
+    const show = vi.spyOn(useWorkspace.getState(), 'show')
+    fireEvent.click(chip)
+    expect(show).toHaveBeenCalledWith('account')
+    left(900)
+    expect(screen.getByRole('button').className).toContain('text-danger')
+    left(900, { license: { ...LIFETIME, trialRemainingSeconds: 0 } })
+    expect(container).toBeEmptyDOMElement()
+    left(0, { allowed: false }) // the gate says it
+    expect(container).toBeEmptyDOMElement()
+    left(60, { enforced: false }) // a dev build
+    expect(container).toBeEmptyDOMElement()
   })
 })
 

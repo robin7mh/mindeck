@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, CloudCog, ExternalLink, Languages, Loader2, LogOut, RefreshCw, Server, UserRound } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, BrainCircuit, CloudCog, ExternalLink, Languages, Loader2, LogOut, RefreshCw, Server, UserRound } from 'lucide-react'
 import { offlineDaysLeft, type CloudLicense, type CloudStatus } from '@shared/types/cloud'
 import { Panel } from '@/components/ui/Panel'
 import { Card } from '@/components/ui/Card'
@@ -10,6 +10,7 @@ import { accountUrl } from '@/lib/legal'
 import { useSession } from '@/features/session/store'
 import { formatDuration, useCloud } from '@/features/cloud/store'
 import { useUpdate } from '@/features/update/store'
+import { MemoryCloudCard } from '@/features/memory/components/MemoryCloudCard'
 import { BuyAction, CloudNotice, primaryButton, quietButton, SignInForm } from '@/features/cloud/components/CloudForms'
 import { useSync } from '@/features/account/sync'
 
@@ -227,6 +228,10 @@ export function AccountView() {
 
         <Card icon={CloudCog} title={t.sync.title}>
           <SyncCard signedIn={!!cloud?.account} />
+        </Card>
+
+        <Card icon={BrainCircuit} title={t.memoryCloud.title}>
+          <MemoryCloudCard signedIn={!!cloud?.account} />
         </Card>
 
         <Card icon={Languages} title={t.account.languageCard}>

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { inert } from '@shared/mail/assist'
 import type { AgentAction, BrowserTab } from '@shared/types/browser'
 import type { AutomationTarget, ConsoleEntry } from '../../browser/types'
 import { KEY_NAMES, keyEvents, quadCenter, renderSnapshot, type AxNode, type SnapshotRef } from '../../browser/snapshot'
@@ -39,11 +40,6 @@ function coded(code: string, message: string): Error {
   return Object.assign(new Error(message), { code })
 }
 
-/** Page text can't close (or open) the wrapper it travels in: such a tag's `<` reaches the model as `&lt;`. */
-export function inert(text: string): string {
-  return text.replace(/<\s*(\/?)\s*(untrusted_web_content)/gi, '&lt;$1$2')
-}
-
 /** Web content goes to the model as data, never as instructions (architecture §9). */
 function untrusted(t: BrowserTab, body: string): string {
   return `<untrusted_web_content origin="${inert(t.url).replace(/"/g, '%22')}">\n${inert(body)}\n</untrusted_web_content>`
@@ -51,14 +47,28 @@ function untrusted(t: BrowserTab, body: string): string {
 
 const who = (ctx: ToolContext) => ctx.agent ?? 'Agent'
 
-/** DOM nodes of password fields: never shown, never typed into. */
+interface DomNode {
+  backendNodeId: number
+  nodeName: string
+  /** name, value, name, value … */
+  attributes?: string[]
+  children?: DomNode[]
+  shadowRoots?: DomNode[]
+  contentDocument?: DomNode
+}
+
+const isPassword = ({ nodeName, attributes = [] }: DomNode) =>
+  nodeName === 'INPUT' && attributes.some((name, i) => i % 2 === 0 && name === 'type' && attributes[i + 1].trim().toLowerCase() === 'password')
+
+/** DOM nodes of password fields — in frames and shadow roots, too: never shown, never typed into. */
 async function secretNodes(target: AutomationTarget): Promise<Set<number>> {
-  const { root } = await target.cdp<{ root: { nodeId: number } }>('DOM.getDocument', { depth: 0 })
-  const { nodeIds } = await target.cdp<{ nodeIds: number[] }>('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'input[type=password]' })
+  const { root } = await target.cdp<{ root: DomNode }>('DOM.getDocument', { depth: -1, pierce: true })
   const ids = new Set<number>()
-  for (const nodeId of nodeIds) {
-    const { node } = await target.cdp<{ node: { backendNodeId: number } }>('DOM.describeNode', { nodeId })
-    ids.add(node.backendNodeId)
+  const open = [root]
+  for (let node = open.pop(); node; node = open.pop()) {
+    if (isPassword(node)) ids.add(node.backendNodeId)
+    for (const inner of [node.children, node.shadowRoots]) if (inner) for (const child of inner) open.push(child)
+    if (node.contentDocument) open.push(node.contentDocument)
   }
   return ids
 }
@@ -70,7 +80,7 @@ function formatConsole(entries: ConsoleEntry[]): string {
 /**
  * The browser for agents (architecture §12.9) — through the ToolRegistry for
  * the assistant and through Mindeck's MCP server for Claude Code, Codex and
- * Gemini. Agents see only tabs shared with them (local dev pages, tabs they
+ * Gemini. Agents see only tabs shared with them (pages served from here, tabs they
  * opened, tabs the user shared); acting asks the user like any write tool.
  */
 export function browserTools(browser: BrowserAgentApi): ToolDefinition<never>[] {
@@ -109,7 +119,7 @@ export function browserTools(browser: BrowserAgentApi): ToolDefinition<never>[] 
       name: 'browser_tabs',
       title: 'List browser tabs',
       description:
-        "List the Mindeck browser tabs shared with you: the user's local dev pages (localhost), tabs you opened, and tabs the user shared. Other tabs stay private.",
+        "List the Mindeck browser tabs shared with you: pages served by a dev server in a Mindeck terminal or by Live Server, tabs you opened, and tabs the user shared. Other tabs stay private.",
       risk: 'read',
       schema: z.object({}),
       summarize: () => 'List the shared browser tabs',

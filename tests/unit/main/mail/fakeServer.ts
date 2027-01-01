@@ -1,7 +1,7 @@
 // An IMAP server in memory, as far as MailSession sees one: folders with UIDVALIDITY, UIDs,
 // flags and CONDSTORE mod-sequences; sessions that can be dropped; any command made to fail once.
 import type { MailFolderRole, MailServer } from '@shared/types/mail'
-import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFlags, RemoteFolder, SmtpEnvelope } from '../../../../electron/main/services/mail/types'
+import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFlags, RemoteFolder, SmtpEnvelope } from '@shared/mail/types'
 
 interface Stored {
   env: RemoteEnvelope
@@ -20,7 +20,7 @@ export interface FakeFolder {
   messages: Map<number, Stored>
 }
 
-type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'append' | 'expunge' | 'watch' | 'settle' | 'send'
+type Command = 'connect' | 'folders' | 'open' | 'search' | 'envelopes' | 'flags' | 'source' | 'setFlags' | 'move' | 'create' | 'append' | 'expunge' | 'watch' | 'settle' | 'ping' | 'send'
 
 /** A mail the SMTP side took. */
 export interface SentMail {
@@ -40,9 +40,13 @@ export class FakeMailServer {
   sessions: FakeSession[] = []
   gmail = false
   condstore = true
+  /** Folders can be made only below this (`INBOX.`: a server that keeps everything there). */
+  root = ''
   /** APPEND tells the new UID (UIDPLUS). */
   uidplus = true
   password = 'pw'
+  /** What a sign-in with a provider gives (XOAUTH2). */
+  accessToken = 'token'
   /** What was sent through SMTP. */
   sent: SentMail[] = []
   username = 'max@example.com'
@@ -118,25 +122,30 @@ export class FakeMailServer {
     }
   }
 
+  private knows(creds: MailCredentials): boolean {
+    return creds.accessToken === undefined ? creds.password === this.password : creds.accessToken === this.accessToken
+  }
+
   transport(): MailTransport & { smtp: MailCredentials[] } {
     const smtp: MailCredentials[] = []
     return {
       smtp,
       connect: async (_server: MailServer, creds: MailCredentials) => {
         await this.step('connect')
-        if (creds.password !== this.password || creds.username !== this.username) throw Object.assign(new Error('Invalid credentials'), { authenticationFailed: true, responseText: 'Invalid credentials (Failure)' })
+        if (!this.knows(creds) || creds.username !== this.username) throw Object.assign(new Error('Invalid credentials'), { authenticationFailed: true, responseText: 'Invalid credentials (Failure)' })
         const session = new FakeSession(this)
         this.sessions.push(session)
         return session
       },
       verifySmtp: async (_server: MailServer, creds: MailCredentials) => {
         smtp.push(creds)
-        if (creds.password !== this.password) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
+        if (!this.knows(creds)) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
       },
       send: async (server: MailServer, creds: MailCredentials, envelope: SmtpEnvelope, raw: Buffer) => {
         await this.step('send', envelope.to.join(','))
-        if (creds.password !== this.password) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
+        if (!this.knows(creds)) throw Object.assign(new Error('535 Authentication failed'), { code: 'EAUTH', response: '535 Authentication failed' })
         this.sent.push({ server, envelope, raw })
+        return []
       }
     }
   }
@@ -271,6 +280,16 @@ export class FakeSession implements MailSession {
     }
   }
 
+  async create(path: string): Promise<string> {
+    await this.server.step('create', path)
+    this.alive()
+    if (!path.startsWith(this.server.root)) throw Object.assign(new Error('NO'), { responseText: 'Invalid mailbox name.' })
+    const delimiter = [...this.server.folders.values()][0].delimiter
+    const roles: Record<string, MailFolderRole> = { Sent: 'sent', Drafts: 'drafts', Trash: 'trash', Archive: 'archive' }
+    this.server.folders.set(path, { path, role: roles[path.slice(this.server.root.length)], selectable: true, delimiter, uidValidity: '1', next: 1, modseq: 1, messages: new Map() })
+    return path
+  }
+
   async append(path: string, raw: Buffer, flags: string[]): Promise<number | undefined> {
     await this.server.step('append', `${path} ${flags.join(',')}`)
     this.alive()
@@ -296,7 +315,16 @@ export class FakeSession implements MailSession {
     await this.server.step('settle')
   }
 
+  async ping(): Promise<void> {
+    await this.server.step('ping')
+    this.alive()
+  }
+
   async close(): Promise<void> {
     this.drop()
+  }
+
+  abort(err: Error): void {
+    this.drop(err)
   }
 }

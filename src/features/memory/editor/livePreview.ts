@@ -1,7 +1,7 @@
 import { Facet, StateEffect, type EditorState, type Range } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
-import { isImageTarget } from '@shared/types/memory'
+import { isAudioTarget, isImageTarget } from '@shared/types/memory'
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
 
@@ -17,7 +17,7 @@ type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
 export interface LiveHooks {
   /** Is there a note behind this link target? (Unresolved links look different.) */
   resolves(target: string): boolean
-  /** A picture from the vault as a data: URL; null when there is none. */
+  /** A picture or recording from the vault as a data: URL; null when there is none. */
   image(target: string): Promise<string | null>
   /** Follow a `[[link]]`. */
   openNote(target: string): void
@@ -108,6 +108,41 @@ class ImageWidget extends WidgetType {
         }
       })
     return wrap
+  }
+}
+
+/** A recording (`![[memo.m4a]]`): a player in the line. */
+class AudioWidget extends WidgetType {
+  constructor(readonly target: string) {
+    super()
+  }
+  eq(other: AudioWidget) {
+    return other.target === this.target
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement('span')
+    wrap.className = 'cm-md-embed'
+    const player = document.createElement('audio')
+    player.controls = true
+    player.title = this.target
+    wrap.append(player)
+    void view.state
+      .facet(liveHooks)
+      .image(this.target)
+      .catch(() => null)
+      .then((url) => {
+        if (url) {
+          player.src = url
+          return
+        }
+        wrap.classList.add('cm-md-embed-missing')
+        wrap.textContent = this.target
+      })
+    return wrap
+  }
+  /** Its buttons are its own: a click there doesn't open the Markdown. */
+  ignoreEvent() {
+    return true
   }
 }
 
@@ -253,6 +288,10 @@ export function decorate(state: EditorState, from: number, to: number): Range<De
             // `![[bild.png|300]]`: the number is the width.
             const width = alias ? Number(text(alias).slice(1)) || undefined : undefined
             out.push(Decoration.replace({ widget: new ImageWidget(goal, goal, width) }).range(node.from, node.to))
+            return false
+          }
+          if (name === 'WikiEmbed' && isAudioTarget(goal)) {
+            if (!isActive) out.push(Decoration.replace({ widget: new AudioWidget(goal) }).range(node.from, node.to))
             return false
           }
           const cls = hooks.resolves(goal) ? 'cm-md-wikilink' : 'cm-md-wikilink cm-md-unresolved'

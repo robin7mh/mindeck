@@ -4,16 +4,34 @@
 
 <a id="deutsch"></a>
 
-Eine hochwertige, dunkle, futuristische **Desktop-App**: ein Command Center im Jarvis-Stil für
-deine Projekte, deine Coding-Agenten und dein Wissen. Sie folgt dem *Prinzip* von
-Sci-Fi-Terminal-Oberflächen (Terminal · System-Telemetrie · HUD-Panels) und ist **kein** Klon
-eines bestehenden Tools.
+**Ein Fenster für deine ganze Arbeit am Code.** Mindeck vereint Coding-Agenten, Editor, Terminal,
+Browser, Dateien, Notizen, Passwörter und E-Mail in einer App. Vom Handy aus arbeitest du weiter,
+wenn du nicht am Rechner sitzt.
 
-> Schon heute echt: ein Agent-Cockpit für die Coding-Agenten, die du ohnehin nutzt (Claude Code
-> mit deinem eigenen Abo, Codex und Gemini), ein Editor wie VS Code, ein Obsidian-kompatibler
-> Gedächtnis-Vault mit Graph, Projekte mit Strukturkontext, echte Shells und Live-Telemetrie. Das
-> läuft auf dem Desktop, im Browser und über eine Netzwerk-API für die kommende Mobile-App. Siehe
-> [`Mindeck_ARCHITECTURE.md`](Mindeck_ARCHITECTURE.md) und die API-Referenz [`docs/API.md`](docs/API.md).
+- **Agenten:** Claude Code, Codex und Gemini CLI mit deinem eigenen Konto. Sie fragen, bevor sie
+  etwas ändern, und du prüfst jede Änderung als Diff.
+- **Editor und Terminal:** ein Editor auf der Basis von Monaco mit Git, Debugger und Tests, dazu
+  echte Shells.
+- **Browser:** Tabs, Profile, Werbeblocker und ein Passwort-Manager. Agenten sehen nur Tabs, die du
+  freigibst.
+- **Gedächtnis:** Markdown-Notizen in einem Obsidian-kompatiblen Ordner auf deinem Rechner.
+- **Fernzugriff:** Handy oder Browser koppeln, Terminal und Agenten unterwegs steuern.
+
+## Installieren
+
+| | |
+|---|---|
+| **Laden** | [mindeck.de](https://mindeck.de), sobald die erste Version veröffentlicht ist |
+| **Systeme** | macOS zuerst; Windows und Linux folgen |
+| **Testen** | 7 Stunden Nutzungszeit kostenlos, nur mit einem Mindeck-Konto |
+| **Hilfe** | support@mindeck.de |
+
+Deine Projekte, Notizen und Passwörter bleiben auf deinem Rechner. Was die Cloud speichert, steht in
+der [Datenschutzerklärung](https://mindeck.de/privacy).
+
+Ab hier geht es um den Quellcode. Mehr dazu in
+[`Mindeck_ARCHITECTURE.md`](Mindeck_ARCHITECTURE.md) und in der API-Referenz
+[`docs/API.md`](docs/API.md).
 
 ## Stack
 
@@ -88,7 +106,7 @@ ins Terminal gehört (tmux, eine Begrüßung).
 Zum Starten öffnest du *New chat* und wählst Agent und Projekt. Optional gibst du gleich die
 erste Nachricht mit und setzt das Häkchen bei *Own working folder*. Jede Sitzung ist ein Chat:
 
-- **Freigaben** erscheinen im Chat, im Command Deck und als Mitteilung, wenn Mindeck im Hintergrund
+- **Freigaben** erscheinen im Chat, über jedem Modul und als Mitteilung, wenn Mindeck im Hintergrund
   ist. Befehle werden jedes Mal gefragt; Datei- und Gedächtnis-Werkzeuge kannst du dauerhaft
   erlauben.
 - **Changes** zeigt, was der Agent seit Sitzungsbeginn geändert hat. Jede Änderung öffnet sich als
@@ -179,7 +197,7 @@ npm run test:all         # Typecheck + Abdeckung + E2E: das, was CI bei einem Pu
 | Workflow | Läuft bei | Macht |
 | --- | --- | --- |
 | `ci.yml` | jedem Pull Request (und manuell) | Typecheck · Unit-Tests mit 100-%-Schwelle (Bericht als Artefakt) · E2E (Electron, Web-UI + Core) · Docker-Image-Build |
-| `cd.yml` | Push auf `main`/`develop` (Merges), Tags `v*` (Releases) | **keine Tests**: baut das Core-Image (API + Web-UI) und pusht es nach `ghcr.io/robin7mh/mindeck` (`:develop`, `:main`, `:sha-…`; bei einem Tag zusätzlich `:1.2.3`, ohne Vorabversion auch `:latest`) — das GitHub-Release eines Tags kommt allein aus `release.yml` |
+| `cd.yml` | Push auf `main`/`develop` (Merges), Tags `v*` (Releases) | Typecheck und Unit-Tests, dann baut es das Core-Image (API + Web-UI) und pusht es nach `ghcr.io/robin7mh/mindeck` (`:develop`, `:main`, `:sha-…`; bei einem Tag zusätzlich `:1.2.3`, ohne Vorabversion auch `:latest`) — das GitHub-Release eines Tags kommt allein aus `release.yml` |
 
 Release: `git tag v0.2.0 && git push origin v0.2.0`.
 
@@ -209,7 +227,6 @@ Jede App bekommt ihr eigenes Dockerfile, CI und CD laufen pro Workspace.
 | Obere Leiste | `TopStatusBar` | Codename, Live-Uhr und Modus/Laufzeit/Verbindung. Native Fensterknöpfe unter macOS, eigene unter Windows/Linux. Ziehbarer Bereich. |
 | Linke Leiste | `SideNavigation` | Core · Editor · Terminal · Projects · Memory · Agents · System · Settings, dazu der verbundene Core. Bei schmalen Fenstern nur Icons. |
 | Mitte | das aktive Modul | Siehe [Module](#module) unten. |
-| Unten | `BottomDashboard` | *Command Deck*: laufende Agent-Sitzungen (öffnen / beenden), wartende Freigaben, Live-Aktivität. |
 | Overlay | `ApprovalToasts` | Ein Agent, der auf eine Freigabe wartet, ist in jedem Modul sichtbar. |
 
 ### Module
@@ -246,14 +263,6 @@ Jede App bekommt ihr eigenes Dockerfile, CI und CD laufen pro Workspace.
   Terminal → Hover-Glows → gleitende Navigationsmarke. Alles dezent und bei
   `prefers-reduced-motion` abgeschaltet.
 
-### Noch nicht gebaut
-
-- die Mobile-App selbst
-- P5 Gedächtnis-Pipeline, P10 Files, P11 Automations, P13 Embeddings
-- Auslieferung: Installer, Signierung, Auto-Update
-
-Siehe §12.4 im Architekturdokument.
-
 ## Projektstruktur
 
 ```
@@ -288,15 +297,32 @@ in React Native.
 
 <a id="english"></a>
 
-A premium, dark, futuristic **desktop app**: a Jarvis-style command center for your projects,
-your coding agents and your knowledge. It follows the *principle* of sci-fi terminal UIs
-(terminal · system telemetry · HUD panels) and is **not** a clone of any existing tool.
+**One window for all your work on code.** Mindeck brings coding agents, editor, terminal, browser,
+files, notes, passwords and e-mail together in one app. From your phone you keep working when you
+are away from the computer.
 
-> Real today: an agent cockpit for the coding agents you already use (Claude Code on your own
-> plan, Codex and Gemini), a VS Code–style editor, an Obsidian-compatible memory vault with graph,
-> projects with structural context, real shells and live system telemetry. It runs on the
-> desktop, in the browser, and over a network API for the coming mobile app. See
-> [`Mindeck_ARCHITECTURE.md`](Mindeck_ARCHITECTURE.md) and the API reference [`docs/API.md`](docs/API.md).
+- **Agents:** Claude Code, Codex and Gemini CLI with your own account. They ask before they change
+  anything, and you review every change as a diff.
+- **Editor and terminal:** an editor built on Monaco with Git, debugger and tests, plus real shells.
+- **Browser:** tabs, profiles, an ad blocker and a password manager. Agents only see tabs you share.
+- **Memory:** Markdown notes in an Obsidian-compatible folder on your computer.
+- **Remote access:** pair a phone or a browser and steer terminal and agents from anywhere.
+
+## Install
+
+| | |
+|---|---|
+| **Download** | [mindeck.de](https://mindeck.de/en), once the first version is out |
+| **Systems** | macOS first; Windows and Linux follow |
+| **Try it** | 7 hours of use for free, with a Mindeck account |
+| **Help** | support@mindeck.de |
+
+Your projects, notes and passwords stay on your computer. What the cloud stores is in the
+[privacy policy](https://mindeck.de/en/privacy).
+
+From here on it is about the source code. More in
+[`Mindeck_ARCHITECTURE.md`](Mindeck_ARCHITECTURE.md) and in the API reference
+[`docs/API.md`](docs/API.md).
 
 ## Stack
 
@@ -369,7 +395,7 @@ greeting).
 To start one, open *New chat* and pick the agent and the project. Optionally give the first
 message, and optionally tick *Own working folder*. Every session is a chat:
 
-- **Approvals** appear inline, in the Command Deck, and as a desktop notification while Mindeck is
+- **Approvals** appear inline, on top of every module, and as a desktop notification while Mindeck is
   in the background. Commands are asked every time; file and memory tools can be allowed for good.
 - **Changes** shows what the agent changed since the session started. Each change opens as a
   diff in Monaco.
@@ -454,7 +480,7 @@ npm run test:all         # typecheck + coverage + e2e: what CI runs on a pull re
 | Workflow | Runs on | Does |
 | --- | --- | --- |
 | `ci.yml` | every pull request (and manually) | typecheck · unit tests with the 100 % gate (report as artifact) · E2E (Electron, web UI + core) · Docker image build |
-| `cd.yml` | push to `main`/`develop` (merges), tags `v*` (releases) | **no tests**: builds the core image (API + web UI) and pushes it to `ghcr.io/robin7mh/mindeck` (`:develop`, `:main`, `:sha-…`; on a tag also `:1.2.3`, and `:latest` unless it is a pre-release) — a tag's GitHub Release comes from `release.yml` alone |
+| `cd.yml` | push to `main`/`develop` (merges), tags `v*` (releases) | typecheck and unit tests, then builds the core image (API + web UI) and pushes it to `ghcr.io/robin7mh/mindeck` (`:develop`, `:main`, `:sha-…`; on a tag also `:1.2.3`, and `:latest` unless it is a pre-release) — a tag's GitHub Release comes from `release.yml` alone |
 
 To release: `git tag v0.2.0 && git push origin v0.2.0`.
 
@@ -484,7 +510,6 @@ Each app gets its own Dockerfile, and CI and CD run per workspace.
 | Top bar | `TopStatusBar` | Codename, live clock and mode/uptime/link status. Native traffic lights on macOS, custom window controls on Windows/Linux. Draggable region. |
 | Left rail | `SideNavigation` | Core · Editor · Terminal · Projects · Memory · Agents · System · Settings, plus which core it is linked to. Collapses to icons only on narrow widths. |
 | Center | the active module | See [Modules](#modules) below. |
-| Bottom | `BottomDashboard` | *Command Deck*: running agent sessions (jump in / end), waiting approvals, live activity. |
 | Overlay | `ApprovalToasts` | An agent waiting for approval is visible in every module. |
 
 ### Modules
@@ -519,14 +544,6 @@ Each app gets its own Dockerfile, and CI and CD run per workspace.
 - **Motion**: boot → staggered panel entrance → pulsing status dots → typing terminal → hover
   glows → sliding nav indicator. All motion is subtle and turned off under
   `prefers-reduced-motion`.
-
-### Not built yet
-
-- the mobile app itself
-- P5 memory pipeline, P10 Files, P11 Automations, P13 embeddings
-- packaging: installers, signing, auto-update
-
-See §12.4 in the architecture document.
 
 ## Project structure
 

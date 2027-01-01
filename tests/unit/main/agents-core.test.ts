@@ -9,6 +9,7 @@ import {
   HOOK_RELAY,
   hookSettings,
   MCP_BROWSER_READ_TOOLS,
+  MCP_MAIL_READ_TOOLS,
   MCP_TERMINAL_READ_TOOLS,
   MCP_PLAN_TOOLS,
   mcpConfig,
@@ -39,9 +40,9 @@ describe('detectAgents', () => {
       })
     )
     expect(list).toEqual([
-      { kind: 'claude-code', name: 'Claude Code', installed: true, version: '2.1.287', signedIn: true, account: 'Max plan', ready: true, hint: undefined },
-      { kind: 'codex', name: 'Codex', installed: true, version: '0.98.0', signedIn: false, account: 'Your own sign-in', ready: true, hint: undefined },
-      { kind: 'gemini', name: 'Gemini CLI', installed: false, ready: false, hint: 'Not installed (gemini)' }
+      { kind: 'claude-code', name: 'Claude Code', installed: true, version: '2.1.287', signedIn: true, account: 'Max plan', ready: true },
+      { kind: 'codex', name: 'Codex', installed: true, version: '0.98.0', signedIn: false, ready: true },
+      { kind: 'gemini', name: 'Gemini CLI', installed: false, ready: false, hint: 'Not installed (gemini)', hintCode: 'install' }
     ])
   })
 
@@ -51,11 +52,11 @@ describe('detectAgents', () => {
     expect((await run(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })))[0].account).toBe('Claude account')
     expect((await run(JSON.stringify({ loggedIn: true, authMethod: 'api_key' })))[0].account).toBe('API key')
     const out = (await run(JSON.stringify({ loggedIn: false, authMethod: 'none' })))[0]
-    expect(out).toMatchObject({ signedIn: false, account: undefined, ready: false, hint: 'Sign in once: claude auth login' })
+    expect(out).toMatchObject({ signedIn: false, account: undefined, ready: false, hint: 'Sign in once: claude auth login', hintCode: 'sign-in' })
     const broken = await run(new Error('exit 1'))
     expect(broken[0]).toMatchObject({ installed: true, signedIn: false, ready: false })
-    expect(broken[1]).toMatchObject({ installed: true, ready: false, hint: 'Needs Node.js (npx) for the ACP adapter' })
-    expect(broken[2]).toMatchObject({ ready: true, version: '0.5.0', hint: undefined })
+    expect(broken[1]).toMatchObject({ installed: true, ready: false, hint: 'Needs Node.js (npx) for the ACP adapter', hintCode: 'needs-node' })
+    expect(broken[2]).toMatchObject({ ready: true, version: '0.5.0' })
     expect((await detectAgents(probe({}))).every((a) => !a.installed)).toBe(true)
     // a configured binary is probed (quoted) instead of `claude`
     expect((await detectAgents(probe({ "'/opt/my claude' --version": '3.0.0' }), '/opt/my claude'))[0]).toMatchObject({ installed: true, version: '3.0.0' })
@@ -103,15 +104,16 @@ describe('Claude Code launch', () => {
     })
     expect(args[args.indexOf('--append-system-prompt') + 1]).toBe(SYSTEM_HINT)
     // reading memory, the browser's shared tabs and the agents' own terminals runs unasked; everything else asks in Mindeck
-    expect(args.slice(args.indexOf('--allowedTools') + 1, -2)).toEqual([...MEMORY_READ_TOOLS, ...MCP_BROWSER_READ_TOOLS, ...MCP_TERMINAL_READ_TOOLS, ...MCP_PLAN_TOOLS])
+    expect(args.slice(args.indexOf('--allowedTools') + 1, -2)).toEqual([...MEMORY_READ_TOOLS, ...MCP_BROWSER_READ_TOOLS, ...MCP_TERMINAL_READ_TOOLS, ...MCP_MAIL_READ_TOOLS, ...MCP_PLAN_TOOLS])
     expect(MCP_PLAN_TOOLS).toEqual(['mcp__mindeck__plan_update'])
     expect(args.slice(-2)).toEqual(['--', '--looks like a flag'])
   })
 
-  it('resume continues the transcript and sends no prompt', () => {
-    const args = claudeArgs({ ...input, resume: true, prompt: 'ignored' })
+  it('resume continues the transcript, with a message that waited for it', () => {
+    const args = claudeArgs({ ...input, resume: true, prompt: 'weiter' })
     expect(args.slice(0, 2)).toEqual(['--resume', 's1'])
-    expect(args).not.toContain('--')
+    expect(args.slice(-2)).toEqual(['--', 'weiter'])
+    expect(claudeArgs({ ...input, resume: true })).not.toContain('--')
     expect(claudeArgs(input)).not.toContain('--')
   })
 
@@ -489,6 +491,10 @@ describe('hook events → chat, status and plan', () => {
     expect(toolRisk('mcp__mindeck__terminal_read')).toBe('read')
     expect(toolRisk('mcp__mindeck__terminal_run')).toBe('execute')
     expect(toolRisk('mcp__mindeck__terminal_stop')).toBe('write')
+    // Mail: sending is asked every time, and shows every word.
+    expect(['search', 'read', 'draft', 'send'].map((n) => toolRisk(`mcp__mindeck__mail_${n}`))).toEqual(['read', 'read', 'write', 'execute'])
+    expect(toolTitle('mcp__mindeck__mail_send')).toBe('Mindeck mail · send')
+    expect(toolSummary('mcp__mindeck__mail_send', { to: ['a@b.example'], subject: 'Hi', text: 'Text' })).toBe('To: a@b.example\nSubject: Hi\n\nText')
     expect(toolTitle('mcp__mindeck__terminal_run')).toBe('Mindeck terminal · run')
     expect(toolTitle('mcp__mindeck__memory_read')).toBe('Mindeck memory · memory read')
     expect(['Read', 'Edit', 'Bash', 'mcp__mindeck__memory_search', 'mcp__mindeck__memory_append', 'mcp__github__create_pr', 'Whatever'].map(toolRisk)).toEqual([

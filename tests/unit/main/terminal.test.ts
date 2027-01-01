@@ -440,6 +440,8 @@ describe('shellQuote', () => {
     expect(shellQuote('')).toBe("''")
     expect(shellQuote('a b')).toBe("'a b'")
     expect(shellQuote("it's $HOME")).toBe(`'it'\\''s $HOME'`)
+    // fish escapes with a backslash inside single quotes too: it stands outside of them
+    expect(shellQuote("\\'; rm x")).toBe("''\\\\''\\''; rm x'")
   })
 })
 

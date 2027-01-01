@@ -508,6 +508,18 @@ describe('NoteEditor', () => {
     expect(vi.mocked(p.onOpen).mock.calls.length + vi.mocked(p.onOpenOrCreate).mock.calls.length).toBe(calls)
   })
 
+  it('read mode plays recordings from the vault, never from where the note says', async () => {
+    const loadImage = vi.fn(async (t: string) => (t === 'memo.m4a' ? 'data:audio/mp4;base64,AA' : null))
+    const p = editorProps({ note: baseNote({ body: '![[memo.m4a]] ![[gone.mp3]]\n\n<audio src="https://track.er/x.mp3" controls></audio>' }), loadImage })
+    const { container } = render(<NoteEditor {...p} />)
+    await act(async () => {})
+    const players = container.querySelectorAll<HTMLAudioElement>('.md-prose audio')
+    expect(players[0].src).toBe('data:audio/mp4;base64,AA')
+    expect(players[0].controls).toBe(true)
+    expect(players[1].className).toContain('missing')
+    expect(players[2].getAttribute('src')).toBeNull()
+  })
+
   it('read mode fills pictures from the vault; missing ones are marked', async () => {
     const loadImage = vi.fn(async (t: string) => (t === 'ok.png' ? 'data:image/png;base64,AA' : null))
     const p = editorProps({ note: baseNote({ body: '![[ok.png]] ![[gone.png]]' }), loadImage })

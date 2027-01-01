@@ -417,6 +417,30 @@
 .note-editor .cm-md-embed img {
   @apply my-1 inline-block max-w-full rounded-sm border border-hud/40;
 }
+.note-editor .cm-md-embed audio,
+.md-prose audio {
+  @apply my-1 inline-block h-9 w-full max-w-sm align-middle;
+}
+/* Chromium's player on Mindeck's own surface: its grey pill goes, its marks take the text's color. */
+audio::-webkit-media-controls-enclosure {
+  background: rgb(var(--bg-elevated));
+  border: 1px solid rgb(var(--border-hud));
+  border-radius: 12px;
+}
+audio::-webkit-media-controls-panel {
+  background: transparent;
+}
+audio::-webkit-media-controls-current-time-display,
+audio::-webkit-media-controls-time-remaining-display {
+  color: rgb(var(--text-secondary));
+  text-shadow: none;
+}
+audio::-webkit-media-controls-timeline {
+  accent-color: rgb(var(--accent-cyan));
+}
+.md-prose audio.missing {
+  @apply opacity-40;
+}
 .note-editor .cm-md-embed-missing {
   @apply rounded-sm border border-dashed border-hud/60 px-1.5 font-mono text-[11px] text-text-muted;
 }

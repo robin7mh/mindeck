@@ -468,6 +468,7 @@ Everything Mindeck keeps lives under one user-visible root, **`~/Mindeck/`** (ov
 |---|---|---|---|
 | Markdown vault | `~/Mindeck/vault` (default; configurable via settings) | the memory notes, Obsidian-compatible (§12.3) | **is** the source of truth |
 | JSON | `~/Mindeck/data/` | `settings.json`, `projects.json`, `context/<id>.json`, `agents/`, `conversations/`, `grants.json`, `runs.json` | context cache: yes |
+| Mail | `~/Mindeck/data/mail/` | accounts, message cache, drafts, waiting mail, settings (§12.11) | message cache: yes |
 | JSON lines | `~/Mindeck/data/events.jsonl` | the activity log, newest 1000 events (compacted at 2000) | no — history |
 | safeStorage | OS keychain | LLM API keys (P6) | — |
 
@@ -650,7 +651,7 @@ User decision: Mindeck should be the one app for building things — after Edito
 - **Overlays:** native views always draw above HTML. While a Mindeck overlay is open (`useOverlay` in `src/lib/overlay.ts`: selects, the omnibox suggestions, the license gate) the view is replaced by a frozen screenshot (`capturePage`) and restored afterwards; approvals show in a dock above the page instead of toasts.
 - **Persistence:** `~/Mindeck/data/browser/` — `session.json` (tabs, restored on start), `sites.json` (zoom, permission decisions), `history.jsonl` (append-only, compacted, capped at 10 000 entries). Cookies and site storage live in Chromium's partition under the app's `userData`.
 - **Dev servers:** the terminal's output is scanned for local URLs (`DevServerDetector`); the Terminal header and the new-tab page offer them as one-click chips. The Live Server and every link in chats, notes and Files open as Mindeck tabs (Settings → Browser can send them to the system browser instead).
-- **Agents:** `browser_tabs/open/navigate/snapshot/read/screenshot/console/click/type/press` (ToolRegistry, offered over MCP to Claude Code, Codex and Gemini). They see only tabs the user shared (the eye in the toolbar), tabs they opened themselves and local dev servers. A snapshot is the accessibility tree with refs (`snapshot.ts`) — clicks and typing go through CDP (`webContents.debugger`, attached lazily, detached after 60 s idle) on those refs; password fields are never read or typed into. Page text reaches the model wrapped as `<untrusted_web_content>`. Reading is pre-allowed; open/navigate/click/type/press ask for approval like file writes.
+- **Agents:** `browser_tabs/open/navigate/snapshot/read/screenshot/console/click/type/press` (ToolRegistry, offered over MCP to Claude Code, Codex and Gemini). They see only tabs the user shared (the eye in the toolbar), tabs they opened themselves and pages served from here: a dev server one of Mindeck's terminals announced, or Live Server. Other local pages (Jupyter, a database's admin) stay private until shared. A snapshot is the accessibility tree with refs (`snapshot.ts`) — clicks and typing go through CDP (`webContents.debugger`, attached lazily, detached after 60 s idle) on those refs; password fields are never read or typed into. Page text reaches the model wrapped as `<untrusted_web_content>`. Reading is pre-allowed; open/navigate/click/type/press ask for approval like file writes.
 
 **Browser: everyday extras** (package browser-ext)
 
@@ -687,3 +688,24 @@ Phase 1 of [`docs/ANYWHERE_PLAN.md`](docs/ANYWHERE_PLAN.md): the phone reaches t
   - Allowed only with remote shells, only to loopback, never the core's own ports. The tunnels end with the device or the shells.
   - The phone listens on the same port and its browser loads `localhost:<port>`, so module scripts and HMR sockets work unchanged.
 - **Phone:** a native loopback forwarder (`mindeck-net`) carries both, the relay and the tunnels. Wi-Fi and relay are raced (`link.ts`), and a switch moves the transport's base URL with replay (`RemoteTransport.reconnect`).
+
+### 12.11 Mail (2027-01-01)
+
+Plan, decisions and what is still open: [`docs/MAIL_PLAN.md`](docs/MAIL_PLAN.md).
+
+- **`MailService`** (`electron/main/services/mail/`): IMAP (`imapflow`) and SMTP (`nodemailer`) per account, TLS only. Sign-in with a password or with Google/Microsoft in the system browser (`oauth.ts`: loopback + PKCE, XOAUTH2). Credentials are encrypted in the core and never part of an answer.
+- **Persistence:** `~/Mindeck/data/mail/` (0600 in 0700). The cache can be fetched again from the server; drafts, waiting mail and `settings.json` (images, agents, sender → project) cannot.
+- **Access:** `admin` — the desktop and the owner's devices. Adding accounts, signing in and turning mail on for an agent: the desktop only.
+- **Agents** (`ai/tools/mail.ts`): offered per agent, off by default. Mail reaches a model as untrusted data; `mail_send` is `execute` and asked every time with the whole mail. `MailAssist` (summary, reply) gives the model no tools.
+- **Limit:** a coding agent with a shell runs as the user and can read the cache files itself.
+
+### 12.12 Pocket: the phone without a core (2027-01-01)
+
+Phase 2 of [`docs/ANYWHERE_PLAN.md`](docs/ANYWHERE_PLAN.md). The app works with no computer paired; what the core adds to it:
+
+- **Memory on all devices** (`services/memory/CloudMemory.ts`, `@shared/memory/cloudSync`): notes and attachments go through Mindeck Cloud as ciphertext (`@shared/crypto/seal`). Desktop and phone run the same merge. The key stays on the user's devices and, as the recovery key, on their paper; the vault on disk remains the source of truth, and a changed note on both sides is merged or kept as a copy.
+  - A sync that would delete many notes stops and asks (`MemoryCloudDecision`).
+- **Jobs for later** (`services/cloud/InboxService.ts`, `@shared/crypto/inbox`): what a phone left while the core was off, sealed for this core. It runs through the Router as that device, with today's rights. Reference: [`docs/API.md`](docs/API.md) §8.
+- **Passwords:** a phone set up with the master password may keep an encrypted copy (`passwords:readMany`, `passwords:put`); the desktop's browser logins never leave the desktop.
+- **Agents without a core** run in the user's own GitHub account (phone ↔ GitHub, neither the core nor Mindeck Cloud in between).
+- **"The core stays local" holds:** Mindeck Cloud keeps ciphertext, ids, sizes and times.

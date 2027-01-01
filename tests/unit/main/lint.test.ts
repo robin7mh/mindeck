@@ -177,12 +177,10 @@ describe('ESLint and Prettier from the project', () => {
     })
     void svc.format('p', 'a.js', 'x').catch(() => {})
     void svc.format('p', 'a.js', 'x').catch(() => {})
-    await tick()
-    expect(procs.map((p) => p.trusted)).toEqual([false])
+    await vi.waitFor(() => expect(procs.map((p) => p.trusted)).toEqual([false]))
     trusted = true
     void svc.format('p', 'a.js', 'x').catch(() => {})
-    await tick()
-    expect(procs.map((p) => p.trusted)).toEqual([false, true])
+    await vi.waitFor(() => expect(procs.map((p) => p.trusted)).toEqual([false, true]))
     expect(procs[0].proc.killed).toBe(true)
   })
 

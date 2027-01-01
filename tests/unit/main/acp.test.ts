@@ -449,6 +449,11 @@ describe('AgentSessionService with ACP agents (Codex, Gemini)', () => {
     expect(await ok.svc.resume(s2.id)).toMatchObject({ live: true }) // already running
     ok.agents[0].proc.kill() // the old process reports its end late: the resumed agent keeps running
     expect(ok.svc.get(s2.id)).toMatchObject({ live: true, status: 'idle' })
+    // A message that waited for this computer: the agent starts for it.
+    ok.svc.stop(s2.id)
+    await ok.svc.send(s2.id, 'weiter', { resume: true })
+    expect(ok.agents).toHaveLength(3)
+    await vi.waitFor(() => expect(ok.svc.get(s2.id).messages.some((m) => m.role === 'user' && JSON.stringify(m.parts).includes('weiter'))).toBe(true))
   })
 
   it('stopping in the middle: a late handshake or a late answer changes nothing', async () => {

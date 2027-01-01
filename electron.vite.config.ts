@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { remoteBundleDefines } from './electron/main/services/remote/bundle'
 import { cloudKeyDefine } from './electron/main/services/cloud/config'
+import { mailClientsDefine } from './electron/main/services/mail/clients'
 
 // @shared points at src/shared (types + IPC contract shared by main/preload/renderer).
 const shared = { '@shared': resolve(__dirname, 'src/shared') }
@@ -17,7 +18,8 @@ const monacoDeepImports = { find: /^monaco-editor\/esm\/vs\/(.*?)(\.js)?$/, repl
 const cloud = {
   __MINDECK_CLOUD_URL__: JSON.stringify(process.env.MINDECK_CLOUD_URL ?? ''),
   __MINDECK_CLOUD_KEY__: cloudKeyDefine(),
-  ...remoteBundleDefines()
+  ...remoteBundleDefines(),
+  ...mailClientsDefine()
 }
 
 /**
@@ -39,7 +41,7 @@ export default defineConfig({
       // node_modules at runtime instead of bundled (they use dynamic requires).
       // ESM-only packages are bundled: the CommonJS main bundle can't require() them.
       // marked is bundled too: the package leaves it out of node_modules (electron-builder.yml).
-      externalizeDeps: { exclude: ['@agentclientprotocol/sdk', 'marked'] },
+      externalizeDeps: { exclude: ['@agentclientprotocol/sdk', 'marked', '@noble/ciphers', '@noble/hashes'] },
       outDir: 'out/main',
       // object entry => deterministic `index` output name (matches package.json "main").
       // nodeHost: the entry of the utility processes Node programs run in (lib/nodeProcess.ts).

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { ChevronDown, ChevronRight, Loader2, Paperclip, Send, Trash2, X } from 'lucide-react'
 import { ipc } from '@shared/ipc/client'
-import type { MailAddress, MailDraft, MailDraftAttachment, MailDraftUpdate, MailQuote } from '@shared/types/mail'
+import { MAIL_CHUNK, type MailAddress, type MailDraft, type MailDraftAttachment, type MailDraftUpdate, type MailQuote } from '@shared/types/mail'
+import { randomId } from '@/lib/id'
 import { cn } from '@/lib/cn'
 import { intlLocale, useT } from '@/lib/i18n'
 import { DRAG_FILES } from '@/features/files/components/Sidebar'
@@ -354,9 +355,14 @@ export function MailCompose({ draft }: { draft: MailDraft }) {
         continue
       }
       total += file.size
-      await attach(async () =>
-        ipc('mail:attach', { draftId: draft.id, filename: file.name, ...(file.type ? { contentType: file.type } : {}), data: await readBase64(file) })
-      )
+      await attach(async () => {
+        // A piece at a time: the core takes 8 MB in one request.
+        const upload = file.size > MAIL_CHUNK ? randomId() : undefined
+        let offset = 0
+        for (; upload && file.size - offset > MAIL_CHUNK; offset += MAIL_CHUNK)
+          await ipc('mail:attachPiece', { draftId: draft.id, upload, offset, data: await readBase64(file.slice(offset, offset + MAIL_CHUNK)) })
+        return ipc('mail:attach', { draftId: draft.id, filename: file.name, ...(file.type ? { contentType: file.type } : {}), data: await readBase64(file.slice(offset)), ...(upload ? { upload } : {}) })
+      })
     }
   }
 

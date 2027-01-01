@@ -191,6 +191,7 @@ describe('BrowserService · split view', () => {
     const { b, host } = await setupBrowser()
     b.attach(host)
     const a = b.open({ url: 'https://a.dev/' })
+    b.devServers.feed({ id: 't1' }, 'http://localhost:5173/\n')
     const local = b.open({ url: 'http://localhost:5173/', background: true })
     expect(b.onScreen()).toEqual([a.id])
     b.split(a.id, local.id)

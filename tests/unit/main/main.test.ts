@@ -146,6 +146,7 @@ const h = vi.hoisted(() => ({
       status: () => ({ config: { keepAwake: h.relay.keepAwake }, relay: { state: h.relay.state } })
     },
     mail: { resume: vi.fn() },
+    inbox: { look: vi.fn(async () => {}) },
     dispose: vi.fn(async () => {}),
     router: { id: 'router', register: vi.fn() },
     browser: { hostEvents: vi.fn(() => ({ events: true, locale: () => 'en' as const })), attach: vi.fn(), detach: vi.fn(), openFromApp: vi.fn((): boolean => true) }
@@ -290,7 +291,7 @@ vi.mock('../../../electron/main/platform/electron', () => ({
   electronCipher: async () => ({ kind: 'cipher' }),
   secretsProtected: () => true
 }))
-vi.mock('../../../electron/main/platform/loginEnv', () => ({ adoptLoginEnv: () => h.loginEnv() }))
+vi.mock('../../../electron/main/platform/loginEnv', () => ({ adoptLoginEnv: () => h.loginEnv(), withUserBin: () => {} }))
 vi.mock('../../../electron/ipc/registry', () => ({ bindIpc: h.bound }))
 vi.mock('../../../electron/main/platform/sessionGuard', () => ({ guardSession: h.guard }))
 vi.mock('../../../electron/main/platform/browser/host', () => ({ createBrowserHost: (...a: unknown[]) => (h.createHost(...a), h.host) }))
@@ -399,6 +400,8 @@ describe('main process boot', () => {
     expect(h.core.server.relayWake).toHaveBeenCalledTimes(1)
     // Mail connects again at once, too (not after its backoff).
     expect(h.core.mail.resume).toHaveBeenCalledTimes(1)
+    // …and what the phones left meanwhile starts now.
+    expect(h.core.inbox.look).toHaveBeenCalledTimes(1)
     // Off by default: no blocker.
     expect(h.blockers.start).not.toHaveBeenCalled()
     h.relay.keepAwake = true
@@ -484,10 +487,14 @@ describe('main process boot', () => {
     expect(on.get('update:status')!()).toMatchObject({ state: 'idle' })
     await on.get('update:check')!()
     expect(h.updater.checkForUpdates).toHaveBeenCalled()
-    expect(() => on.get('update:install')!()).toThrow('No update is ready')
+    await expect(on.get('update:install')!()).rejects.toThrow('No update is ready')
     h.updater.listeners.get('update-downloaded')!({ version: '0.2.0' })
     expect(win.webContents.send).toHaveBeenCalledWith('update:status', expect.objectContaining({ state: 'ready', version: '0.2.0' }))
-    on.get('update:install')!()
+    h.running = { agents: 1, terminals: 0 }
+    await on.get('update:install')!() // asked, and cancelled
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled()
+    h.running = { agents: 0, terminals: 0 }
+    await on.get('update:install')!()
     expect(h.updater.quitAndInstall).toHaveBeenCalledWith(false, true)
   })
 
@@ -746,6 +753,10 @@ describe('window wiring', () => {
     const discard = { preventDefault: vi.fn() }
     veto(discard)
     expect(discard.preventDefault).toHaveBeenCalled() // ignore the veto → close
+    h.core.browser.hostEvents.mockReturnValue({ events: true, locale: () => 'de' as never })
+    veto({ preventDefault: vi.fn() })
+    expect(h.messageBox).toHaveBeenLastCalledWith(win, expect.objectContaining({ buttons: ['Änderungen verwerfen', 'Abbrechen'] }))
+    h.core.browser.hostEvents.mockReturnValue({ events: true, locale: () => 'en' as const })
   })
 
   it('drags files out as an OS drag with their icon — only from Mindeck’s page, only real absolute paths', async () => {

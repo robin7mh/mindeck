@@ -22,7 +22,8 @@ const UPDATE_EVERY_MS = 12 * 60 * 60 * 1000
 /** The first look after the browser came up — not during start. */
 const FIRST_UPDATE_MS = 2 * 60 * 1000
 const MAX_ICON_BYTES = 256 * 1024
-const MAX_PACKAGE_BYTES = 100 * 1024 * 1024
+/** Also the most a filter list may have (one way in for both, see BrowserService). */
+export const MAX_PACKAGE_BYTES = 100 * 1024 * 1024
 const ICON_TYPES: Record<string, string> = { '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }
 
 /** What the desktop app does with extensions (Electron's `session.extensions`, in the user's profile). */

@@ -75,6 +75,16 @@ const tools: ToolDefinition<never>[] = [
     run: async (_i: unknown, ctx: { conversationId?: string }) => `printed for ${ctx.conversationId}`
   },
   {
+    name: 'mail_x',
+    title: 'Mail X',
+    description: 'reads mail',
+    risk: 'read',
+    mail: true,
+    schema: z.object({}),
+    summarize: () => 'mail',
+    run: async () => 'a mail'
+  },
+  {
     name: 'other_agent_tool',
     title: 'Other',
     description: 'not allowlisted',
@@ -121,7 +131,7 @@ const hang: Step = (req) =>
   new Promise((_, reject) => req.signal!.addEventListener('abort', () => reject(aiError('cancelled', 'Cancelled'))))
 
 async function harness(
-  opts: { script?: Step[]; agents?: AgentDefinition[]; remoteShell?: boolean; noKey?: boolean; remoteAccess?: { tool(input: unknown, projectId?: string): Promise<void> } } = {}
+  opts: { script?: Step[]; agents?: AgentDefinition[]; remoteShell?: boolean; noKey?: boolean; remoteAccess?: { tool(input: unknown, projectId?: string): Promise<void> }; mail?: (agent: string) => boolean } = {}
 ) {
   const dir = await tempDir()
   const script = [...(opts.script ?? [])]
@@ -142,6 +152,7 @@ async function harness(
   const store = new ConversationStore(dir)
   const runs = new RunStore()
   const svc = new AssistantService({
+    mail: opts.mail,
     ai: {
       provider: async () => {
         if (opts.noKey) throw aiError('no-key', 'No key')
@@ -364,6 +375,27 @@ describe('AssistantService — tools and the permission gate', () => {
     const c = await allowed.svc.send({ text: 'x' }, remote)
     await allowed.svc.idle()
     expect(toolParts(await allowed.reply(c.conversationId))[0].status).toBe('done')
+  })
+
+  it('mail: only where the user turned it on, and for a device only with the admin role', async () => {
+    const agents = [agentDef({ tools: ['mail_x'] })]
+    let on = false
+    const h = await harness({ agents, mail: () => on, script: [call('mail_x', {}), say('no'), call('mail_x', {}), say('ok'), call('mail_x', {}), say('no'), call('mail_x', {}), say('ok')] })
+    const { conversationId } = await h.svc.send({ text: 'mail?' }, ipc)
+    await h.svc.idle()
+    const last = async () => toolParts(await h.reply(conversationId))[0]
+    expect(h.requests[0].tools).toEqual([])
+    expect(await last()).toMatchObject({ status: 'denied' })
+    on = true
+    await h.svc.send({ conversationId, text: 'now' }, ipc)
+    await h.svc.idle()
+    expect(await last()).toMatchObject({ status: 'done', output: 'a mail' })
+    await h.svc.send({ conversationId, text: 'from a phone' }, remote)
+    await h.svc.idle()
+    expect(await last()).toMatchObject({ status: 'denied', output: 'This device may not use the user’s mail.' })
+    await h.svc.send({ conversationId, text: 'from my phone' }, { ...remote, role: 'admin' })
+    await h.svc.idle()
+    expect(await last()).toMatchObject({ status: 'done' })
   })
 
   it('a remote run writes nothing without remote shells, and stays out of what devices may not reach', async () => {

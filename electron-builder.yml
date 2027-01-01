@@ -26,7 +26,7 @@ files:
   - out/renderer/**
   - package.json
   # Bundled into the renderer by Vite — not needed again as node_modules.
-  - "!node_modules/{monaco-editor,react,react-dom,framer-motion,lucide-react,@xterm,d3-force,marked,dompurify,zustand,qrcode,@fontsource,@fontsource-variable}/**"
+  - "!node_modules/{monaco-editor,react,react-dom,framer-motion,lucide-react,@xterm,d3-force,marked,@noble,dompurify,zustand,qrcode,@fontsource,@fontsource-variable}/**"
   - "!node_modules/node-pty/{src,deps,scripts,typings,binding.gyp}/**"
   # TypeScript's standard library (lib.*.d.ts), which the editor's TypeScript service needs, goes back in
   # in build/afterPack.cjs: a later pattern here can't undo this one.

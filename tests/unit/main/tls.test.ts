@@ -282,12 +282,12 @@ describe('HttpServer over TLS', () => {
     const own = { 'Content-Type': 'application/json', Origin: `https://127.0.0.1:${port}`, Host: `127.0.0.1:${port}` }
     const { code } = await auth.createPairingCode()
     const paired = await httpsCall(port, tls.cert, '/api/pair', { method: 'POST', headers: own, body: JSON.stringify({ code, name: 'Browser', cookie: true }) })
-    expect(JSON.parse(paired.body).data).toEqual({ device: expect.objectContaining({ name: 'Browser' }), fingerprint: tls.fingerprint, spkiFingerprint: tls.spkiFingerprint })
+    expect(JSON.parse(paired.body).data).toEqual({ device: expect.objectContaining({ name: 'Browser' }), key: expect.any(String), fingerprint: tls.fingerprint, spkiFingerprint: tls.spkiFingerprint })
     const cookie = String(paired.headers['set-cookie'])
     expect(cookie).toMatch(new RegExp(`^mindeck_${port}=mindeck_[^;]+; Path=/api; HttpOnly; SameSite=Strict; Secure; Max-Age=34560000$`))
-    const jar = cookie.split(';')[0]
-    expect(JSON.parse((await httpsCall(port, tls.cert, '/api/rpc/projects:list', { method: 'POST', headers: { ...own, Cookie: jar }, body: 'null' })).body)).toEqual({ ok: true, data: [] })
-    const out = await httpsCall(port, tls.cert, '/api/logout', { method: 'POST', headers: { ...own, Cookie: jar }, body: '{}' })
+    const jar = { Cookie: cookie.split(';')[0], 'X-Mindeck-Key': JSON.parse(paired.body).data.key }
+    expect(JSON.parse((await httpsCall(port, tls.cert, '/api/rpc/projects:list', { method: 'POST', headers: { ...own, ...jar }, body: 'null' })).body)).toEqual({ ok: true, data: [] })
+    const out = await httpsCall(port, tls.cert, '/api/logout', { method: 'POST', headers: { ...own, ...jar }, body: '{}' })
     expect(String(out.headers['set-cookie'])).toBe(`mindeck_${port}=; Path=/api; HttpOnly; SameSite=Strict; Secure; Max-Age=0`)
   })
 

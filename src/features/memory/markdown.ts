@@ -1,5 +1,5 @@
 import { Marked, type TokenizerAndRendererExtension } from 'marked'
-import { isImageTarget } from '@shared/types/memory'
+import { isAudioTarget, isImageTarget } from '@shared/types/memory'
 import { sanitizeToBody } from '@/lib/sanitize'
 
 const esc = (s: string) =>
@@ -8,7 +8,7 @@ const esc = (s: string) =>
 /**
  * `[[Target#Heading|Alias]]` and `![[embed]]`: an embedded picture becomes
  * an <img> the note view fills from the vault (`![[bild.png|300]]` = 300 px
- * wide); other embeds render as links.
+ * wide), a recording a player; other embeds render as links.
  */
 const wikilink: TokenizerAndRendererExtension = {
   name: 'wikilink',
@@ -24,6 +24,7 @@ const wikilink: TokenizerAndRendererExtension = {
       const width = Number(token.alias) || 0
       return `<img class="embed" data-embed="${esc(token.target)}" alt="${esc(token.target)}"${width ? ` width="${width}"` : ''}>`
     }
+    if (token.embed && isAudioTarget(token.target)) return `<audio class="embed" data-embed="${esc(token.target)}" title="${esc(token.target)}" controls></audio>`
     const label = token.alias || `${token.target}${token.anchor ? token.anchor.replace(/^[#^]/, ' › ') : ''}`
     // `href="#"`: reachable by Tab and a link to screen readers; the views' click handlers follow it.
     return `<a class="wikilink" href="#" data-target="${esc(token.target)}">${esc(label)}</a>`
@@ -56,7 +57,7 @@ const marked = new Marked({ gfm: true, breaks: false, extensions: [wikilink, tag
  * anywhere (an Obsidian vault, a cloned repo, a GitHub comment, a prompt
  * injection), so raw HTML in it is untrusted: `sanitizeToBody` strips
  * scripts, styles, forms and foreign classes before anything reaches the DOM.
- * Pictures never load from where the text says: their source moves to
+ * Pictures and recordings never load from where the text says: a picture's source moves to
  * `data-embed`, and the note view fills them from the vault (no tracking
  * pixels, no files from elsewhere on the disk).
  */
@@ -67,6 +68,7 @@ export function renderMarkdown(body: string, links: Record<string, string | null
     const target = a.dataset.target ?? ''
     if (!links[target]) a.classList.add('unresolved')
   })
+  doc.querySelectorAll('audio[src], video[src], source').forEach((el) => el.removeAttribute('src'))
   doc.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute('src')!
     if (src.startsWith('data:image/')) return

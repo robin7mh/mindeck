@@ -24,6 +24,8 @@ export interface BrowserSettings {
   downloadDir: string
   /** The address bar asks the search engine for suggestions (what is typed goes to it). */
   searchSuggestions: boolean
+  /** Start with the tabs of last time (pinned ones always come back). */
+  restoreTabs: boolean
   /** The bookmarks bar under the toolbar (⌘⇧B). */
   bookmarksBar: boolean
   /** A new tab suggests the sites visited most and the projects' repositories — else just its search field, centred. */
@@ -44,6 +46,7 @@ export const DEFAULT_BROWSER_SETTINGS: BrowserSettings = {
   openLinksInMindeck: true,
   // What is typed in the address bar stays here until the user chooses to send it to their search engine.
   searchSuggestions: false,
+  restoreTabs: false,
   bookmarksBar: true,
   newTabSuggestions: true,
   verticalTabs: false,
@@ -99,7 +102,7 @@ export interface BrowserTab {
   pinned: boolean
   /** Page zoom, 1 = 100 %. */
   zoom: number
-  /** Agents may see this tab: local dev pages, tabs an agent opened, tabs the user shared. */
+  /** Agents may see this tab: pages served from here (a terminal's dev server, Live Server), tabs an agent opened, tabs the user shared. */
   shared: boolean
   /** The agent that opened this tab. */
   openedBy?: string
@@ -177,6 +180,7 @@ export type BrowserPermissionKind =
   | 'clipboard'
   | 'screen'
   | 'external'
+  | 'popup'
 
 /** A page asks for something only the user can allow. */
 export interface BrowserPermissionRequest {

@@ -85,6 +85,8 @@ class FakeContents {
     return this.on(event, fn)
   }
   removeListener = vi.fn((event: string) => this.handlers.delete(event))
+  /** The user clicks into the page: it may open one window then. */
+  click = () => this.emit('before-mouse-event', {}, { type: 'mouseDown' })
   emit(event: string, ...args: unknown[]) {
     return (this.handlers.get(event) as (...a: unknown[]) => unknown)(...args)
   }
@@ -235,6 +237,17 @@ function setup() {
   return { win, ev, host, open }
 }
 
+/** A sign-in popup's window. */
+function popupWindow() {
+  const handlers = new Map<string, Fn>()
+  return {
+    webContents: new FakeContents(),
+    setTitle: vi.fn(),
+    on: (event: string, fn: Fn) => handlers.set(event, fn),
+    emit: (event: string, ...args: unknown[]) => (handlers.get(event) as (...a: unknown[]) => unknown)(...args)
+  }
+}
+
 const key = (k: string, mods: Partial<Record<'meta' | 'control' | 'alt' | 'shift', boolean>> = {}) => ({ type: 'keyDown', key: k, meta: false, control: false, alt: false, shift: false, ...mods })
 
 beforeEach(() => {
@@ -306,7 +319,7 @@ describe('the browser host · views', () => {
   it('a sign-in popup’s login form counts as its tab’s: filled there, brought to the front, and its bar goes with it', () => {
     const { ev, host, open } = setup()
     const c = open('t1').webContents
-    const child = { webContents: new FakeContents() }
+    const child = popupWindow()
     c.emit('did-create-window', child)
     const popup = child.webContents
     popup.url = 'https://accounts.example.com/signin'
@@ -320,7 +333,7 @@ describe('the browser host · views', () => {
     expect(ev.loginPage).toHaveBeenLastCalledWith('t1', { kind: 'gone', url: '' })
     expect(host.fillLogin('t1', { site: 'example.com', username: 'u', password: 'p' })).toBe(false)
     // A popup that closes without the form the bar is for leaves the tab's bar alone.
-    const other = { webContents: new FakeContents() }
+    const other = popupWindow()
     c.emit('did-create-window', other)
     const tabFrame = { url: 'https://example.com/login', frameToken: 'tab', parent: null, isDestroyed: () => false, send: vi.fn() }
     c.emit('ipc-message', { senderFrame: tabFrame }, 'mindeck-page:login', { kind: 'form' })
@@ -611,6 +624,7 @@ describe('the browser host · what pages report', () => {
   it('keeps sign-in popups as real windows and makes every other new window a tab', () => {
     const { ev, open } = setup()
     const c = open('a').webContents
+    c.click()
     expect(c.openHandler!({ url: 'https://accounts.google.com/o/oauth2', disposition: 'new-window', features: 'width=500,height=600' })).toEqual({
       action: 'allow',
       outlivesOpener: false,
@@ -621,21 +635,98 @@ describe('the browser host · what pages report', () => {
         webPreferences: { partition: 'persist:mindeck-browser', sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true }
       }
     })
+    c.click()
     expect(c.openHandler!({ url: 'about:blank', disposition: 'new-window', features: 'popup' })).toMatchObject({ action: 'allow' })
+    c.click()
     expect(c.openHandler!({ url: 'https://b.dev/', disposition: 'foreground-tab', features: '' })).toEqual({ action: 'deny' })
+    c.click()
     expect(c.openHandler!({ url: 'https://c.dev/', disposition: 'background-tab', features: '' })).toEqual({ action: 'deny' })
+    c.click()
     expect(c.openHandler!({ url: 'file:///etc/passwd', disposition: 'new-window', features: '' })).toEqual({ action: 'deny' })
     expect(ev.openTab.mock.calls).toEqual([
       ['https://b.dev/', { background: false, opener: 'a' }],
       ['https://c.dev/', { background: true, opener: 'a' }]
     ])
     // what the popup opens itself becomes a tab
-    const child = { webContents: new FakeContents() }
+    const child = popupWindow()
     c.emit('did-create-window', child)
+    child.webContents.click()
     expect(child.webContents.openHandler!({ url: 'https://docs.dev/' })).toEqual({ action: 'deny' })
+    child.webContents.click()
     expect(child.webContents.openHandler!({ url: 'javascript:1' })).toEqual({ action: 'deny' })
     expect(ev.openTab).toHaveBeenLastCalledWith('https://docs.dev/', { background: false })
     expect(ev.openTab).toHaveBeenCalledTimes(3)
+  })
+
+  it('asks before a page opens a window on its own — once, however many it tries', () => {
+    vi.useFakeTimers()
+    const { ev, open } = setup()
+    const c = open('a').webContents
+    c.url = 'https://ads.dev/page'
+    const tries = (url: string) => c.openHandler!({ url, disposition: 'new-window', features: 'width=300' }) as { action: string }
+    expect(tries('https://ads.dev/1').action).toBe('deny')
+    expect(tries('https://ads.dev/2').action).toBe('deny')
+    expect(ev.permission.mock.calls).toEqual([[{ tabId: 'a', origin: 'https://ads.dev', kind: 'popup' }, expect.any(Function)]])
+    ev.permission.mock.calls[0][1](true)
+    expect(ev.openTab.mock.calls).toEqual([['https://ads.dev/2', { background: false, opener: 'a' }]])
+    // refused, or an empty window: nothing opens
+    tries('https://ads.dev/3')
+    ev.permission.mock.calls[1][1](false)
+    tries('about:blank')
+    ev.permission.mock.calls[2][1](true)
+    expect(ev.openTab).toHaveBeenCalledTimes(1)
+    // a page without a site of its own is asked about by its address
+    c.url = 'file:///Users/robin/a.html'
+    tries('https://ads.dev/4')
+    expect(ev.permission.mock.calls[3][0].origin).toBe('file:///Users/robin/a.html')
+
+    // a click or a key opens one window — not a second, not late, and Escape or moving the mouse counts for nothing
+    c.click()
+    expect(tries('https://ads.dev/5').action).toBe('allow')
+    expect(tries('https://ads.dev/6').action).toBe('deny')
+    c.emit('before-mouse-event', {}, { type: 'mouseUp' })
+    expect(tries('https://ads.dev/7').action).toBe('allow')
+    c.emit('before-input-event', { preventDefault: vi.fn() }, key('Enter'))
+    expect(tries('https://ads.dev/8').action).toBe('allow')
+    c.click()
+    vi.advanceTimersByTime(5_001)
+    expect(tries('https://ads.dev/9').action).toBe('deny')
+    c.emit('before-mouse-event', {}, { type: 'mouseMove' })
+    c.emit('before-input-event', { preventDefault: vi.fn() }, key('Escape'))
+    c.emit('before-input-event', { preventDefault: vi.fn() }, { ...key('a'), type: 'keyUp' })
+    expect(tries('https://ads.dev/10').action).toBe('deny')
+
+    // a site the user allowed needs no click
+    ev.permissionCheck.mockReturnValue(true)
+    expect(tries('https://ads.dev/11').action).toBe('allow')
+    expect(ev.permissionCheck).toHaveBeenLastCalledWith(expect.any(String), 'popup')
+  })
+
+  it('says in a popup’s title whose page it is — whatever the page calls itself', () => {
+    const { ev, host, open } = setup()
+    const c = open('a').webContents
+    c.url = 'https://shop.dev/'
+    const child = popupWindow()
+    c.emit('did-create-window', child)
+    expect(child.setTitle).toHaveBeenLastCalledWith('shop.dev') // empty yet: its opener's
+    child.webContents.url = 'https://evil.dev/login'
+    child.webContents.emit('did-navigate', {}, 'https://evil.dev/login')
+    expect(child.setTitle).toHaveBeenLastCalledWith('evil.dev')
+    const event = { preventDefault: vi.fn() }
+    child.emit('page-title-updated', event, 'Sign in – Google Accounts')
+    expect(event.preventDefault).toHaveBeenCalled()
+    expect(child.setTitle).toHaveBeenLastCalledWith('evil.dev — Sign in – Google Accounts')
+    // and it may not open windows on its own either
+    expect(child.webContents.openHandler!({ url: 'https://evil.dev/more' })).toEqual({ action: 'deny' })
+    expect(ev.openTab).not.toHaveBeenCalled()
+    child.webContents.emit('before-input-event', {}, key('Enter'))
+    child.webContents.openHandler!({ url: 'https://evil.dev/more' })
+    expect(ev.openTab).toHaveBeenCalledWith('https://evil.dev/more', { background: false })
+    // the tab closed, the popup is empty: no site to name
+    host.destroy('a')
+    child.webContents.url = 'about:blank'
+    child.emit('page-title-updated', event, '')
+    expect(child.setTitle).toHaveBeenLastCalledWith('')
   })
 
   it('takes the browser keys from the page and from the UI while the browser is on screen', () => {
@@ -913,7 +1004,8 @@ describe('the browser profile (session)', () => {
   })
 
   it('decides what a page may do on its own, and what the user is asked', () => {
-    for (const p of ['fullscreen', 'automatic-fullscreen', 'pointerLock', 'keyboardLock', 'clipboard-sanitized-write', 'persistent-storage']) expect(s.decide(p)).toBe(true)
+    expect(s.decide('automatic-fullscreen')).toBe(false) // only after a click
+    for (const p of ['fullscreen', 'pointerLock', 'keyboardLock', 'clipboard-sanitized-write', 'persistent-storage']) expect(s.decide(p)).toBe(true)
     expect(s.decide('media', ['video'])).toBe('camera')
     expect(s.decide('media', ['audio'])).toBe('microphone')
     expect(s.decide('media', ['video', 'audio'])).toBe('media')

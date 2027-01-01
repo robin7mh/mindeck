@@ -65,7 +65,8 @@ const EN = {
   swapSides: 'Swap Sides',
   stacked: 'Stack Top and Bottom',
   sideBySide: 'Side by Side',
-  closeSplit: 'Close Split View'
+  closeSplit: 'Close Split View',
+  fullscreen: (host: string) => `${host} is in full screen · Esc to leave`
 }
 
 export type Labels = typeof EN
@@ -136,7 +137,8 @@ const DE: Labels = {
   swapSides: 'Seiten tauschen',
   stacked: 'Übereinander anordnen',
   sideBySide: 'Nebeneinander anordnen',
-  closeSplit: 'Geteilte Ansicht beenden'
+  closeSplit: 'Geteilte Ansicht beenden',
+  fullscreen: (host) => `${host} ist im Vollbild · Esc zum Beenden`
 }
 
 export function labels(locale: 'de' | 'en'): Labels {

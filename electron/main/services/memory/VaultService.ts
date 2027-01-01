@@ -1,5 +1,5 @@
-import { watch, type FSWatcher } from 'node:fs'
-import { mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { constants, watch, type FSWatcher } from 'node:fs'
+import { copyFile, mkdir, readFile, readdir, realpath, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -7,7 +7,7 @@ import {
   DEFAULT_DAILY_NOTES,
   DEFAULT_GRAPH_STYLE,
   GRAPH_COLORS,
-  IMAGE_EXTS,
+  mediaType,
   type DailyNotesSettings,
   type GraphStyle,
   type MemoryChanged,
@@ -15,37 +15,31 @@ import {
   type Note,
   type NoteMeta,
   type NotePath,
+  type NoteText,
+  type NoteVersion,
   type SearchHit,
   type VaultAttachment,
   type VaultStatus
 } from '@shared/types/memory'
 import type { SettingsService } from '../settings/SettingsService'
-import { MemoryIndex } from './MemoryIndex'
-import { frontmatterBlock, sanitizeTitle } from './parse'
-import { appendLink, removeLinks, rewriteLinks } from './linkEdit'
-import { FOLDER_TYPES, frontmatter, starterNotes } from './starterVault'
-import { formatDate, localTime, noteFromTemplate, templateBody } from './template'
+import type { LocalStore } from '@shared/memory/cloudSync'
+import { fromUtf8, utf8 } from '@shared/crypto/bytes'
+import { MemoryIndex } from '@shared/memory/MemoryIndex'
+import { frontmatterBlock, sanitizeTitle } from '@shared/memory/parse'
+import { appendLink, removeLinks } from '@shared/memory/linkEdit'
+import { linkRewrites } from '@shared/memory/moves'
+import { FOLDER_TYPES, frontmatter, starterNotes } from '@shared/memory/starterVault'
+import { formatDate, localTime, noteFromTemplate, templateBody } from '@shared/memory/template'
+import { textVersion } from '@shared/memory/version'
 import { desktopOnly, type Platform } from '../../platform/types'
 
 const MAX_NOTES = 20_000
 const MAX_NOTE_BYTES = 5 * 1024 * 1024
-/** Pictures pasted into or shown in notes. */
+/** Pictures and recordings added to or shown in notes. */
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-const IMAGE_TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  bmp: 'image/bmp',
-  svg: 'image/svg+xml'
-}
-const imageExt = (name: string) => {
-  const ext = extname(name).slice(1).toLowerCase()
-  return (IMAGE_EXTS as readonly string[]).includes(ext) ? ext : null
-}
 const FLUSH_DELAY_MS = 200
+/** What one `memory:readMany` answers at most, in characters (a first note always comes, whatever its size). */
+const MAX_BATCH_CHARS = 2 * 1024 * 1024
 
 /** `.obsidian`, `.trash`, `.git`, our temp files … and dependency folders. */
 const ignoredSegment = (s: string) => s.startsWith('.') || s === 'node_modules'
@@ -59,8 +53,8 @@ async function isDir(p: string): Promise<boolean> {
   return (await stat(p).catch(() => null))?.isDirectory() ?? false
 }
 
-/** All markdown files under `dir`, as POSIX paths relative to it. */
-async function scan(dir: string, limit = MAX_NOTES): Promise<string[]> {
+/** All markdown files (or others `wanted`) under `dir`, as POSIX paths relative to it. */
+async function scan(dir: string, limit = MAX_NOTES, wanted = isNoteFile): Promise<string[]> {
   const out: string[] = []
   const stack = ['']
   while (stack.length && out.length < limit) {
@@ -70,7 +64,7 @@ async function scan(dir: string, limit = MAX_NOTES): Promise<string[]> {
       if (ignoredSegment(d.name)) continue
       const child = rel ? `${rel}/${d.name}` : d.name
       if (d.isDirectory()) stack.push(child) // symlinked dirs are skipped (no cycles)
-      else if (d.isFile() && isNoteFile(d.name)) out.push(child)
+      else if (d.isFile() && wanted(d.name)) out.push(child)
       if (out.length >= limit) break
     }
   }
@@ -137,6 +131,8 @@ export class VaultService {
       onChange: (change: MemoryChanged) => void
       /** The app's language, for the starter notes of a new vault (English without one). */
       locale?: () => 'de' | 'en'
+      /** The synced memory in Mindeck Cloud this vault is kept in step with. */
+      cloudVault?: () => string | undefined
     }
   ) {}
 
@@ -144,6 +140,7 @@ export class VaultService {
     await this.ensureIndexed()
     const root = this.root()
     const isDefault = !this.opts.settings.get().vaultRoot
+    const cloudVault = this.opts.cloudVault?.()
     return {
       root,
       defaultRoot: this.opts.defaultRoot,
@@ -152,7 +149,8 @@ export class VaultService {
       exists: await isDir(root),
       noteCount: this.index.size,
       graphStyle: this.graphStyle(),
-      dailyNotes: this.dailyNotes()
+      dailyNotes: this.dailyNotes(),
+      ...(cloudVault ? { cloudVault } : {})
     }
   }
 
@@ -211,13 +209,48 @@ export class VaultService {
     }
   }
 
-  async write(path: string, raw: string): Promise<NoteMeta> {
+  /** Every note's version, for a phone that keeps a copy of the vault. */
+  async versions(): Promise<NoteVersion[]> {
+    await this.ensureIndexed()
+    return this.index.list().map(({ path, modifiedAt }) => ({ path, modifiedAt, version: textVersion(this.index.rawOf(path)!) }))
+  }
+
+  /** The files of these notes, as many as fit into one answer; `rest`: ask again for these. */
+  async readMany(paths: string[]): Promise<{ notes: NoteText[]; rest: string[] }> {
+    await this.ensureIndexed()
+    const notes: NoteText[] = []
+    let chars = 0
+    for (const [i, path] of paths.entries()) {
+      const rel = this.normalize(path)
+      const raw = this.index.rawOf(rel)
+      if (raw === undefined) continue
+      chars += raw.length
+      if (notes.length && chars > MAX_BATCH_CHARS) return { notes, rest: paths.slice(i) }
+      notes.push({ path: rel, raw, version: textVersion(raw), modifiedAt: this.index.get(rel)!.meta.modifiedAt })
+    }
+    return { notes, rest: [] }
+  }
+
+  /** Fails with `conflict` unless the note on disk is `expected` (null: there is none). */
+  private async expectVersion(rel: NotePath, expected: string | null): Promise<void> {
+    // The disk decides, not the index, which follows it a moment later.
+    if (await this.load(this.root(), rel)) this.opts.onChange({ paths: [rel] })
+    const raw = this.index.rawOf(rel)
+    // Something there the index leaves out (too large, a name in another case): never written over as a "new" note.
+    const hidden = raw === undefined && (await stat(join(this.root(), ...rel.split('/'))).catch(() => null))
+    const found = raw === undefined ? null : textVersion(raw)
+    if (hidden || found !== expected) throw coded('conflict', `${rel} changed since`)
+  }
+
+  /** `expectedVersion`: from a phone's copy of the vault — see the contract. */
+  async write(path: string, raw: string, expectedVersion?: string | null): Promise<NoteMeta> {
     await this.ensureIndexed()
     if (typeof raw !== 'string' || Buffer.byteLength(raw) > MAX_NOTE_BYTES) {
       throw coded('too-large', 'Note exceeds 5 MB')
     }
     const rel = this.normalize(path)
-    const abs = await this.confine(rel)
+    if (expectedVersion !== undefined) await this.expectVersion(rel, expectedVersion)
+    const abs = await this.confine(rel, expectedVersion !== undefined)
     await this.atomicWrite(abs, raw)
     // The file's own time, as a later scan finds it: one clock for what a client holds and what the core compares.
     this.index.upsert(rel, raw, (await stat(abs)).mtime)
@@ -268,9 +301,10 @@ export class VaultService {
   }
 
   /** Moves the note to the OS trash (recoverable), never a hard delete. */
-  async trash(path: string): Promise<void> {
+  async trash(path: string, expectedVersion?: string): Promise<void> {
     await this.ensureIndexed()
     const rel = this.normalize(path)
+    if (expectedVersion !== undefined) await this.expectVersion(rel, expectedVersion)
     await this.opts.platform.trashItem(await this.confine(rel), this.root())
     this.index.remove(rel)
     this.opts.onChange({ paths: [rel] })
@@ -435,17 +469,17 @@ export class VaultService {
   }
 
   /**
-   * A picture pasted or dropped into a note: saved under `attachments/`
+   * A picture or recording added to a note: saved under `attachments/`
    * (a taken name gets a number). Returns its path and what goes into
    * `![[…]]` — the file name, which resolves from anywhere in the vault.
    */
   async attach(name: string, base64: string): Promise<{ path: string; link: string }> {
     await this.ensureIndexed()
     const data = Buffer.from(base64, 'base64')
-    if (data.length > MAX_ATTACHMENT_BYTES) throw coded('too-large', 'Pictures in notes may be up to 20 MB')
-    const ext = imageExt(name)
-    if (!ext) throw coded('bad-type', 'Only pictures can be added to notes')
-    const stem = sanitizeTitle(basename(name).slice(0, -(ext.length + 1)))
+    if (data.length > MAX_ATTACHMENT_BYTES) throw coded('too-large', 'Pictures and recordings in notes may be up to 20 MB')
+    if (!mediaType(name)) throw coded('bad-type', 'Only pictures and recordings can be added to notes')
+    const ext = extname(name.trim()).slice(1).toLowerCase()
+    const stem = sanitizeTitle(basename(name.trim()).slice(0, -(ext.length + 1)))
     await mkdir(this.root(), { recursive: true })
     for (let n = 1; n < 1000; n += 1) {
       const file = `${n === 1 ? stem : `${stem} ${n}`}.${ext}`
@@ -462,14 +496,14 @@ export class VaultService {
   }
 
   /**
-   * A picture a note shows (`![[bild.png]]`, `![](../img/a.png)`), from the
+   * A picture or recording a note shows (`![[bild.png]]`, `![](../img/a.png)`), from the
    * vault only: next to the note, by its vault path, in `attachments/`, or —
    * like Obsidian — anywhere by name (shortest path wins).
    */
   async attachment(target: string, from?: string): Promise<VaultAttachment> {
     await this.ensureIndexed()
     const clean = target.trim().replace(/\\/g, '/').replace(/^\.\//, '')
-    if (!imageExt(clean)) throw coded('bad-type', 'Not a picture')
+    if (!mediaType(clean)) throw coded('bad-type', 'Not a picture or recording')
     const noteDir = from ? posix.dirname(this.normalize(from)) : '.'
     const candidates = [posix.join(noteDir, clean), clean, `${ATTACHMENTS_FOLDER}/${posix.basename(clean)}`]
     for (const rel of candidates) {
@@ -481,6 +515,97 @@ export class VaultService {
     const hit = found.length ? await this.readAttachment(found[0]) : null
     if (!hit) throw coded('not-found', `Picture not found: ${target}`)
     return hit
+  }
+
+  /** The folder, and whether it is there. */
+  async place(): Promise<{ root: string; exists: boolean }> {
+    return { root: this.root(), exists: await isDir(this.root()) }
+  }
+
+  /** The vault as the sync through Mindeck Cloud sees it (`syncCloud`): notes and pictures, each with its version. */
+  synced(device: string): LocalStore {
+    /** Pictures are compared by size and time: reading all of them each time would be too much. */
+    const pictureVersion = async (abs: string): Promise<string | null> => {
+      const st = await stat(abs).catch(() => null)
+      return st?.isFile() ? `${st.size}-${Math.floor(st.mtimeMs)}` : null
+    }
+    const picture = async (path: string, createParent = false) => this.confine(this.normalize(path, false), createParent)
+    const expectPicture = async (abs: string, expected: string | null) => {
+      if ((await pictureVersion(abs)) !== expected) throw coded('conflict', 'The picture changed since')
+    }
+    return {
+      list: async () => {
+        const root = this.root()
+        const pictures = await scan(root, MAX_NOTES, (name) => mediaType(name) !== null)
+        const versions = await Promise.all(pictures.map(async (path) => ({ path, version: await pictureVersion(join(root, ...path.split('/'))) })))
+        // What is on the disk now, not what the watcher said so far: a note missed would be taken for deleted, or the other way round.
+        const files = new Set(await scan(root))
+        const known = new Set((await this.versions()).map((v) => v.path))
+        await Promise.all([...files].filter((path) => !known.has(path)).map((path) => this.load(root, path)))
+        return [...(await this.versions()).filter((v) => files.has(v.path)), ...versions.filter((p): p is { path: string; version: string } => p.version !== null)]
+      },
+      read: async (path) => {
+        if (isNoteFile(path)) {
+          const [note] = (await this.readMany([path])).notes
+          return note ? { data: utf8(note.raw), version: note.version, modified: note.modifiedAt } : null
+        }
+        try {
+          const abs = await picture(path)
+          const version = await pictureVersion(abs)
+          if (version === null || !(await this.inVault(this.root(), abs))) return null
+          return { data: new Uint8Array(await readFile(abs)), version, modified: (await stat(abs)).mtime.toISOString() }
+        } catch {
+          return null // gone in this moment
+        }
+      },
+      write: async (path, data, { expected, modified }) => {
+        await mkdir(this.root(), { recursive: true })
+        const time = new Date(modified)
+        const setTime = async (abs: string) => {
+          if (!Number.isNaN(time.getTime())) await utimes(abs, time, time)
+        }
+        if (!isNoteFile(path)) {
+          const abs = await picture(path, true)
+          await expectPicture(abs, expected)
+          await this.atomicWrite(abs, data)
+          await setTime(abs)
+          return (await pictureVersion(abs))!
+        }
+        const raw = fromUtf8(data)
+        await this.write(path, raw, expected)
+        // When it was written, not when it came here: lists are sorted by it.
+        const abs = await this.confine(path)
+        await setTime(abs)
+        this.index.upsert(path, raw, (await stat(abs)).mtime)
+        return textVersion(raw)
+      },
+      remove: async (path, expected) => {
+        if (isNoteFile(path)) return this.trash(path, expected)
+        const abs = await picture(path)
+        await expectPicture(abs, expected)
+        await this.opts.platform.trashItem(abs, this.root())
+      },
+      copyAside: async (path) => {
+        const ext = extname(path)
+        const dir = posix.dirname(path)
+        const stem = sanitizeTitle(`${basename(path, ext)} (${device} ${formatDate(new Date(), 'YYYY-MM-DD')})`)
+        const from = await picture(path)
+        for (let n = 1; ; n += 1) {
+          const rel = this.normalize(posix.join(dir, `${n === 1 ? stem : `${stem} ${n}`}${ext}`), false)
+          const abs = await this.confine(rel)
+          try {
+            await copyFile(from, abs, constants.COPYFILE_EXCL)
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue
+            throw err
+          }
+          if (!isNoteFile(path)) return { path: rel, version: (await pictureVersion(abs))! }
+          await this.load(this.root(), rel)
+          this.opts.onChange({ paths: [rel] })
+          return { path: rel, version: textVersion(this.index.rawOf(rel)!) }
+        }
+      }
+    }
   }
 
   dispose(): void {
@@ -517,8 +642,7 @@ export class VaultService {
 
   /**
    * Rename/move notes (or one folder) on disk and keep links intact: rewrites
-   * are planned first, while the old names still resolve. Name-style links
-   * only change when the name does; path-style links follow the new path.
+   * are planned first, while the old names still resolve (`linkRewrites`).
    */
   private async relocate(moves: [NotePath, NotePath][], dir?: { from: string; to: string }): Promise<void> {
     const root = this.root()
@@ -532,22 +656,7 @@ export class VaultService {
       throw coded('exists', `"${dstRel.replace(/\.md$/i, '')}" already exists`)
     }
 
-    const rewrites = new Map<NotePath, string>()
-    for (const { path } of this.index.list()) {
-      const raw = this.index.rawOf(path)!
-      const next = rewriteLinks(raw, (target) => {
-        const hit = this.index.resolve(target)
-        const moved = hit ? map.get(hit) : undefined
-        if (!hit || !moved) return null
-        const movedNoExt = moved.replace(/\.md$/i, '')
-        if (target.includes('/') || /\.md$/i.test(target)) return movedNoExt
-        const oldName = hit.slice(hit.lastIndexOf('/') + 1).replace(/\.md$/i, '')
-        const newName = movedNoExt.slice(movedNoExt.lastIndexOf('/') + 1)
-        return oldName === newName ? null : newName
-      })
-      if (next !== raw) rewrites.set(map.get(path) ?? path, next)
-    }
-
+    const rewrites = linkRewrites(this.index, map)
     await rename(fromAbs, toAbs)
     for (const [from] of moves) this.index.remove(from)
     for (const [, to] of moves) await this.load(root, to)
@@ -584,7 +693,7 @@ export class VaultService {
     }
     const st = await stat(abs).catch(() => null)
     if (!st?.isFile() || st.size > MAX_ATTACHMENT_BYTES || !(await this.inVault(this.root(), abs))) return null
-    const mime = IMAGE_TYPES[imageExt(rel)!]
+    const mime = mediaType(rel)!
     return { path: rel, mime, dataUrl: `data:${mime};base64,${(await readFile(abs)).toString('base64')}` }
   }
 
@@ -673,7 +782,7 @@ export class VaultService {
     return real.startsWith(rootReal + sep)
   }
 
-  private async atomicWrite(abs: string, raw: string): Promise<void> {
+  private async atomicWrite(abs: string, raw: string | Uint8Array): Promise<void> {
     const tmp = join(dirname(abs), `.${basename(abs)}.${randomUUID().slice(0, 8)}.tmp`)
     await writeFile(tmp, raw, 'utf8')
     await rename(tmp, abs)

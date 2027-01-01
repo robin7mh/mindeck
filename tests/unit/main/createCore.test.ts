@@ -1,7 +1,9 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openAnswer, sealJob, type InboxKey } from '@shared/crypto/inbox'
 import { tempDir } from './helpers'
 import { RemoteService } from '../../../electron/main/services/remote/RemoteService'
 
@@ -114,6 +116,16 @@ describe('createCore', () => {
     ] as const) {
       expect(await c.router.dispatch(channel, req, { transport: 'ipc' })).toMatchObject({ ok: true })
     }
+    // The memory through the cloud: off, and nothing to sync without an account.
+    const off = { ok: true, data: { signedIn: false, on: false, exists: null, syncing: false } }
+    expect(await c.router.dispatch('memory:cloud', undefined, { transport: 'ipc' })).toMatchObject(off)
+    expect(await c.router.dispatch('memory:cloudSync', {}, { transport: 'ipc' })).toMatchObject(off)
+    expect(await c.router.dispatch('memory:cloudKey', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: null })
+    expect(await c.router.dispatch('memory:cloudOn', {}, { transport: 'ipc' })).toMatchObject({ ok: false, error: { code: 'session_expired' } })
+    const told = vi.fn()
+    c.hub.subscribe(told)
+    expect(await c.router.dispatch('memory:cloudOff', {}, { transport: 'ipc' })).toMatchObject(off)
+    expect(told).toHaveBeenCalledWith('memory:cloudStatus', expect.objectContaining(off.data))
     expect(await c.router.dispatch('server:configure', { lan: true }, { transport: 'ipc' })).toMatchObject({
       ok: false,
       error: { code: 'not-configurable' }
@@ -479,6 +491,53 @@ describe('createCore — away access through the relay', () => {
   })
 })
 
+describe('createCore — jobs a phone left while the core was off', () => {
+  it('a paired phone gets its key; what it left runs as that phone, and is in the audit log', async () => {
+    const { createServer } = await import('node:http')
+    let waiting: { id: string; blob: string }[] = []
+    let result: { state: string; blob: string } | undefined
+    const cloud = createServer((req, res) => {
+      let body = ''
+      req.on('data', (d) => (body += d))
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json')
+        if (req.url === '/v1/auth/login') return res.end(JSON.stringify({ user: { id: 'u1', email: 'a@b.de', name: null }, license: { plan: 'trial', trial: { limitSeconds: 60, usedSeconds: 0, remainingSeconds: 60 } }, session: { token: 'core-session' } }))
+        if (req.url === '/v1/inbox') return res.end(JSON.stringify({ jobs: waiting }))
+        if (req.url === '/v1/inbox/j1/result') {
+          waiting = []
+          result = JSON.parse(body)
+          res.statusCode = 204
+          return res.end()
+        }
+        res.statusCode = 404
+        res.end(JSON.stringify({ error: { code: 'not_found' } }))
+      })
+    })
+    await new Promise<void>((r) => cloud.listen(0, '127.0.0.1', r))
+    try {
+      const c = await core({ mode: 'desktop', cloud: { url: `http://127.0.0.1:${(cloud.address() as { port: number }).port}`, enforced: false } })
+      const { device } = await c.auth.pair((await c.auth.createPairingCode()).code, 'iPhone')
+      const phone = { transport: 'remote' as const, deviceId: device.id, role: device.role }
+      expect(await c.router.dispatch('server:inboxKey', undefined, phone)).toEqual({ ok: true, data: null })
+      await c.router.dispatch('cloud:login', { email: 'a@b.de', password: 'long enough!' }, { transport: 'ipc' })
+      expect(await c.router.dispatch('server:inboxKey', undefined, { transport: 'ipc' })).toEqual({ ok: true, data: null })
+      const { data: key } = (await c.router.dispatch('server:inboxKey', undefined, phone)) as { data: InboxKey }
+      expect(key).toEqual({ core: c.cloud.installId(), key: expect.stringMatching(/^[\w+/]{43}=$/) })
+      waiting = [{ id: 'j1', blob: sealJob(key, 'j1', { channel: 'agents:send', payload: { id: 's1', text: 'weiter' }, at: new Date().toISOString() }, (n) => new Uint8Array(randomBytes(n))) }]
+      await c.inbox.look()
+      // Remote shells are off: what the phone could not do now, it can't do by mail either.
+      expect(result?.state).toBe('failed')
+      expect(openAnswer(key, 'j1', result!.blob)).toMatchObject({ error: { code: 'remote-terminal-disabled' } })
+      await vi.waitFor(async () => {
+        const { data } = (await c.router.dispatch('events:recent', {}, { transport: 'ipc' })) as { data: { type: string; actor: unknown; payload: unknown }[] }
+        expect(data.find((e) => e.type === 'device.inbox')).toMatchObject({ actor: { kind: 'device', id: device.id }, payload: { device: 'iPhone', action: 'inbox-failed' } })
+      })
+    } finally {
+      await new Promise((r) => cloud.close(r))
+    }
+  })
+})
+
 describe('createCore — the browser stays on the desktop', () => {
   it('answers paired devices, admins too, that the browser and its tabs are the desktop\'s', async () => {
     const c = await core({ serverConfig: { enabled: false, lan: false, tls: true, port: 0, remoteTerminal: true, remoteRoots: [], relay: false, keepAwake: false } })
@@ -782,6 +841,17 @@ describe('standalone server entry', () => {
     expect(detail.messages[0].role).toBe('user')
     const mcp = await post(hookUrl.replace('/hooks/', '/mcp/'), { jsonrpc: '2.0', id: 1, method: 'tools/list' })
     expect(((await mcp.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name)).toContain('memory_search')
+    // The user's mail: only once it is turned on for this agent, and gone the moment it is turned off.
+    const tools = async () => ((await (await post(hookUrl.replace('/hooks/', '/mcp/'), { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name).filter((n) => n.startsWith('mail_'))
+    expect(await tools()).toEqual([])
+    await call('mail:setAgent', { agent: 'codex', on: true })
+    expect(await tools()).toEqual([])
+    await call('mail:setAgent', { agent: 'claude-code', on: true })
+    expect(await tools()).toEqual(['mail_search', 'mail_read', 'mail_draft', 'mail_send'])
+    const search = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mail_search', arguments: { query: 'x' } } }
+    expect(await (await post(hookUrl.replace('/hooks/', '/mcp/'), search)).json()).toMatchObject({ result: { content: [{ text: 'No mail matches.' }] } })
+    await call('mail:setAgent', { agent: 'claude-code', on: false })
+    expect(await (await post(hookUrl.replace('/hooks/', '/mcp/'), search)).json()).toMatchObject({ error: { message: 'Unknown tool: mail_search' } })
     await expect(call('agents:create', { kind: 'claude-code', projectId: 'nope' })).rejects.toThrow('Project not found')
     await call('agents:openInEditor', { id: session.id })
     expect(openInVsCode).toHaveBeenCalledWith(expect.any(String), expect.anything())

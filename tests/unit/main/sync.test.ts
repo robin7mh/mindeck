@@ -44,11 +44,11 @@ describe('Settings Sync', () => {
 
   it('one machine saves its editor settings, snippets, look and language; another loads them', async () => {
     const a = account()
-    const first = await machine(a.cloud, { editor: { fontSize: 15, keybindings: [{ key: 'cmd+k', command: 'x' }] } }, '[{"prefix":"rafce","body":"x","languages":["javascript"]}]')
+    const first = await machine(a.cloud, { editor: { fontSize: 15, keybindings: [{ key: 'cmd+k', command: 'x' }] } }, '[{"name":"rafce","language":"javascript","prefix":"rafce","body":"x"}]')
     expect(await first.svc.status()).toEqual({ signedIn: true, remote: null, local: null })
     const status = await first.svc.push({ appearance: { mode: 'light' }, locale: 'en' })
     expect(status).toEqual({ signedIn: true, remote: { version: 1, updatedAt: '2026-10-13T00:00:00.000Z', device: 'Studio' }, local: { version: 1, syncedAt: '2026-10-13T12:00:00.000Z' } })
-    expect(a.copy()!.data).toEqual({ schema: 1, editor: { fontSize: 15, keybindings: [{ key: 'cmd+k', command: 'x' }] }, snippets: [{ prefix: 'rafce', body: 'x', languages: ['javascript'] }], appearance: { mode: 'light' }, locale: 'en' })
+    expect(a.copy()!.data).toEqual({ schema: 1, editor: { fontSize: 15, keybindings: [{ key: 'cmd+k', command: 'x' }] }, snippets: [{ name: 'rafce', language: 'javascript', prefix: 'rafce', body: 'x' }], appearance: { mode: 'light' }, locale: 'en' })
     // Saving again goes on from there.
     await first.svc.push({})
     expect(a.copy()!.version).toBe(2)

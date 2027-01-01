@@ -99,7 +99,9 @@ describe('message helpers', () => {
       ['permission.granted', { tool: 't', decision: 'always' }, 'Approved (always): t', 'ok'],
       ['permission.granted', { tool: 't', decision: 'once' }, 'Approved (once): t', 'ok'],
       ['permission.denied', { tool: 't' }, 'Denied: t', 'error'],
-      ['app.started', {}, 'app.started', 'muted']
+      ['app.started', {}, 'Mindeck started', 'muted'],
+      ['app.started', { version: '1.2.0' }, 'Mindeck started (v1.2.0)', 'muted'],
+      ['something.new', {}, 'something.new', 'muted']
     ]
     for (const [type, payload, text, tone] of cases) expect(describeEvent(event('e', type, payload))).toEqual({ text, tone })
     expect(describeEvent({ ...event('e', 'agent.cancelled'), payload: undefined } as never).text).toBe('Run cancelled')

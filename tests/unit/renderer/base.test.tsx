@@ -333,6 +333,7 @@ describe('data & shared constants', () => {
       'system:tick',
       'context:progress',
       'memory:changed',
+      'memory:cloudStatus',
       'terminal:data',
       'terminal:exit',
       'terminal:info',
@@ -381,13 +382,13 @@ describe('data & shared constants', () => {
     // Files reach paired devices only with remote shells; the host's own apps and its clipboard never.
     // A clicked mail notification is the desktop's; the owner's mail reaches admin devices only.
     expect(DESKTOP_EVENTS).toEqual(['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open'])
-    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox', 'music:changed'])
+    expect(ADMIN_EVENTS).toEqual(['mail:changed', 'mail:status', 'mail:outbox', 'music:changed', 'memory:cloudStatus'])
     for (const channel of ADMIN_EVENTS) expect(DESKTOP_EVENTS).not.toContain(channel)
     // Music on this computer and the user's playlists: the owner's devices only.
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('music:'))) expect(CHANNEL_ACCESS[channel], channel).toBe('admin')
     // Mail reaches the owner's devices only (admin); setting up an account, its password, opening attachments and attaching
     // this machine's files by path: the desktop.
-    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile']
+    const desktopMail = ['mail:discover', 'mail:addAccount', 'mail:signIn', 'mail:cancelSignIn', 'mail:updateAccount', 'mail:removeAccount', 'mail:attachment', 'mail:attachFile', 'mail:setAgent']
     for (const channel of IPC_CHANNELS.filter((c) => c.startsWith('mail:'))) expect(CHANNEL_ACCESS[channel], channel).toBe(desktopMail.includes(channel) ? 'desktop' : 'admin')
     // Passwords reach the owner's phones only (admin devices, each opening them for itself); import, export,
     // the device list and the desktop browser's bars never leave the desktop — nor do their events.
@@ -413,8 +414,8 @@ describe('data & shared constants', () => {
     ])) {
       expect(Object.keys(mod)).toEqual([])
     }
-    // the mail types come with how much of an attachment one piece for the phone holds
-    expect(Object.keys(await import('@shared/types/mail'))).toEqual(['MAIL_CHUNK'])
+    // the mail types come with how much of an attachment one piece for the phone holds, which agents may be given mail, and whose mail is which project's
+    expect(Object.keys(await import('@shared/types/mail')).sort()).toEqual(['MAIL_AGENTS', 'MAIL_CHUNK', 'ruleFor', 'ruleKey'])
     // the agents' types come with where a plan stands
     expect(Object.keys(await import('@shared/types/agents'))).toEqual(['planPhase'])
     // the Terminal's types come with its defaults and bounds

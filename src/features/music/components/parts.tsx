@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties, type InputHTMLAttributes } from 'react'
 import { Music2, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react'
 import { ipc } from '@shared/ipc/client'
 import type { NowPlaying } from '@shared/types/music'
@@ -9,7 +9,32 @@ import { errorCode, useMusic } from '../store'
 import { clock, positionAt } from '../format'
 
 export const control =
-  'flex shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary disabled:pointer-events-none disabled:opacity-35'
+  'flex shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary disabled:pointer-events-none disabled:opacity-35'
+
+/** A bar as Mindeck draws them everywhere (`.slider`): filled in the user's accent, with a smaller thumb. */
+function Bar({ value, max, className, ...props }: InputHTMLAttributes<HTMLInputElement> & { value: number; max: number }) {
+  return (
+    <input
+      type="range"
+      min={0}
+      max={max}
+      value={value}
+      style={{ '--thumb': '12px', '--at': max ? Math.min(1, value / max) : 0 } as CSSProperties}
+      className={cn('slider min-w-0 disabled:cursor-default', className)}
+      {...props}
+    />
+  )
+}
+
+/** Where the music comes from, in the accent while it plays. */
+export function Source({ now, className }: { now: NowPlaying; className?: string }) {
+  return (
+    <span className={cn('inline-flex h-5 max-w-full items-center gap-1.5 rounded-full border px-2 font-sans text-[11px]', now.playing ? 'border-cyan/35 bg-cyan/10 text-cyan' : 'border-hud/45 text-text-muted', className)}>
+      <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', now.playing ? 'bg-cyan' : 'bg-text-muted')} />
+      <span className="truncate">{now.appName}</span>
+    </span>
+  )
+}
 
 /** To what plays: its app in front — or, when it is Mindeck's own browser, the browser. */
 export function openSource(now: NowPlaying): void {
@@ -27,7 +52,7 @@ export function Cover({ size, now }: { size: number; now: NowPlaying }) {
       title={t.open(now.appName)}
       aria-label={t.open(now.appName)}
       style={{ width: size, height: size }}
-      className="flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-elevated text-text-muted transition-transform hover:scale-[1.03]"
+      className="flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-hud/45 bg-elevated text-cyan transition-colors hover:border-cyan/60"
     >
       {cover ? <img src={cover} alt="" className="h-full w-full object-cover" /> : <Music2 size={Math.round(size * 0.4)} />}
     </button>
@@ -80,17 +105,15 @@ export function Progress({ now }: { now: NowPlaying }) {
   return (
     <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-text-muted">
       <span className="w-9 text-right">{clock(position)}</span>
-      <input
-        type="range"
+      <Bar
         aria-label={t.position}
-        min={0}
         max={Math.round(now.duration)}
         value={Math.round(position)}
         disabled={!now.canSeek}
         onChange={(e) => setDragged(Number(e.target.value))}
         onPointerUp={drop}
         onKeyUp={drop}
-        className="h-1 min-w-0 flex-1 cursor-pointer accent-[rgb(var(--accent-cyan))] disabled:cursor-default"
+        className="flex-1"
       />
       <span className="w-9">{clock(now.duration)}</span>
     </div>
@@ -120,17 +143,15 @@ export function Volume({ now }: { now: NowPlaying }) {
   return (
     <label className="flex items-center gap-1.5 text-text-muted">
       <Volume2 size={14} />
-      <input
-        type="range"
+      <Bar
         aria-label={t.volume}
-        min={0}
         max={100}
         value={value}
         onChange={(e) => {
           setValue(Number(e.target.value))
           void ask(Number(e.target.value))
         }}
-        className="h-1 w-24 cursor-pointer accent-[rgb(var(--accent-cyan))]"
+        className="w-24"
       />
     </label>
   )
@@ -147,7 +168,7 @@ export function Favorites() {
           key={f.id}
           type="button"
           onClick={() => void useMusic.getState().play(f.id)}
-          className="flex h-[28px] max-w-[180px] items-center gap-1.5 rounded-full border border-hud/45 px-2.5 font-sans text-[12px] text-text-secondary transition-colors hover:border-hud-strong/70 hover:bg-elevated/60 hover:text-text-primary"
+          className="flex h-[28px] max-w-[180px] items-center gap-1.5 rounded-md border border-hud/45 px-2.5 font-sans text-[12px] text-text-secondary transition-colors hover:border-hud-strong/70 hover:bg-elevated/60 hover:text-text-primary"
         >
           <Play size={10} fill="currentColor" className="shrink-0 text-cyan" />
           <span className="truncate">{f.name}</span>

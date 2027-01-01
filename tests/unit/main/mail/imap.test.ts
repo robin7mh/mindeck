@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const flow = vi.hoisted(() => ({ instances: [] as { opts: Record<string, unknown> }[], connect: vi.fn() }))
-const mailer = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[], verify: vi.fn(), close: vi.fn(), sendMail: vi.fn(async (_mail: unknown) => ({})) }))
+const mailer = vi.hoisted(() => ({ opts: [] as Record<string, unknown>[], verify: vi.fn(), close: vi.fn(), sendMail: vi.fn(async (_mail: unknown) => ({ rejected: [] as string[] })) }))
 vi.mock('imapflow', () => ({
   ImapFlow: class extends EventEmitter {
     capabilities = new Map()
@@ -92,8 +92,10 @@ function fakeClient() {
     messageFlagsAdd: vi.fn(async () => true),
     messageFlagsRemove: vi.fn(async () => true),
     messageMove: vi.fn(async () => ({})),
+    mailboxCreate: vi.fn(async (path: string) => ({ path: `INBOX.${path}`, created: true })),
     append: vi.fn(async (): Promise<unknown> => ({ destination: 'Drafts', uid: 12, uidValidity: 7n })),
     messageDelete: vi.fn(async () => true),
+    noop: vi.fn(async () => {}),
     logout: vi.fn(async () => {}),
     close: vi.fn()
   })
@@ -150,6 +152,8 @@ describe('ImapSession', () => {
     expect(client.messageFlagsRemove).toHaveBeenCalledWith('1', ['\\Flagged'], { uid: true })
     await session.move('INBOX', [1, 2], 'Archiv')
     expect(client.messageMove).toHaveBeenCalledWith('1:2', 'Archiv', { uid: true })
+    // A folder made: where the server has it (its prefix before the name).
+    expect(await session.create('Sent')).toBe('INBOX.Sent')
     // APPEND: its UID where the server tells; expunged: only those UIDs.
     expect(await session.append('Drafts', Buffer.from('raw'), ['\\Draft'])).toBe(12)
     expect(client.append).toHaveBeenLastCalledWith('Drafts', Buffer.from('raw'), ['\\Draft'])
@@ -185,11 +189,19 @@ describe('ImapSession', () => {
     client.emit('close')
     expect(closes).toEqual([new Error('reset')])
 
+    await session.ping()
+    expect(client.noop).toHaveBeenCalledTimes(1)
+    // Given up: closed without a word, the reason told.
+    session.abort(new Error('silent'))
+    expect(client.close).toHaveBeenCalledTimes(1)
+    client.emit('close')
+    expect(closes.at(-1)).toEqual(new Error('silent'))
+
     await session.close()
     expect(client.logout).toHaveBeenCalled()
     client.logout.mockRejectedValueOnce(new Error('gone'))
     await session.close()
-    expect(client.close).toHaveBeenCalled()
+    expect(client.close).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -203,12 +215,17 @@ describe('createImapTransport', () => {
     expect(flow.instances[0].opts).toMatchObject({ secure: true, doSTARTTLS: undefined, servername: 'imap.example.com', tls: { ca: 'CA', rejectUnauthorized: true }, auth: { user: 'max', pass: 'pw' }, autoIdleDelay: 1000 })
     expect(flow.instances[1].opts).toMatchObject({ secure: false, doSTARTTLS: true })
 
+    await transport.connect({ host: 'imap.gmail.com', port: 993, security: 'tls' }, { username: 'max', accessToken: 'token' })
+    expect(flow.instances[2].opts).toMatchObject({ auth: { user: 'max', accessToken: 'token' } })
+
     await transport.verifySmtp({ host: 'smtp.example.com', port: 587, security: 'starttls' }, creds)
     expect(mailer.opts[0]).toMatchObject({ secure: false, requireTLS: true, tls: { ca: 'CA', rejectUnauthorized: true, servername: 'smtp.example.com' } })
     mailer.verify.mockRejectedValueOnce(new Error('535'))
     await expect(createImapTransport().verifySmtp({ host: 'smtp.example.com', port: 465, security: 'tls' }, creds)).rejects.toThrow('535')
     expect(mailer.opts[1]).toMatchObject({ secure: true, requireTLS: false, tls: { rejectUnauthorized: true } })
     expect(mailer.close).toHaveBeenCalledTimes(2)
+    await transport.verifySmtp({ host: 'smtp.gmail.com', port: 465, security: 'tls' }, { username: 'max', accessToken: 'token' })
+    expect(mailer.opts[2]).toMatchObject({ auth: { type: 'OAuth2', user: 'max', accessToken: 'token' } })
   })
 
   it('sends a finished mail as it is, to every recipient of the envelope — the connection closed, also when it fails', async () => {
@@ -221,5 +238,30 @@ describe('createImapTransport', () => {
     const closed = mailer.close.mock.calls.length
     await expect(transport.send(server, creds, { from: 'max@example.com', to: ['a@example.org'] }, Buffer.from('raw'))).rejects.toThrow('552')
     expect(mailer.close).toHaveBeenCalledTimes(closed + 1)
+  })
+
+  it('says "unknown" when the server had the whole mail and never answered — a refusal stays a refusal', async () => {
+    const transport = createImapTransport()
+    const server = { host: 'smtp.example.com', port: 465, security: 'tls' as const }
+    const handOver = () => (mailer.opts.at(-1) as { logger: { info(e: object): void; debug(e: object): void } }).logger
+    const go = () => transport.send(server, creds, { from: 'max@example.com', to: ['a@example.org'] }, Buffer.from('raw'))
+    mailer.sendMail.mockImplementationOnce(async () => {
+      handOver().debug({ tnx: 'server' })
+      handOver().info({ tnx: 'message' })
+      throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT' })
+    })
+    await expect(go()).rejects.toMatchObject({ code: 'mail-unknown', message: 'Timeout' })
+    mailer.sendMail.mockImplementationOnce(async () => {
+      handOver().info({ tnx: 'message' })
+      throw Object.assign(new Error('554 spam'), { code: 'EMESSAGE', responseCode: 554 })
+    })
+    await expect(go()).rejects.toMatchObject({ code: 'EMESSAGE' })
+    mailer.sendMail.mockImplementationOnce(async () => {
+      handOver().info({ tnx: 'smtp' })
+      throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT' })
+    })
+    await expect(go()).rejects.toMatchObject({ code: 'ETIMEDOUT' })
+    await transport.verifySmtp(server, creds)
+    handOver().info({ tnx: 'message' }) // nobody asked: nothing happens
   })
 })

@@ -16,6 +16,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_REFS } from '@shared/type
 import { TERMINAL_CURSORS, TERMINAL_LIMITS } from '@shared/types/terminal'
 import { EXTENSION_SOURCES } from '@shared/types/browserExtensions'
 import { SHARED_ACCENTS, SHARED_SURFACES } from '@shared/types/appearance'
+import { editorPatch } from '@shared/editorSettings'
 import type { IpcChannel, IpcChannels } from './contract'
 
 const id = z.string().min(1).max(200)
@@ -163,9 +164,11 @@ export const REQUEST_SCHEMAS: Schemas = {
   'memory:pickVault': none,
   'memory:list': none,
   'memory:read': z.object({ path: notePath }),
-  'memory:write': z.object({ path: notePath, raw: text(6 * 1024 * 1024) }),
+  'memory:write': z.object({ path: notePath, raw: text(6 * 1024 * 1024), expectedVersion: z.string().max(64).nullable().optional() }),
+  'memory:versions': none,
+  'memory:readMany': z.object({ paths: z.array(notePath).min(1).max(500) }),
   'memory:create': z.object({ title, folder: text(1024).optional(), template: notePath.optional(), now: localTime.optional() }),
-  'memory:trash': z.object({ path: notePath }),
+  'memory:trash': z.object({ path: notePath, expectedVersion: z.string().max(64).optional() }),
   'memory:graph': none,
   'memory:search': z.object({ query: text(1000) }),
   'memory:setGraphStyle': z.object({ mode: z.enum(['colorful', 'single']), color: z.enum(GRAPH_COLORS) }),
@@ -186,6 +189,11 @@ export const REQUEST_SCHEMAS: Schemas = {
   'memory:renderTemplate': z.object({ path: notePath, title, now: localTime.optional() }),
   'memory:attach': z.object({ name: z.string().trim().min(1).max(255), data: z.string().max(28 * 1024 * 1024) }),
   'memory:attachment': z.object({ target: z.string().min(1).max(1024), from: notePath.optional() }),
+  'memory:cloud': none,
+  'memory:cloudOn': z.object({ key: z.string().min(1).max(100).optional() }),
+  'memory:cloudOff': z.object({ everywhere: z.boolean().optional() }),
+  'memory:cloudKey': none,
+  'memory:cloudSync': z.object({ decision: z.enum(['delete', 'restore', 'this-folder']).optional() }),
   'memory:setVault': z.object({ path }),
 
   'terminal:create': z
@@ -300,7 +308,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   'migrate:scan': none,
   'migrate:apply': z.object({ app: z.string().min(1).max(50) }),
   'editor:settings': none,
-  'editor:update': z.record(z.string(), z.unknown()),
+  'editor:update': editorPatch,
   'lint:file': z.object({ projectId: id, path, text: text(5_000_000) }),
   'lint:fix': z.object({ projectId: id, path, text: text(5_000_000) }),
   'lint:restart': none,
@@ -397,6 +405,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     .optional()
     .transform((v) => v ?? {}),
   'server:devices': none,
+  'server:inboxKey': none,
   'server:revokeDevice': z.object({ id }),
   'server:setDeviceRole': z.object({ id, role: z.enum(DEVICE_ROLES) }),
 
@@ -467,7 +476,8 @@ export const REQUEST_SCHEMAS: Schemas = {
     id,
     text: text(100_000),
     refs: z.array(composerRef).max(MAX_REFS).optional(),
-    images: z.array(composerImage).max(MAX_IMAGES).optional()
+    images: z.array(composerImage).max(MAX_IMAGES).optional(),
+    resume: z.boolean().optional()
   }),
   'agents:configure': z.object({ id, model: optionId.optional(), mode: optionId.optional() }),
   'agents:pushSettings': none,
@@ -585,6 +595,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     askDownloadLocation: z.boolean().optional(),
     downloadDir: text(4096).optional(),
     searchSuggestions: z.boolean().optional(),
+    restoreTabs: z.boolean().optional(),
     bookmarksBar: z.boolean().optional(),
     newTabSuggestions: z.boolean().optional(),
     verticalTabs: z.boolean().optional(),
@@ -635,6 +646,22 @@ export const REQUEST_SCHEMAS: Schemas = {
     notes: text(50_000),
     otp: text(4096).optional()
   }),
+  'passwords:readMany': z.object({ ids: z.array(id).max(1000) }),
+  'passwords:put': z.object({
+    entry: z.object({
+      id,
+      title,
+      urls: z.array(text(8192)).max(50),
+      username: text(1024),
+      password: text(4096),
+      notes: text(50_000),
+      otp: text(4096).optional(),
+      created: z.number().int().nonnegative(),
+      updated: z.number().int().nonnegative(),
+      deleted: z.number().int().positive().optional()
+    }),
+    expected: text(64).optional()
+  }),
   'passwords:remove': z.object({ id }),
   'passwords:restore': z.object({ id }),
   'passwords:purge': z.object({ id }),
@@ -679,6 +706,8 @@ export const REQUEST_SCHEMAS: Schemas = {
     imap: mailServer.optional(),
     smtp: mailServer.optional()
   }),
+  'mail:signIn': z.object({ provider: z.enum(['google', 'microsoft']), email: mailAddress.optional(), name: z.string().max(200).optional(), accountId: id.optional() }),
+  'mail:cancelSignIn': none,
   'mail:removeAccount': z.object({ id }),
   'mail:sync': z
     .object({ accountId: id.optional(), folder: text(1000).optional() })
@@ -690,6 +719,7 @@ export const REQUEST_SCHEMAS: Schemas = {
     folder: z.string().min(1).max(1000).optional(),
     role: mailRole.optional(),
     before: epochMs.optional(),
+    beforeId: mailId.optional(),
     limit: z.number().int().min(1).max(200).optional()
   }),
   'mail:thread': z.object({ id: mailId }),
@@ -699,8 +729,9 @@ export const REQUEST_SCHEMAS: Schemas = {
     ids: mailIds,
     to: z.union([z.enum(['archive', 'trash', 'junk', 'inbox']), z.object({ folder: z.string().min(1).max(1000) })])
   }),
+  'mail:delete': z.object({ ids: mailIds }),
   'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
-  'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
+  'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save', 'project']) }),
   'mail:attachmentRead': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }),
   'mail:allowImages': z.object({ address: mailAddress }),
   'mail:compose': z.object({
@@ -714,8 +745,10 @@ export const REQUEST_SCHEMAS: Schemas = {
     draftId: id,
     filename: z.string().trim().min(1).max(255),
     contentType: z.string().max(200).regex(/^[\w.+-]+\/[\w.+-]+$/).optional(),
-    data: z.string().max(35_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/)
+    data: z.string().max(35_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    upload: id.optional()
   }),
+  'mail:attachPiece': z.object({ draftId: id, upload: id, offset: z.number().int().min(0).max(26_214_400), data: z.string().min(1).max(6_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/) }),
   'mail:attachFile': z.object({ draftId: id, path: z.string().min(1).max(4096) }),
   'mail:discardDraft': z.object({ id }),
   'mail:send': mailDraftUpdate,
@@ -724,6 +757,15 @@ export const REQUEST_SCHEMAS: Schemas = {
   'mail:contacts': z.object({ query: text(200), limit: z.number().int().min(1).max(50).optional() }),
   'mail:pushSettings': none,
   'mail:setPushSettings': z.object({ enabled: z.boolean().optional(), content: z.boolean().optional() }),
+  'mail:agents': none,
+  'mail:setAgent': z.object({ agent: z.enum(['assistant', 'claude-code', 'codex', 'gemini']), on: z.boolean() }),
+  'mail:rules': none,
+  'mail:setRule': z.object({ from: z.string().trim().max(254).regex(/^[^\s@]*@[^\s@]+\.[^\s@]+$/), projectId: id.nullable() }),
+  'mail:projects': z.object({ projectId: id.optional(), limit: z.number().int().min(1).max(200).optional() }),
+  'mail:summary': z.object({ id: mailId }),
+  'mail:draftReply': z.object({ id: mailId, wish: z.string().max(2000).optional() }),
+  'mail:cancelAssist': z.object({ id: mailId }),
+  'mail:note': z.object({ id: mailId }),
 
   'finder:places': none,
   'finder:list': z

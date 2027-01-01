@@ -1,14 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   frontmatterBlock,
   linkKey,
   parseNote,
   sanitizeTitle,
   splitFrontmatter
-} from '../../../electron/main/services/memory/parse'
-import { appendLink, removeLinks, rewriteLinks } from '../../../electron/main/services/memory/linkEdit'
-import { MemoryIndex } from '../../../electron/main/services/memory/MemoryIndex'
-import { FOLDER_TYPES, frontmatter, starterNotes } from '../../../electron/main/services/memory/starterVault'
+} from '../../../src/shared/memory/parse'
+import { appendLink, removeLinks, rewriteLinks } from '../../../src/shared/memory/linkEdit'
+import { MemoryIndex } from '../../../src/shared/memory/MemoryIndex'
+import { FOLDER_TYPES, frontmatter, starterNotes } from '../../../src/shared/memory/starterVault'
+import { newId } from '../../../src/shared/memory/id'
+import { textVersion } from '../../../src/shared/memory/version'
 
 describe('parse', () => {
   it('splits frontmatter (object YAML only) and keeps the raw block', () => {
@@ -218,5 +220,23 @@ describe('starterVault', () => {
       expect(bodies).not.toMatch(/Electron|Gatekeeper|Command (Center|Deck)|Vorlieben|\d{4}-\d{2}-\d{2}/)
     }
     expect(FOLDER_TYPES).toMatchObject({ Ich: 'personal', Projekte: 'project', Me: 'personal', Projects: 'project', Decisions: 'decision', Knowledge: 'knowledge' })
+  })
+})
+
+describe('what the phone shares', () => {
+  it('names notes also where there is no crypto', () => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    expect(newId()).toMatch(uuid)
+    vi.stubGlobal('crypto', undefined)
+    expect(newId()).toMatch(uuid)
+    expect(newId()).not.toBe(newId())
+    vi.unstubAllGlobals()
+  })
+
+  it('tells versions of a text apart', () => {
+    expect(textVersion('Übung')).toBe(textVersion('Übung'))
+    const seen = new Set(Array.from({ length: 5000 }, (_, i) => textVersion(`Notiz ${i}`)))
+    expect(seen.size).toBe(5000)
+    expect(textVersion('')).toMatch(/^0-/)
   })
 })

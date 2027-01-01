@@ -181,7 +181,7 @@ export function AppShell() {
     if (id === 'system') return <SystemView />
     if (id === 'logs') return <LogsView />
     if (id === 'passwords') return <PasswordsView />
-    if (id === 'mail') return <MailView />
+    if (id === 'mail') return <MailView onNavigate={show} />
     if (id === 'settings') return <SettingsView onOpenAccount={() => show('account')} />
     if (id === 'account') return <AccountView />
     if (id === 'files') return <FilesView onNavigate={show} />

@@ -76,9 +76,13 @@ export function shellCommand(): { file: string; args: string[] } {
   return { file, args: ['-l'] }
 }
 
-/** POSIX single-quoting: the word reaches the program exactly as given. */
+/**
+ * Single-quoting: the word reaches the program exactly as given. Quotes and
+ * backslashes stand outside the quotes, escaped: POSIX shells and fish (where a
+ * backslash escapes inside single quotes too) read them the same way.
+ */
 export function shellQuote(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/['\\]/g, `'\\$&'`)}'`
 }
 
 /** A program started like from the user's terminal (login shell → real PATH). */

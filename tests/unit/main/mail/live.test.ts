@@ -39,6 +39,8 @@ describe('mail against a real IMAP server', () => {
   let events: { channel: keyof IpcEvents; payload: unknown }[]
   /** What the SMTP server took: who from and to (the envelope), and the mail as it came. */
   let received: { from: string; to: string[]; raw: Buffer }[]
+  /** The connection breaks once the SMTP server has the whole mail: it is there, its answer isn't. */
+  let cut: boolean
   const notify = vi.fn()
   const secrets = new Map<string, string>()
 
@@ -70,6 +72,7 @@ describe('mail against a real IMAP server', () => {
     })
     await new Promise<void>((resolve) => imap.listen(0, resolve))
     received = []
+    cut = false
     smtp = new SMTPServer({
       secure: true,
       key,
@@ -79,13 +82,15 @@ describe('mail against a real IMAP server', () => {
         if (auth.username === 'testuser' && auth.password === 'testpass') cb(null, { user: 'testuser' })
         else cb(new Error('Invalid username or password'))
       },
+      onRcptTo: (address, _session, cb) => cb(address.address.startsWith('weg@') ? Object.assign(new Error('No such user here'), { responseCode: 550 }) : null),
       onData(stream, session, cb) {
         const chunks: Buffer[] = []
         stream.on('data', (c: Buffer) => chunks.push(c))
         stream.on('end', () => {
           const from = session.envelope.mailFrom
           received.push({ from: from ? from.address : '', to: session.envelope.rcptTo.map((r) => r.address), raw: Buffer.concat(chunks) })
-          cb()
+          if (cut) for (const c of (smtp as unknown as { connections: Set<{ _socket: { destroy(): void } }> }).connections) c._socket.destroy()
+          else cb()
         })
       }
     })
@@ -269,7 +274,10 @@ describe('mail against a real IMAP server', () => {
       const account = await mail.addAccount({ email: 'testuser@example.com', password: 'testpass', username: 'testuser', name: 'Test', ...servers(), imap: { host: 'localhost', port: plain.address().port, security: 'tls' } })
       await vi.waitFor(() => expect(mail.accounts()[0].status.syncedAt).toBeGreaterThan(0), { timeout: 10_000 })
       const draft = await mail.compose({ accountId: account.id })
-      await mail.attach(draft.id, 'Übersicht.txt', 'text/plain', Buffer.from('Zahlen für März').toString('base64'))
+      // In two pieces, as a phone sends a big one — cut in the middle of the ü.
+      const bytes = Buffer.from('Zahlen für März')
+      mail.attachPiece(draft.id, 'u1', 0, bytes.subarray(0, 9).toString('base64'))
+      await mail.attach(draft.id, 'Übersicht.txt', 'text/plain', bytes.subarray(9).toString('base64'), 'u1')
       await mail.saveDraft({ id: draft.id, to: [{ name: 'Jörg Müller', address: 'joerg@example.org' }], bcc: [{ address: 'chef@example.org' }], subject: 'Grüße aus Köln', text: 'Hallo **Jörg**', close: true })
       await vi.waitFor(() => expect(plain.getMailbox('Entwuerfe').messages).toHaveLength(1), { timeout: 5000 })
       // Changed once more: the copy is replaced, found without UIDPLUS.
@@ -294,6 +302,48 @@ describe('mail against a real IMAP server', () => {
       await mail.dispose()
       await new Promise<void>((resolve) => plain.close(resolve))
     }
+  })
+
+  it('a new mailbox with nothing but the inbox: Drafts, Sent and Trash are made when they are needed', async () => {
+    const bare = hoodiecrow({ secureConnection: true, plugins: ['IDLE', 'UIDPLUS'], storage: { INBOX: { messages: [{ raw: 'From: a@example.org\r\nSubject: Weg damit\r\n\r\nx' }] }, '': { separator: '/' } } })
+    await new Promise<void>((resolve) => bare.listen(0, resolve))
+    try {
+      const account = await mail.addAccount({ email: 'testuser@example.com', password: 'testpass', username: 'testuser', ...servers(), imap: { host: 'localhost', port: bare.address().port, security: 'tls' } })
+      await vi.waitFor(() => expect(mail.accounts()[0].status.syncedAt).toBeGreaterThan(0), { timeout: 10_000 })
+      const draft = await mail.compose({ accountId: account.id })
+      await mail.saveDraft({ id: draft.id, to: [{ address: 'joerg@example.org' }], subject: 'Hallo', text: 'x', close: true })
+      await vi.waitFor(() => expect(bare.getMailbox('Drafts').messages).toHaveLength(1), { timeout: 5000 })
+      await mail.send({ id: draft.id })
+      await vi.waitFor(() => expect(bare.getMailbox('Sent').messages).toHaveLength(1), { timeout: 5000 })
+      const [item] = (await mail.list({ accountId: account.id })).items
+      mail.move([item.id], 'trash')
+      await vi.waitFor(() => expect(bare.getMailbox('Trash').messages).toHaveLength(1), { timeout: 5000 })
+      await vi.waitFor(() => expect(mail.folders(account.id).map((f) => f.role)).toEqual(['inbox', 'drafts', 'sent', 'trash']), { timeout: 5000 })
+    } finally {
+      await mail.dispose()
+      await new Promise<void>((resolve) => bare.close(resolve))
+    }
+  })
+
+  it('never sends a mail twice: the connection broke after the server had it — said so, and left to the user', async () => {
+    const account = await addAccount()
+    const draft = await mail.compose({ accountId: account.id })
+    cut = true
+    await mail.send({ id: draft.id, to: [{ address: 'lena@example.org' }], subject: 'Einmal', text: 'Nur einmal.' })
+    await vi.waitFor(() => expect(mail.outbox()).toEqual([expect.objectContaining({ state: 'failed', error: 'mail-unknown' })]), { timeout: 5000 })
+    cut = false
+    await mail.syncNow()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(received).toHaveLength(1)
+  })
+
+  it('a server that refuses one of several recipients: sent to the others, and said who did not get it', async () => {
+    const transport = createImapTransport({ tls: { ca: cert } })
+    const to = { host: 'localhost', port: (smtp.server.address() as { port: number }).port, security: 'tls' as const }
+    const login = { username: 'testuser', password: 'testpass' }
+    expect(await transport.send(to, login, { from: 'test@example.com', to: ['lena@example.org', 'weg@example.org'] }, Buffer.from('Subject: x\r\n\r\nx'))).toEqual(['weg@example.org'])
+    expect(received.map((r) => r.to)).toEqual([['lena@example.org']])
+    await expect(transport.send(to, login, { from: 'test@example.com', to: ['weg@example.org'] }, Buffer.from('x'))).rejects.toMatchObject({ responseCode: 550 })
   })
 
   it('refuses a wrong password at once, with the reason', async () => {

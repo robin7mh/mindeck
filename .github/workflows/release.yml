@@ -222,6 +222,10 @@ jobs:
         run: npm run build
         env:
           MINDECK_CLOUD_URL: ${{ vars.MINDECK_CLOUD_URL }}
+          # "Sign in with Google / Microsoft" for mail (docs/RELEASE.md); unset, it isn't offered.
+          MINDECK_GOOGLE_CLIENT_ID: ${{ vars.MINDECK_GOOGLE_CLIENT_ID }}
+          MINDECK_GOOGLE_CLIENT_SECRET: ${{ secrets.MINDECK_GOOGLE_CLIENT_SECRET }}
+          MINDECK_MICROSOFT_CLIENT_ID: ${{ vars.MINDECK_MICROSOFT_CLIENT_ID }}
           MINDECK_CLOUD_KEY: ${{ secrets.MINDECK_CLOUD_KEY }}
 
       - name: Package macOS (signed + notarized)

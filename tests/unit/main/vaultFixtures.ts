@@ -1,4 +1,4 @@
-import { frontmatter } from '../../../electron/main/services/memory/starterVault'
+import { frontmatter } from '../../../src/shared/memory/starterVault'
 
 /**
  * A small German vault with links, folders and frontmatter, for the vault tests (once Mindeck's starter

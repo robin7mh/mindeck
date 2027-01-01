@@ -22,6 +22,7 @@ export type MindeckEventType =
   | 'session.started'
   | 'session.ended'
   | 'device.files'
+  | 'device.inbox'
 
 /**
  * How an event is persisted. The bus distributes ALL events to subscribers;
@@ -51,7 +52,9 @@ export const EVENT_CATALOG: Record<MindeckEventType, EventPersistence> = {
   'session.started': 'activity',
   'session.ended': 'activity',
   // What a paired device did with the computer's files: kept for good, shown on the desktop only.
-  'device.files': 'audit'
+  'device.files': 'audit',
+  // …and the jobs it left while the computer was off (`DeviceActivity`, its action a channel or `inbox-failed`).
+  'device.inbox': 'audit'
 }
 
 /** The payload of `device.files` — what was done and where, never a file's content. */

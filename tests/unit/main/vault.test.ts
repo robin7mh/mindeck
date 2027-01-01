@@ -5,6 +5,7 @@ import { join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tempDir, tick } from './helpers'
 import { exampleVault } from './vaultFixtures'
+import { textVersion } from '../../../src/shared/memory/version'
 
 // --- doubles -------------------------------------------------------------------
 const h = vi.hoisted(() => ({
@@ -212,6 +213,46 @@ describe('VaultService — notes', () => {
     await expect(v.write('Willkommen.md', 'x'.repeat(5 * 1024 * 1024 + 1))).rejects.toMatchObject({ code: 'too-large' })
     await expect(v.write('Willkommen.md', 5 as never)).rejects.toMatchObject({ code: 'too-large' })
     await expect(v.write('Missing/Note.md', 'x')).rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('tells a phone every version, and hands over the files in parts', async () => {
+    const { v, root } = await setup()
+    const versions = await v.versions()
+    expect(versions).toHaveLength((await v.list()).length)
+    const { notes, rest } = await v.readMany(['Willkommen.md', 'Gone.md'])
+    expect(rest).toEqual([])
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject(versions.find((x) => x.path === 'Willkommen.md')!)
+    expect(textVersion(notes[0].raw)).toBe(notes[0].version)
+    // Too much for one answer: the rest is asked for again, and a note larger than that still comes.
+    await writeFile(join(root, 'A.md'), 'a'.repeat(2_200_000))
+    await writeFile(join(root, 'B.md'), 'b')
+    await v.read('A.md')
+    await v.read('B.md')
+    const first = await v.readMany(['A.md', 'B.md'])
+    expect(first.notes.map((n) => n.path)).toEqual(['A.md'])
+    expect(first.rest).toEqual(['B.md'])
+  })
+
+  it('writes and trashes a phone’s change only on the version it was made on', async () => {
+    const { v, root, read, onChange } = await setup()
+    const [{ version }] = (await v.readMany(['Willkommen.md'])).notes
+    // A new note, its folder with it — but never over one that is there.
+    await v.write('Neu/Vom Handy.md', 'x', null)
+    expect(await read('Neu/Vom Handy.md')).toBe('x')
+    await expect(v.write('Willkommen.md', 'x', null)).rejects.toMatchObject({ code: 'conflict' })
+    await writeFile(join(root, 'Riesig.md'), 'x'.repeat(5 * 1024 * 1024 + 1))
+    await expect(v.write('Riesig.md', 'x', null)).rejects.toMatchObject({ code: 'conflict' })
+    // Changed in Obsidian a moment ago, the index doesn't know yet.
+    await writeFile(join(root, 'Willkommen.md'), 'outside')
+    await expect(v.write('Willkommen.md', 'phone', version)).rejects.toMatchObject({ code: 'conflict' })
+    expect(onChange).toHaveBeenLastCalledWith({ paths: ['Willkommen.md'] })
+    await expect(v.trash('Willkommen.md', version)).rejects.toMatchObject({ code: 'conflict' })
+    await v.write('Willkommen.md', 'phone', textVersion('outside'))
+    expect(await read('Willkommen.md')).toBe('phone')
+    await v.trash('Willkommen.md', textVersion('phone'))
+    expect(existsSync(join(root, 'Willkommen.md'))).toBe(false)
+    await expect(v.write('Willkommen.md', 'late', textVersion('phone'))).rejects.toMatchObject({ code: 'conflict' })
   })
 
   it('writeBody keeps the frontmatter block byte-for-byte (also for unindexed files)', async () => {
@@ -619,7 +660,11 @@ describe('VaultService — daily notes, templates, pictures', () => {
     expect(await v.attach('Pasted image 20261015.png', png)).toEqual({ path: 'attachments/Pasted image 20261015 2.png', link: 'Pasted image 20261015 2.png' })
     expect(await v.attach('../evil/:x.jpg', png)).toEqual({ path: 'attachments/x.jpg', link: 'x.jpg' })
     expect([...(await readFile(join(root, 'attachments', 'x.jpg')))]).toEqual([0x89, 0x50, 0x4e, 0x47])
+    // A voice note from the phone: kept and handed back as what it is.
+    expect(await v.attach('Sprachnotiz.m4a', png)).toEqual({ path: 'attachments/Sprachnotiz.m4a', link: 'Sprachnotiz.m4a' })
+    expect(await v.attachment('Sprachnotiz.m4a')).toMatchObject({ mime: 'audio/mp4', dataUrl: `data:audio/mp4;base64,${png}` })
     await expect(v.attach('notes.txt', png)).rejects.toMatchObject({ code: 'bad-type' })
+    await expect(v.attach('constructor', png)).rejects.toMatchObject({ code: 'bad-type' })
     await expect(v.attach('big.png', Buffer.alloc(20 * 1024 * 1024 + 1).toString('base64'))).rejects.toMatchObject({ code: 'too-large' })
     h.failWrite = 'boom.png'
     await expect(v.attach('boom.png', png)).rejects.toMatchObject({ code: 'EIO' })

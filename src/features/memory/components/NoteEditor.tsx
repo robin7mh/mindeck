@@ -110,16 +110,16 @@ export function NoteEditor(p: Props) {
 
   useEffect(() => setConfirmTrash(false), [note.path])
 
-  // Read mode: pictures come from the vault, never from where the note says.
+  // Read mode: pictures and recordings come from the vault, never from where the note says.
   const { loadImage } = p
   useEffect(() => {
     if (mode !== 'preview') return
     let alive = true
-    preview.current?.querySelectorAll<HTMLImageElement>('img[data-embed]').forEach((img) => {
-      void loadImage(img.dataset.embed!).then((url) => {
+    preview.current?.querySelectorAll<HTMLImageElement | HTMLAudioElement>('img[data-embed], audio[data-embed]').forEach((el) => {
+      void loadImage(el.dataset.embed!).then((url) => {
         if (!alive) return
-        if (url) img.src = url
-        else img.classList.add('missing')
+        if (url) el.src = url
+        else el.classList.add('missing')
       })
     })
     return () => {

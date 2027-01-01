@@ -42,10 +42,11 @@ import { AdblockService, type RequestVerdict } from './adblock'
 import { savedGroups, savedSplits, TabArrangement } from './arrangement'
 import { BrowserBookmarks } from './bookmarks'
 import { drmFailure, needsDrm } from './drm'
-import { ExtensionService, type FetchResponse } from './extensions/ExtensionService'
+import { ExtensionService, MAX_PACKAGE_BYTES, type FetchResponse } from './extensions/ExtensionService'
 import { browserRoots, type BrowserRoot } from './extensions/profiles'
 import { bareUrl, BrowserHistory } from './history'
-import { DevServerDetector } from './devServers'
+import { limitedFetch } from '../../lib/limitedFetch'
+import { DevServerDetector, probeTarget } from './devServers'
 import { BrowserImporter, type ImportEnv } from './import'
 import { arrangeMenu } from './arrangeMenu'
 import { ENGINE_NAMES, labels, type Labels } from './labels'
@@ -229,6 +230,8 @@ export class BrowserService {
     (tabs) => (this.tabs = tabs)
   )
   private activeId?: string
+  /** Where Mindeck's Live Server serves projects right now. */
+  private livePorts = new Set<number>()
   private closed: ClosedTab[] = []
   /** The tabs of a session that ended in a crash (with their groups and splits), until the user restores or dismisses them. */
   private restorable: { tabs: Tab[]; activeId?: string; groups: BrowserTabGroup[]; splits: BrowserSplit[] } | null = null
@@ -264,7 +267,7 @@ export class BrowserService {
     this.bookmarks = new BrowserBookmarks(join(deps.dir, 'bookmarks.json'), () => this.deps.publish('browser:bookmarks', this.bookmarks.tree()), deps.now)
     this.suggestions = new SearchSuggestions(deps.fetch)
     if (deps.importEnv) this.importer = new BrowserImporter(deps.importEnv)
-    const download = deps.download ?? ((url: string) => globalThis.fetch(url))
+    const download = deps.download ?? limitedFetch(MAX_PACKAGE_BYTES)
     const wanted = () => ({ ads: this.settings().adblock, malware: this.settings().malwareProtection })
     this.adblock = new AdblockService({ dir: deps.dir, fetch: download, wanted, now: deps.now })
     this.extensions = new ExtensionService({
@@ -281,10 +284,11 @@ export class BrowserService {
 
   /**
    * Loads closed tabs, downloads, the history, bookmarks and per-site choices.
-   * Every start begins with one new tab: the pages of the last session wait
-   * in the closed tabs (⌘⇧T, the last one open first). A session that ended
-   * in a crash is not reopened at once either: its tabs wait for the user to
-   * restore them (a page may have caused it).
+   * A start begins with the pinned tabs and a new one: the other pages of the
+   * last session wait in the closed tabs (⌘⇧T, the last one open first) — or
+   * are all open again (`restoreTabs`). A session that ended in a crash is not
+   * reopened at once: its tabs wait for the user to restore them (a page may
+   * have caused it).
    */
   async init(): Promise<void> {
     await Promise.all([this.history.load(), this.bookmarks.load(), this.adblock.init(), this.extensions.init()])
@@ -317,17 +321,27 @@ export class BrowserService {
     tabs = [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)]
     const activeId = tabs.find((t) => t.id === saved?.activeId)?.id
     let lastSession: ClosedTab[] = []
+    let open: Tab[] = []
+    const all = this.settings().restoreTabs
     if (saved?.exit === 'running' && tabs.some((t) => t.url)) {
       const ids = new Set(tabs.map((t) => t.id))
       this.restorable = { tabs, activeId, groups: savedGroups(saved.groups), splits: savedSplits(saved.splits, ids) }
     } else {
+      open = tabs.filter((t) => t.url && (all || t.pinned))
       lastSession = tabs
         .map((t, index) => ({ url: t.url, title: t.title, index, pinned: t.pinned, ...(t.nav ? { nav: t.nav } : {}), ...(t.profile ? { profile: t.profile } : {}) }))
-        .filter((t) => t.url)
+        .filter((t) => t.url && !all && !t.pinned)
         .reverse()
     }
-    this.tabs = [this.model({ url: '' })]
-    this.activeId = this.tabs[0].id
+    // Each loads when it is first shown (`live`).
+    const fresh = all && open.length ? null : this.model({ url: '' })
+    this.tabs = fresh ? [...open, fresh] : open
+    this.activeId = (fresh ?? open.find((t) => t.id === activeId) ?? open[0]).id
+    if (all) {
+      this.arrangement.groups.push(...savedGroups(saved?.groups))
+      this.arrangement.splits.push(...savedSplits(saved?.splits, new Set(open.map((t) => t.id))))
+    }
+    this.arrangement.prune()
     this.closed = (Array.isArray(saved?.closed) ? (saved.closed as Partial<ClosedTab>[]) : [])
       .filter((c) => typeof c?.url === 'string' && c.url && typeof c.index === 'number')
       // An agent's closed tab reopens in the agents' container, never in the user's profile.
@@ -1023,7 +1037,13 @@ export class BrowserService {
 
   // --- agents ---------------------------------------------------------------------
 
-  /** The tabs agents may see: local dev pages, tabs agents opened, tabs the user shared. */
+  /** The Live Server started or stopped: its pages are the user's own work, like a dev server's. */
+  setLivePorts(ports: number[]): void {
+    this.livePorts = new Set(ports)
+    this.changed()
+  }
+
+  /** The tabs agents may see: pages served from here (a terminal's dev server, Live Server), tabs agents opened, tabs the user shared. */
   agentTabs(): BrowserTab[] {
     return this.tabs.filter((t) => t.url && this.isShared(t)).map((t) => this.view(t))
   }
@@ -1168,7 +1188,12 @@ export class BrowserService {
   private isShared(t: Tab): boolean {
     if (!hasView(t.url) || t.profile === 'private') return false
     if (t.share && t.share.origin === originOf(t.url)) return t.share.on
-    return !!t.openedBy || isLoopback(t.url)
+    return !!t.openedBy || (isLoopback(t.url) && this.ownPage(t.url))
+  }
+
+  /** What is being built here: served by a terminal of this Mindeck or its Live Server. Any other local page (a database's or a router's admin, Jupyter) is private like the rest. */
+  private ownPage(url: string): boolean {
+    return this.devServers.serves(url) || this.livePorts.has(probeTarget(url).port)
   }
 
   private lookup(id: string): Tab | undefined {

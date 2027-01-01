@@ -17,7 +17,7 @@ describe('packaging', () => {
     const imports = [...sources('electron'), ...sources('src/shared')].flatMap((file) =>
       [...read(file).matchAll(/^(?:import|export)(?! type\b)[^'"]*?from '([^'.][^']*)'|import\('([^'.][^']*)'\)/gm)].map((m) => (m[1] ?? m[2])!)
     )
-    const missing = imports.filter((name) => left.some((l) => name === l || name.startsWith(`${l}/`)) && !bundled.includes(`'${name}'`))
+    const missing = imports.filter((name) => left.some((l) => name === l || name.startsWith(`${l}/`)) && !bundled.includes(`'${name.split('/').slice(0, name.startsWith('@') ? 2 : 1).join('/')}'`))
     expect([...new Set(missing)]).toEqual([])
   })
 })

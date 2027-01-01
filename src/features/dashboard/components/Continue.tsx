@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { ArrowRight, Bot, FolderPlus, GitBranch, History, NotebookPen, SquareTerminal, type LucideIcon } from 'lucide-react'
-import { ipc, isDesktop } from '@shared/ipc/client'
+import { ipc, isDesktop, onEvent } from '@shared/ipc/client'
+import type { MailProjectItem } from '@shared/types/mail'
 import type { Project } from '@shared/types/project'
 import type { TerminalInfo } from '@shared/types/terminal'
 import { RESUME_ROWS, resumeList, type ResumeItem } from '@shared/types/resume'
@@ -9,6 +10,7 @@ import { StatusDot } from '@/components/ui/StatusDot'
 import { AGENT_NAMES, relativeTime } from '@/features/agents/format'
 import { useAgents } from '@/features/agents/sessions'
 import { useAssistant } from '@/features/agents/store'
+import { useMail } from '@/features/mail/store'
 import { useMemory } from '@/features/memory/store'
 import { useProjects } from '@/features/projects/store'
 import { useTerminals } from '@/features/terminal/store'
@@ -43,6 +45,32 @@ function useShells(active: boolean): TerminalInfo[] {
   return shells
 }
 
+/** The projects' latest conversations by mail (none where this device gets no mail). */
+function useProjectMail(active: boolean): MailProjectItem[] {
+  const [mail, setMail] = useState<MailProjectItem[]>([])
+  useEffect(() => {
+    if (!active) return
+    let alive = true
+    let timer: number | undefined
+    const load = () =>
+      void ipc('mail:projects', {}).then(
+        (list) => alive && setMail(list ?? []),
+        () => alive && setMail([])
+      )
+    load()
+    const off = onEvent('mail:changed', () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(load, 500)
+    })
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+      off()
+    }
+  }, [active])
+  return mail
+}
+
 const TONES: Record<Exclude<ResumeItem, { type: 'project' }>['state'], Tone> = { approval: 'warn', waiting: 'warn', error: 'error', working: 'cyan', done: 'ok' }
 const TEXT: Partial<Record<NonNullable<Tone>, string>> = { warn: 'text-amber', error: 'text-danger' }
 
@@ -56,8 +84,11 @@ interface Row {
   turn?: boolean
 }
 
+/** Not loaded yet. */
+const NO_PROJECTS: Project[] = []
+
 /** What a row says. */
-function describe(item: ResumeItem, t: Dict): Row {
+function describe(item: ResumeItem, t: Dict, projects: Project[]): Row {
   const r = t.dashboard.resume
   if (item.type === 'project') {
     const { name, git } = item.project
@@ -66,6 +97,11 @@ function describe(item: ResumeItem, t: Dict): Row {
   }
   const tone = TONES[item.state]
   if (item.type === 'terminal') return { title: item.program, detail: `${r.terminal} · ${item.terminal.title}`, state: r.running, tone }
+  if (item.type === 'mail') {
+    const { mail, projectId } = item.item
+    const project = projects.find((p) => p.id === projectId)!.name
+    return { title: mail.subject || t.mail.noSubject, detail: `${mail.from!.name || mail.from!.address} · ${project}`, state: r.unanswered, tone, turn: true }
+  }
   const turn = item.state === 'approval' || item.state === 'waiting' || item.state === 'error'
   if (item.type === 'chat') return { title: item.approval.summary, detail: item.approval.agentName, state: r.approval, tone, turn }
   const { title, kind, projectName } = item.session
@@ -82,6 +118,10 @@ async function openItem(item: ResumeItem, go: Go): Promise<void> {
     go('terminal')
     await useTerminals.getState().init()
     return useTerminals.getState().setActive(item.terminal.id)
+  }
+  if (item.type === 'mail') {
+    useMail.getState().select(item.item.mail.id)
+    return go('mail')
   }
   go('agents')
   if (item.type === 'session') return useAgents.getState().open(item.session.id)
@@ -137,7 +177,9 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
   const sessions = useAgents((s) => s.sessions)
   const approvals = useAssistant((s) => s.pending)
   const terminals = useShells(active)
-  const { items, more } = useMemo(() => resumeList({ sessions, approvals, terminals, projects: projects ?? [] }), [sessions, approvals, terminals, projects])
+  const mail = useProjectMail(active)
+  const known = projects ?? NO_PROJECTS
+  const { items, more } = useMemo(() => resumeList({ sessions, approvals, terminals, projects: known, mail }), [sessions, approvals, terminals, known, mail])
 
   return (
     <section aria-label={r.title} className="@container rounded-lg border border-hud/45 bg-surface px-5 pb-2.5 pt-4 pane-short:px-3.5 pane-short:pb-1 pane-short:pt-1.5">
@@ -172,7 +214,7 @@ export function Continue({ projects, onNavigate, active }: { projects?: Project[
       <ul style={{ '--rows': RESUME_ROWS } as CSSProperties} className="min-h-[calc(var(--rows)*39px)] pane-short:min-h-[calc(var(--rows)*33px)]">
         {items.map((item) => (
           <li key={item.key} className="border-t border-hud/35">
-            <ResumeRow row={describe(item, t)} at={item.type === 'terminal' ? undefined : item.at} action={(turn) => (turn ? r.look : r.go)} onOpen={() => void openItem(item, onNavigate)} />
+            <ResumeRow row={describe(item, t, known)} at={item.type === 'terminal' ? undefined : item.at} action={(turn) => (turn ? r.look : r.go)} onOpen={() => void openItem(item, onNavigate)} />
           </li>
         ))}
         {projects && !items.length && <li className="border-t border-hud/35 py-3 font-sans text-[13px] text-text-secondary">{r.empty}</li>}

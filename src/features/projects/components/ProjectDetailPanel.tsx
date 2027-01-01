@@ -32,6 +32,7 @@ import { useProjects } from '../store'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import { ActionButton } from './ActionButton'
 import { ContextSection } from './ContextSection'
+import { ProjectMail } from './ProjectMail'
 import { ProjectTerminalMenu } from './ProjectTerminalMenu'
 import { Field, Section, chip } from './parts'
 
@@ -256,6 +257,7 @@ export function ProjectDetailPanel({
             </Section>
           )}
 
+          <ProjectMail projectId={project.id} onNavigate={onNavigate} />
           <ContextSection projectId={project.id} className="@3xl:col-span-2" />
         </div>
       </div>

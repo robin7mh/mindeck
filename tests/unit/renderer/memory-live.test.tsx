@@ -3,7 +3,7 @@ import { createRef } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CompletionContext, currentCompletions, startCompletion, type Completion, type CompletionResult } from '@codemirror/autocomplete'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { ensureSyntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree, forceParsing } from '@codemirror/language'
 import { EditorSelection, EditorState, type Extension, type Range as DecoRange } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
 import type { NoteMeta } from '@shared/types/memory'
@@ -44,8 +44,9 @@ function hooks(over: Partial<LiveHooks> = {}): LiveHooks {
 
 function stateOf(doc: string, cursor = doc.length, extra: Extension[] = []) {
   const state = EditorState.create({ doc, selection: EditorSelection.cursor(cursor), extensions: [lang(), ...extra] })
+  // Parsed to the end, and the state that knows it: the first one keeps the tree of its first 20 ms (cut short on a busy machine).
   ensureSyntaxTree(state, state.doc.length, 1e9)
-  return state
+  return state.update({}).state
 }
 
 /** The decorations as readable strings: `hide 0-2`, `mark cm-md-strong 4-12`, `line cm-md-h1 @0`, `widget Bullet 0-1`. */
@@ -66,7 +67,8 @@ function mount(doc: string, extra: Extension[] = [], cursor = doc.length) {
   const parent = document.createElement('div')
   document.body.append(parent)
   const view = new EditorView({ parent, state: EditorState.create({ doc, selection: EditorSelection.cursor(cursor), extensions: [lang(), ...extra] }) })
-  ensureSyntaxTree(view.state, view.state.doc.length, 1e9)
+  // Parsed to the end, and drawn with that: on a busy machine the first look ends early.
+  forceParsing(view, view.state.doc.length, 1e9)
   views.push(view)
   return view
 }
@@ -283,6 +285,27 @@ describe('Live Preview in the editor', () => {
     expect(h.openUrl).toHaveBeenCalledWith('https://w.dev')
     link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }))
     expect(h.openNote).toHaveBeenCalledTimes(1)
+  })
+
+  it('a recording is a player in the line, its Markdown on the line of the cursor', async () => {
+    const image = vi.fn(async (t: string) => {
+      if (t === 'boom.mp3') throw new Error('x')
+      return t === 'memo.m4a' ? 'data:audio/mp4;base64,AA' : null
+    })
+    const view = mount('![[memo.m4a]]\n\n![[gone.wav]] ![[boom.mp3]]\n\nz', [livePreview, liveHooks.of({ resolves: () => true, image, openNote: () => {}, openUrl: () => {} })])
+    view.dispatch({ selection: { anchor: view.state.doc.length } })
+    await flush()
+    const player = view.dom.querySelector('audio')!
+    expect(player.src).toBe('data:audio/mp4;base64,AA')
+    expect(player.controls).toBe(true)
+    expect([...view.dom.querySelectorAll('.cm-md-embed-missing')].map((e) => e.textContent)).toEqual(['gone.wav', 'boom.mp3'])
+    // Playing goes on while the cursor moves elsewhere; a click on it stays its own.
+    view.dispatch({ selection: { anchor: view.state.doc.length - 1 } })
+    expect(view.dom.querySelector('audio')).toBe(player)
+    player.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    view.dispatch({ selection: { anchor: 2 } })
+    expect(view.dom.querySelector('audio')).toBeNull()
+    expect(view.state.doc.line(1).text).toBe('![[memo.m4a]]')
   })
 
   it('works without hooks: pictures stay missing, links go nowhere', async () => {

@@ -35,7 +35,34 @@ export interface VaultStatus {
   noteCount: number
   graphStyle: GraphStyle
   dailyNotes: DailyNotesSettings
+  /** The synced memory in Mindeck Cloud this vault is kept in step with, if it is. */
+  cloudVault?: string
 }
+
+/** The memory synced through Mindeck Cloud (end-to-end encrypted), as this core does it. */
+export interface MemoryCloudStatus {
+  signedIn: boolean
+  /** This core takes part. */
+  on: boolean
+  /** The account has a synced memory (null: not asked yet, or unreachable). */
+  exists: boolean | null
+  syncing: boolean
+  syncedAt: string | null
+  /** How much of it is used, in bytes. */
+  used: number
+  quota: number
+  /** Why the last sync did not go through (a code), until one does. `many-gone`, `other-folder`: waits for the user. */
+  error: string | null
+  /** With `many-gone`: how many notes. */
+  gone?: number
+  /** Notes kept beside the cloud's, because both had changed (newest last). */
+  copies: NotePath[]
+  /** Files that stay on this computer: too large. */
+  tooLarge: NotePath[]
+}
+
+/** `delete`/`restore`: what to do with the notes gone here; `this-folder`: sync the folder chosen now. */
+export type MemoryCloudDecision = 'delete' | 'restore' | 'this-folder'
 
 /** Vault-relative POSIX path, e.g. `Projekte/Mindeck.md`. Identity in the UI. */
 export type NotePath = string
@@ -52,6 +79,18 @@ export interface NoteMeta {
   modifiedAt: string
   /** Outgoing + incoming resolved links. */
   linkCount: number
+}
+
+/** Which version of a note there is, for a phone that keeps a copy of the vault (`textVersion`). */
+export interface NoteVersion {
+  path: NotePath
+  version: string
+  modifiedAt: string
+}
+
+/** A note's file as it is, for that copy. */
+export interface NoteText extends NoteVersion {
+  raw: string
 }
 
 export interface Note extends NoteMeta {
@@ -116,8 +155,26 @@ export const ATTACHMENTS_FOLDER = 'attachments'
 /** Pictures a note can show inline (`![[x.png]]`, `![](x.png)`). */
 export const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'] as const
 
+/** Recordings a note plays (`![[x.m4a]]`): what Mindeck's voice notes are, and what every player knows. */
+export const AUDIO_EXTS = ['m4a', 'mp3', 'wav', 'ogg'] as const
+
+const MEDIA_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg'
+}
+
 /** Files that sit next to notes and are linked, not notes themselves. */
-const ATTACHMENT_EXTS = new Set<string>([...IMAGE_EXTS, 'heic', 'tif', 'tiff', 'pdf', 'mp3', 'wav', 'm4a', 'ogg', 'flac', 'mp4', 'mov', 'webm', 'mkv', 'zip', 'csv', 'canvas'])
+const ATTACHMENT_EXTS = new Set<string>([...IMAGE_EXTS, ...AUDIO_EXTS, 'heic', 'tif', 'tiff', 'pdf', 'flac', 'mp4', 'mov', 'webm', 'mkv', 'zip', 'csv', 'canvas'])
 
 /** `[[bild.png]]` points at an attachment, `[[Notiz]]` / `[[v1.2 Plan]]` at a note. */
 export function isAttachmentTarget(target: string): boolean {
@@ -131,7 +188,16 @@ export function isImageTarget(target: string): boolean {
   return !!m && (IMAGE_EXTS as readonly string[]).includes(m[1].toLowerCase())
 }
 
-/** A vault file for the renderer: a picture as a data: URL. */
+/** The MIME type of a picture or recording a note shows; null for every other file. */
+export function mediaType(target: string): string | null {
+  const m = /\.([a-z0-9]+)$/i.exec(target.trim())
+  return (m && MEDIA_TYPES[m[1].toLowerCase()]) ?? null
+}
+
+/** `memo.m4a` → a recording Mindeck plays inline. */
+export const isAudioTarget = (target: string): boolean => mediaType(target)?.startsWith('audio/') ?? false
+
+/** A vault file for the renderer: a picture or recording as a data: URL. */
 export interface VaultAttachment {
   /** Vault-relative path. */
   path: string

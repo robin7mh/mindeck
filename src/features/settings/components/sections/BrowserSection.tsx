@@ -51,6 +51,7 @@ export function BrowserSection() {
               />
             </Row>
             <SwitchRow label={s.searchSuggestions} hint={s.searchSuggestionsHint} checked={settings.searchSuggestions} onChange={(v) => configure({ searchSuggestions: v })} />
+            <SwitchRow label={s.restoreBrowserTabs} hint={s.restoreBrowserTabsHint} checked={settings.restoreTabs} onChange={(v) => configure({ restoreTabs: v })} />
             <SwitchRow label={s.openLinks} hint={s.openLinksHint} checked={settings.openLinksInMindeck} onChange={(v) => configure({ openLinksInMindeck: v })} />
             <Row label={s.tabBar} hint={t.browserTabs.verticalTabsHint}>
               <Segmented

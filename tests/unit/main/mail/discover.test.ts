@@ -5,7 +5,8 @@ const probe = vi.hoisted(() => vi.fn())
 vi.mock('node:dns', () => ({ promises: dns }))
 vi.mock('../../../../electron/main/services/mail/probe', () => ({ probe }))
 
-import { discover, parseConfig } from '../../../../electron/main/services/mail/discover'
+import { parseConfig } from '@shared/mail/discover'
+import { discover } from '../../../../electron/main/services/mail/discover'
 
 const config = (imap: string, smtp = '', extra = '') => `<?xml version="1.0"?>
 <clientConfig version="1.1"><emailProvider id="example.com"><displayName>Example Mail</displayName>${extra}
@@ -56,6 +57,8 @@ describe('discover', () => {
   it('knows the big providers by the domain — no lookup at all', async () => {
     const fetch = vi.fn()
     expect(await discover(' robin.test@GMAIL.com ', { fetch })).toMatchObject({ email: 'robin.test@GMAIL.com', source: 'known', provider: 'gmail', providerName: 'Gmail', hint: 'gmail-app-password' })
+    expect(await discover('max@gmail.com', { fetch })).toHaveProperty('oauth', 'google')
+    expect(await discover('max@web.de', { fetch })).not.toHaveProperty('oauth')
     expect(fetch).not.toHaveBeenCalled()
     expect(dns.resolveMx).not.toHaveBeenCalled()
   })

@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, installBridge, settle } from './bridge'
 import type { MailAccount, MailEnvelope, MailErrorCode, MailFolder } from '@shared/types/mail'
-import { MailView, accountColor, listDate } from '@/features/mail/components/MailView'
+import { MailView, accountColor } from '@/features/mail/components/MailView'
+import { listDate } from '@/features/mail/date'
 import { useMail } from '@/features/mail/store'
 import { useLocale } from '@/lib/i18n'
 import { NOW, account, env, folder, inboxOf, message } from './mailFixtures'
@@ -98,6 +99,17 @@ describe('MailView', () => {
     await settle()
     expect(head('a@example.com')).toHaveAttribute('aria-expanded', 'false')
     expect(head('b@example.com')).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('a sign-in that no longer counts leads to signing in again', async () => {
+    mailbox([account({ id: 'a', email: 'a@gmail.com', oauth: 'google', status: { state: 'error', error: 'mail-signin' } })], { a: [inboxOf('a')] }, [])
+    render(<MailView />)
+    await settle()
+    expect(screen.getByText('Your sign-in no longer counts — sign in again.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    expect(useMail.getState().setup).toBe('a')
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument()
   })
 
   it('shows All Inboxes, each account’s folders and how it is doing', async () => {
@@ -290,7 +302,7 @@ describe('MailView', () => {
     expect(rows.getByRole('button', { name: 'Older messages' })).toBeDisabled()
     expect(rows.queryByText('No messages')).toBeNull() // loading: not "empty"
     await settle()
-    expect(routes['mail:list']).toHaveBeenLastCalledWith({ accountId: 'b', folder: 'INBOX', before: 42, limit: 50 })
+    expect(routes['mail:list']).toHaveBeenLastCalledWith({ accountId: 'b', folder: 'INBOX', before: 42, beforeId: '1', limit: 50 })
     expect(rows.queryByRole('button', { name: 'Older messages' })).toBeNull()
     expect(document.querySelector('[data-mail="2"]')).not.toBeNull()
   })

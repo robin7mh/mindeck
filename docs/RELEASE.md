@@ -22,6 +22,8 @@ Repository → Settings → Secrets and variables → Actions.
 | --- | --- | --- | --- |
 | `MINDECK_CLOUD_URL` | variable | every build | Where Mindeck Cloud lives (baked in) |
 | `MINDECK_CLOUD_KEY` | secret | every build | The cloud's entitlement public key(s) as **one line** of base64 SPKI DER: `curl -s https://api.<domain>/v1/meta \| jq -r .entitlementPublicKey \| grep -v -- ----- \| tr -d '\n'` (60 characters, `MCowBQYDK2VwAyEA…`). Not as PEM: the CD workflow hands it to `docker build` as a build argument, where every line of a PEM becomes an argument of its own and the image build fails ("not an Ed25519 public key"). After a key rotation a comma-separated list, **the original key first**, the next key (from `keys:generate`) after it (docs/API.md §6.1). The build fails on a key it can't read. Set it with `gh secret set MINDECK_CLOUD_KEY < key.txt` rather than through the clipboard |
+| `MINDECK_GOOGLE_CLIENT_ID`, `MINDECK_GOOGLE_CLIENT_SECRET` | variable, secret | optional | "Sign in with Google" for mail, see *Mail sign-in* below. Unset: not offered, Gmail works with an app password |
+| `MINDECK_MICROSOFT_CLIENT_ID` | variable | optional | "Sign in with Microsoft" for mail. Unset: not offered |
 | `RELEASE_PLATFORMS` | variable | optional | The desktop platforms a release carries, space- or comma-separated: `mac`, `win`, `linux`. Unset: all three. See *Only some platforms* below |
 | `CSC_LINK` | secret | macOS signing | "Developer ID Application" certificate as `.p12`, base64-encoded (`base64 -i cert.p12 \| pbcopy`) |
 | `CSC_KEY_PASSWORD` | secret | macOS signing | The `.p12`'s password |
@@ -81,6 +83,15 @@ A manual run (Actions → Release → *Run workflow*) builds everything as workf
 ## What the build bakes in
 
 - `MINDECK_CLOUD_URL` / `MINDECK_CLOUD_KEY` → where the app checks the license, and the key it verifies entitlements with. A packaged app always enforces the license and ignores these variables at runtime.
+
+- `MINDECK_GOOGLE_CLIENT_ID` / `MINDECK_GOOGLE_CLIENT_SECRET` / `MINDECK_MICROSOFT_CLIENT_ID` → Mindeck's registrations for the mail sign-in. In `npm run dev` the same variables count.
+
+## Mail sign-in (Google, Microsoft)
+
+Both are public clients (RFC 8252): the system's browser, a server on the loopback for the answer, PKCE. The refresh token stays on the user's computer, encrypted by the keychain.
+
+- **Google** (console.cloud.google.com): a project, the Gmail API turned on, the consent screen with the scope `https://mail.google.com/`, credentials → OAuth client → type *Desktop app*. Its ID and "secret" (Google itself says it can't be kept secret in an app) go into the two settings. Until Google has verified the app, only up to 100 test users can sign in, and with a warning. The scope is a *restricted* one: verification is needed before the public launch.
+- **Microsoft** (entra.microsoft.com): App registrations → New → *Accounts in any organizational directory and personal Microsoft accounts*; platform *Mobile and desktop applications* with the redirect `http://localhost`; delegated permissions `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `openid`, `email`, `profile`. No client secret.
 
 ## Local builds
 

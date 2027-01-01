@@ -78,6 +78,8 @@ export class DevServerDetector {
   private readonly servers = new Map<string, DevServer[]>()
   /** Addresses that answered at least once — they may go as soon as they stop. */
   private readonly answered = new Set<string>()
+  /** Ports announced with a sign-in token in the address (Jupyter): somebody's own tool, not a page being built. */
+  private readonly guarded = new Set<number>()
   private readonly now: () => Date
   private readonly probe: (url: string) => Promise<boolean>
   private readonly intervalMs: number
@@ -112,7 +114,11 @@ export class DevServerDetector {
     const list = this.servers.get(terminal.id) ?? []
     for (const match of text.slice(0, end).matchAll(LOCAL_URL)) {
       const url = normalize(match[0])
-      if (!url || list.some((s) => s.url === url)) continue
+      if (!url) continue
+      const { port } = probeTarget(url)
+      if (/[?&]token=/i.test(match[0])) this.guarded.add(port)
+      else if (![...this.list(), ...list].some((s) => probeTarget(s.url).port === port)) this.guarded.delete(port) // another program has the port now
+      if (list.some((s) => s.url === url)) continue
       list.unshift({ url, label: new URL(url).host, terminalId: terminal.id, projectId: terminal.projectId, detectedAt: this.now().toISOString() })
       // Announced anew (a restart): it gets its time to start, whatever the address did before.
       this.answered.delete(url)
@@ -169,6 +175,12 @@ export class DevServerDetector {
   private schedule(): void {
     if (this.servers.size && !this.timer) this.timer = setInterval(() => void this.check(), this.intervalMs).unref()
     else if (!this.servers.size) this.dispose()
+  }
+
+  /** The page comes from a dev server one of the terminals announced — and not from a tool behind a sign-in token. */
+  serves(url: string): boolean {
+    const { port } = probeTarget(url)
+    return !this.guarded.has(port) && this.list().some((s) => probeTarget(s.url).port === port)
   }
 
   /** Every server seen, newest first, each address once. */

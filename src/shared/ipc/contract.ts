@@ -4,6 +4,7 @@
 //
 // Pure module (no DOM/Node/Electron) so it compiles under both tsconfigs.
 
+import type { InboxKey } from '../crypto/inbox'
 import type { MusicApp, MusicCommand, MusicFavorite, MusicState } from '../types/music'
 import type { Project } from '@shared/types/project'
 import type { SystemSnapshot } from '@shared/types/system'
@@ -25,6 +26,10 @@ import type {
   MailAccountInput,
   MailAccountStatus,
   MailAccountUpdate,
+  MailSignInRequest,
+  MailAgent,
+  MailProjectItem,
+  MailRule,
   MailAddress,
   MailAttachmentChunk,
   MailDiscovery,
@@ -44,9 +49,13 @@ import type {
   DailyNotesSettings,
   GraphStyle,
   MemoryChanged,
+  MemoryCloudDecision,
+  MemoryCloudStatus,
   MemoryGraph,
   Note,
   NoteMeta,
+  NoteText,
+  NoteVersion,
   SearchHit,
   VaultAttachment,
   VaultStatus
@@ -211,10 +220,18 @@ export interface IpcChannels {
   'memory:pickVault': { request: void; response: VaultStatus | null }
   'memory:list': { request: void; response: NoteMeta[] }
   'memory:read': { request: { path: string }; response: Note }
-  'memory:write': { request: { path: string; raw: string }; response: NoteMeta }
+  /**
+   * `expectedVersion`: the version the text was changed on (`textVersion`; null: a new note) — a note that is
+   * another one by now fails with `conflict`. Missing folders are created then.
+   */
+  'memory:write': { request: { path: string; raw: string; expectedVersion?: string | null }; response: NoteMeta }
+  /** Every note's version, for a phone that keeps a copy of the vault. */
+  'memory:versions': { request: void; response: NoteVersion[] }
+  /** The files of these notes, as many as fit into one answer (ask again for the rest); a note that is gone is left out. */
+  'memory:readMany': { request: { paths: string[] }; response: { notes: NoteText[]; rest: string[] } }
   /** `template`: a template note to start from; `now`: the UI's local time ("2026-10-15T09:30:00") for its dates. */
   'memory:create': { request: { title: string; folder?: string; template?: string; now?: string }; response: NoteMeta }
-  'memory:trash': { request: { path: string }; response: void }
+  'memory:trash': { request: { path: string; expectedVersion?: string }; response: void }
   'memory:graph': { request: void; response: MemoryGraph }
   'memory:search': { request: { query: string }; response: SearchHit[] }
   'memory:setGraphStyle': { request: GraphStyle; response: GraphStyle }
@@ -236,6 +253,16 @@ export interface IpcChannels {
   'memory:attach': { request: { name: string; data: string }; response: { path: string; link: string } }
   /** A picture a note shows, resolved like Obsidian (relative to `from`, the note) — from the vault only. */
   'memory:attachment': { request: { target: string; from?: string }; response: VaultAttachment }
+  /** The memory synced through Mindeck Cloud, end-to-end encrypted. */
+  'memory:cloud': { request: void; response: MemoryCloudStatus }
+  /** Take part: with the account's recovery key, or (none yet) as the first device. Fails with `vault_exists`, `no-vault`, `wrong-key`, `bad-key`, `license_required`. */
+  'memory:cloudOn': { request: { key?: string }; response: MemoryCloudStatus }
+  /** This core stops; `everywhere`: the cloud's copy is deleted, too. */
+  'memory:cloudOff': { request: { everywhere?: boolean }; response: MemoryCloudStatus }
+  /** The recovery key: for the user to keep, and for their own phone. */
+  'memory:cloudKey': { request: void; response: { vault: string; key: string } | null }
+  /** Now. Answers when it is done. */
+  'memory:cloudSync': { request: { decision?: MemoryCloudDecision }; response: MemoryCloudStatus }
 
   /** In a project, in `cwd` (an absolute folder, e.g. from Files), else in Home. */
   /** A shell in a project, a folder or Home — with a profile (`terminal:shells` or the user's), else the default one. */
@@ -430,6 +457,8 @@ export interface IpcChannels {
   /** A one-time code; the device that redeems it gets `role` (default `member`). */
   'server:createPairingCode': { request: { role?: DeviceRole }; response: PairingCode }
   'server:devices': { request: void; response: Device[] }
+  /** For a paired device: the key its jobs for later are sealed with (`@shared/crypto/inbox`); null without a Mindeck account on this core. */
+  'server:inboxKey': { request: void; response: InboxKey | null }
   /** Admins remove any device; every device may remove itself (unpair). */
   'server:revokeDevice': { request: { id: string }; response: void }
   'server:setDeviceRole': { request: { id: string; role: DeviceRole }; response: Device[] }
@@ -630,6 +659,8 @@ export interface IpcChannels {
   'passwords:list': { request: void; response: PasswordSummary[] }
   'passwords:get': { request: { id: string }; response: PasswordEntry }
   'passwords:save': { request: PasswordInput; response: PasswordEntry }
+  'passwords:readMany': { request: { ids: string[] }; response: PasswordEntry[] }
+  'passwords:put': { request: { entry: PasswordEntry; expected?: string }; response: PasswordEntry }
   'passwords:remove': { request: { id: string }; response: void }
   'passwords:restore': { request: { id: string }; response: void }
   'passwords:purge': { request: { id: string }; response: void }
@@ -649,24 +680,32 @@ export interface IpcChannels {
   'mail:discover': { request: { email: string }; response: MailDiscovery }
   /** Signs in once to check (IMAP and SMTP), then keeps the account and starts its sync. */
   'mail:addAccount': { request: MailAccountInput; response: MailAccount }
+  /** "Sign in with Google / Microsoft": opens the system's browser and answers once the user is done there. */
+  'mail:signIn': { request: MailSignInRequest; response: MailAccount }
+  'mail:cancelSignIn': { request: void; response: void }
   'mail:updateAccount': { request: MailAccountUpdate; response: MailAccount }
   /** The account, its password and everything cached of it. */
   'mail:removeAccount': { request: { id: string }; response: void }
   /** Sync now (connecting again first, if it was offline) — one account, or all. */
   'mail:sync': { request: { accountId?: string; folder?: string }; response: void }
   'mail:folders': { request: { accountId: string }; response: MailFolder[] }
-  /** A folder's messages, newest first, a page at a time; `accountId: 'all'` with a `role`: every account's (All Inboxes). */
-  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }; response: MailList }
+  /**
+   * A folder's messages, newest first, a page at a time (after `before`/`beforeId`: the last one shown);
+   * `accountId: 'all'` with a `role`: every account's (All Inboxes).
+   */
+  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; beforeId?: string; limit?: number }; response: MailList }
   /** The conversation a message belongs to, oldest first. */
   'mail:thread': { request: { id: string }; response: MailEnvelope[] }
   /** One message, its HTML made safe; `images`: its remote images too (fetched by the core). */
   'mail:message': { request: { id: string; images?: boolean }; response: MailMessage }
   'mail:flag': { request: { ids: string[]; seen?: boolean; flagged?: boolean }; response: void }
   'mail:move': { request: { ids: string[]; to: MailMoveTarget }; response: void }
+  /** Messages in the Trash gone for good, on the server too. */
+  'mail:delete': { request: { ids: string[] }; response: void }
   /** In what is cached and on the servers; the newest first. */
   'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
   /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
-  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
+  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' | 'project' }; response: string }
   /** An attachment for another device (the phone), piece by piece from `offset`. */
   'mail:attachmentRead': { request: { id: string; part: string; offset?: number }; response: MailAttachmentChunk }
   /** Remote images from this sender are shown from now on. */
@@ -674,6 +713,20 @@ export interface IpcChannels {
   /** Pushes for new mail to the phone (while Mindeck is in the background). */
   'mail:pushSettings': { request: void; response: MailPushSettings }
   'mail:setPushSettings': { request: { enabled?: boolean; content?: boolean }; response: MailPushSettings }
+  /** The agents that may read mail and write drafts (none until turned on, at the computer itself). */
+  'mail:agents': { request: void; response: MailAgent[] }
+  'mail:setAgent': { request: { agent: MailAgent; on: boolean }; response: MailAgent[] }
+  /** Whose mail belongs to which project (`from`: an address, or `@domain`; `projectId: null` takes the rule away). */
+  'mail:rules': { request: void; response: MailRule[] }
+  'mail:setRule': { request: { from: string; projectId: string | null }; response: MailRule[] }
+  /** The projects' conversations, newest first; which wait for an answer. */
+  'mail:projects': { request: { projectId?: string; limit?: number }; response: MailProjectItem[] }
+  /** The user's AI on a mail they read (no tools): the conversation in short, a reply as a draft. */
+  'mail:summary': { request: { id: string }; response: string }
+  'mail:draftReply': { request: { id: string; wish?: string }; response: MailDraft }
+  'mail:cancelAssist': { request: { id: string }; response: void }
+  /** The message as a note in the vault. */
+  'mail:note': { request: { id: string }; response: { path: string } }
   /**
    * A new draft: a new mail (from `accountId`, else the first account), a reply, reply to all or a
    * forward of `reply.id` (recipients, subject, quote, signature and — forwarded — attachments filled
@@ -682,8 +735,10 @@ export interface IpcChannels {
   'mail:compose': { request: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }; response: MailDraft }
   /** Saved here at once, in the Drafts folder a moment later (at once with `close`). */
   'mail:saveDraft': { request: MailDraftUpdate; response: MailDraft }
-  /** A file for the draft, its bytes as base64. */
-  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string }; response: MailDraftAttachment }
+  /** A file for the draft, its bytes as base64 — or its last piece (`upload`: what the ones before it came as). */
+  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string; upload?: string }; response: MailDraftAttachment }
+  /** A piece of a file bigger than MAIL_CHUNK, from another device; in order, `upload` is the sender's own id for the file. */
+  'mail:attachPiece': { request: { draftId: string; upload: string; offset: number; data: string }; response: void }
   /** A file of this machine for the draft (dropped from Finder, Files or the editor). */
   'mail:attachFile': { request: { draftId: string; path: string }; response: MailDraftAttachment }
   /** The draft gone — here and in the Drafts folder. */
@@ -826,6 +881,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'memory:list': 'any',
   'memory:read': 'any',
   'memory:write': 'any',
+  'memory:versions': 'any',
+  'memory:readMany': 'any',
   'memory:create': 'any',
   'memory:trash': 'any',
   'memory:graph': 'any',
@@ -846,6 +903,11 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'memory:renderTemplate': 'any',
   'memory:attach': 'any',
   'memory:attachment': 'any',
+  'memory:cloud': 'admin',
+  'memory:cloudOn': 'admin',
+  'memory:cloudOff': 'admin',
+  'memory:cloudKey': 'admin',
+  'memory:cloudSync': 'admin',
   'memory:setVault': 'admin',
   'terminal:create': 'terminal',
   'terminal:list': 'terminal',
@@ -995,6 +1057,7 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   // Pairing more devices and changing roles keeps a device in: admins only.
   'server:createPairingCode': 'admin',
   'server:devices': 'any',
+  'server:inboxKey': 'any',
   'server:revokeDevice': 'any',
   'server:setDeviceRole': 'admin',
   'ai:status': 'any',
@@ -1144,6 +1207,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'passwords:list': 'admin',
   'passwords:get': 'admin',
   'passwords:save': 'admin',
+  'passwords:readMany': 'admin',
+  'passwords:put': 'admin',
   'passwords:remove': 'admin',
   'passwords:restore': 'admin',
   'passwords:purge': 'admin',
@@ -1160,6 +1225,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:accounts': 'admin',
   'mail:discover': 'desktop',
   'mail:addAccount': 'desktop',
+  'mail:signIn': 'desktop',
+  'mail:cancelSignIn': 'desktop',
   'mail:updateAccount': 'desktop',
   'mail:removeAccount': 'desktop',
   'mail:sync': 'admin',
@@ -1169,15 +1236,26 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:message': 'admin',
   'mail:flag': 'admin',
   'mail:move': 'admin',
+  'mail:delete': 'admin',
   'mail:search': 'admin',
   'mail:attachment': 'desktop',
   'mail:attachmentRead': 'admin',
   'mail:allowImages': 'admin',
   'mail:pushSettings': 'admin',
   'mail:setPushSettings': 'admin',
+  'mail:agents': 'admin',
+  'mail:setAgent': 'desktop',
+  'mail:rules': 'admin',
+  'mail:setRule': 'admin',
+  'mail:projects': 'admin',
+  'mail:summary': 'admin',
+  'mail:draftReply': 'admin',
+  'mail:cancelAssist': 'admin',
+  'mail:note': 'admin',
   'mail:compose': 'admin',
   'mail:saveDraft': 'admin',
   'mail:attach': 'admin',
+  'mail:attachPiece': 'admin',
   // A path of this machine: from the desktop only (a phone sends the file's bytes).
   'mail:attachFile': 'desktop',
   'mail:discardDraft': 'admin',
@@ -1223,6 +1301,7 @@ export interface IpcEvents {
   'system:tick': SystemSnapshot
   'context:progress': ContextProgress
   'memory:changed': MemoryChanged
+  'memory:cloudStatus': MemoryCloudStatus
   'terminal:data': TerminalData
   'terminal:exit': TerminalExit
   /** A session's folder changed (the shell reported it): new folder, label and title. */
@@ -1295,6 +1374,7 @@ export const IPC_EVENTS: readonly IpcEvent[] = [
   'system:tick',
   'context:progress',
   'memory:changed',
+  'memory:cloudStatus',
   'terminal:data',
   'terminal:exit',
   'terminal:info',
@@ -1347,4 +1427,4 @@ export const TERMINAL_EVENTS: readonly IpcEvent[] = ['terminal:data', 'terminal:
 export const DESKTOP_EVENTS: readonly IpcEvent[] = ['browser:state', 'browser:find', 'browser:command', 'browser:reveal', 'browser:bookmarks', 'browser:import', 'remote:changed', 'passwords:changed', 'passwords:prompts', 'mail:open']
 
 /** Push events only devices with the admin role receive: the owner's mail and music (like the `mail:*` and `music:*` channels). */
-export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox', 'music:changed']
+export const ADMIN_EVENTS: readonly IpcEvent[] = ['mail:changed', 'mail:status', 'mail:outbox', 'music:changed', 'memory:cloudStatus']

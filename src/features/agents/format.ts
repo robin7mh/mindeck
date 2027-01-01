@@ -17,6 +17,7 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
 export type Tone = 'cyan' | 'ok' | 'warn' | 'error' | 'muted'
 
 interface P {
+  version?: string
   agent?: string
   goal?: string
   tool?: string
@@ -66,7 +67,10 @@ export function describeEvent(e: MindeckEvent): { text: string; tone: Tone } {
     case 'session.ended':
       return { text: t.ended(p.code), tone: p.code ? 'warn' : 'muted' }
     case 'device.files':
-      return describeDevice(e.payload as DeviceActivity, e.type === 'device.files' && (e.payload as DeviceActivity).action === 'trash')
+    case 'device.inbox':
+      return describeDevice(e.payload as DeviceActivity, ['trash', 'inbox-failed'].includes((e.payload as DeviceActivity).action))
+    case 'app.started':
+      return { text: t.appStarted(p.version ?? ''), tone: 'muted' }
     default:
       return { text: e.type, tone: 'muted' }
   }

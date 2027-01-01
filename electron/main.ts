@@ -8,8 +8,8 @@ import { migrateLegacyData, mindeckPaths } from './main/lib/paths'
 import { onSystemAppearance, runtimeIcon, switchesDock, systemDark, type IconKind } from './main/lib/appIcon'
 import { captureConsole, catchCrashes, Logger } from './main/lib/log'
 import { electronCipher, electronPlatform, secretsProtected } from './main/platform/electron'
-import { DesktopLifecycle, usingMindeck, type LifecycleLabels } from './main/platform/lifecycle'
-import { adoptLoginEnv } from './main/platform/loginEnv'
+import { DesktopLifecycle, lifecycleLabels, usingMindeck, type LifecycleLabels } from './main/platform/lifecycle'
+import { adoptLoginEnv, withUserBin } from './main/platform/loginEnv'
 import { registerDesktopIpc } from './ipc/desktop.ipc'
 import { createCore, type Core } from './main/core/createCore'
 import { bindIpc } from './ipc/registry'
@@ -127,6 +127,9 @@ function running() {
 }
 
 /** Closing the window, quitting, a crashed window — and the agents and terminals that keep running. */
+/** The UI's language, for the system's own dialogs. */
+const uiLocale = (): 'de' | 'en' => core?.browser.hostEvents().locale() ?? 'en'
+
 const lifecycle = new DesktopLifecycle({
   platform: process.platform,
   running,
@@ -136,7 +139,7 @@ const lifecycle = new DesktopLifecycle({
     const parent = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null
     return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options)
   },
-  locale: () => core?.browser.hostEvents().locale() ?? 'en',
+  locale: uiLocale,
   createTray,
   quit: () => app.quit(),
   reload: () => {
@@ -257,13 +260,14 @@ function createWindow(): void {
 
   // The editor vetoes unloading while files have unsaved edits — ask the user.
   win.webContents.on('will-prevent-unload', (event) => {
+    const labels = lifecycleLabels(uiLocale())
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
-      buttons: ['Discard changes', 'Cancel'],
+      buttons: [labels.discard, labels.cancel],
       defaultId: 1,
       cancelId: 1,
-      message: 'You have unsaved changes in the editor or in your notes.',
-      detail: 'Close anyway and lose them?'
+      message: labels.unsaved,
+      detail: labels.unsavedDetail
     })
     if (choice === 0) event.preventDefault()
     else lifecycle.cancelQuit() // the window stays: so does Mindeck
@@ -345,6 +349,7 @@ async function startCore(): Promise<void> {
   }
 
   await loginEnv
+  withUserBin()
   const cipher = await electronCipher()
   core = await createCore({
     mode: 'desktop',
@@ -382,7 +387,10 @@ async function startCore(): Promise<void> {
   const u = updates
   core.router.register('update:status', () => u.status())
   core.router.register('update:check', () => u.check())
-  core.router.register('update:install', () => u.install())
+  core.router.register('update:install', async () => {
+    if (u.status().state === 'ready' && !(await lifecycle.mayRestart())) return
+    u.install()
+  })
   u.start()
 
   registerDesktopIpc(core.router, {
@@ -426,6 +434,7 @@ function watchPower(c: Core): void {
   powerMonitor.on('resume', () => {
     c.server.relayWake()
     c.mail.resume()
+    void c.inbox.look()
   })
   const check = () => {
     const status = c.server.status()

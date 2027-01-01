@@ -27,6 +27,8 @@ import { GitHubService, loginShellGh } from '../services/github/GitHubService'
 import { registerMongoIpc } from '../../ipc/mongo.ipc'
 import { MongoService } from '../services/mongo/MongoService'
 import { SyncService } from '../services/cloud/SyncService'
+import { CloudMemory } from '../services/memory/CloudMemory'
+import { InboxService } from '../services/cloud/InboxService'
 import { registerRemoteIpc } from '../../ipc/remote.ipc'
 import { RemoteService } from '../services/remote/RemoteService'
 import { bakedBundleHashes, bundleSource } from '../services/remote/bundle'
@@ -46,12 +48,16 @@ import { registerFinderIpc } from '../../ipc/finder.ipc'
 import { BrowserService } from '../services/browser/BrowserService'
 import { PasswordService } from '../services/passwords/PasswordService'
 import { MailService } from '../services/mail/MailService'
+import { MailAssist } from '@shared/mail/assist'
+import { askAbout } from '../services/mail/assist'
+import { mailClients } from '../services/mail/clients'
 import { MusicService } from '../services/music/MusicService'
 import { mediaRemoteAdapter } from '../services/music/adapter'
 import { registerMusicIpc } from '../../ipc/music.ipc'
 import { tunnelTarget } from '../services/browser/devServers'
 import { FinderService, spotlightFor } from '../services/finder/FinderService'
 import { BROWSER_TOOLS, browserTools } from '../services/ai/tools/browser'
+import { MAIL_TOOLS, mailTools } from '../services/ai/tools/mail'
 import { TERMINAL_TOOLS, terminalTools } from '../services/ai/tools/terminal'
 import { EventHub } from './EventHub'
 import { ProjectRegistry } from '../services/projects/registry'
@@ -149,6 +155,8 @@ export interface Core {
   assistant: AssistantService
   agents: AgentSessionService
   cloud: CloudService
+  /** Jobs the phones left while this core was off: looked for when the machine wakes up, too (`look`). */
+  inbox: InboxService
   /** The browser's core; the desktop app attaches its web views (`browser.attach`). */
   browser: BrowserService
   /** E-mail: the desktop tells it when the machine wakes up (`resume`). */
@@ -184,6 +192,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   await runs.load()
 
   const projects = new ProjectService(new ProjectRegistry(paths.dataDir), platform)
+  const projectById = (id: string) => projects.list().find((p) => p.id === id)
   await projects.init()
   // Workspace trust (BE-SEC-01): a project's own tools run only once the user trusts it.
   const trust = new WorkspaceTrust(() => projects.list())
@@ -201,7 +210,11 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     settings,
     platform,
     defaultRoot: paths.defaultVaultRoot,
-    onChange: (change) => hub.publish('memory:changed', change),
+    onChange: (change) => {
+      hub.publish('memory:changed', change)
+      cloudMemory.changed()
+    },
+    cloudVault: () => cloudMemory.vault,
     // The desktop UI reports its language to the browser service at start (browser:ui).
     locale: () => browser.hostEvents().locale()
   })
@@ -245,7 +258,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
       const { id, data } = payload as TerminalData
       browser.devServers.feed({ id, projectId: terminal.info(id)?.projectId }, data)
     },
-    resolveProject: (id) => projects.list().find((p) => p.id === id),
+    resolveProject: projectById,
     settings,
     dir: paths.dataDir
   })
@@ -384,13 +397,33 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     fetch: cloudCfg.fetch
   })
   await cloud.init()
+  // The memory synced through Mindeck Cloud, end-to-end encrypted: off until the user turns it on.
+  const cloudMemory: CloudMemory = new CloudMemory({
+    file: join(paths.dataDir, 'memory-cloud.json'),
+    secrets,
+    cloud,
+    store: vault.synced(hostname().replace(/\.local$/, '')),
+    place: vault.place.bind(vault),
+    onStatus: (status) => hub.publish('memory:cloudStatus', status)
+  })
+  await cloudMemory.init()
   const permissions = new PermissionService({
     file: paths.grantsFile,
     events,
     onRequest: (req) => hub.publish('permission:request', req),
     onResolved: (res) => hub.publish('permission:resolved', res)
   })
-  const tools = new ToolRegistry([...builtinTools({ vault, projects, context, system }), ...browserTools(browser), ...terminalTools({ terminal, projects })])
+  const tools = new ToolRegistry([...builtinTools({ vault, projects, context, system }), ...browserTools(browser), ...terminalTools({ terminal, projects }), ...mailTools(() => mail)])
+  // Mail is offered only to the agents the user turned it on for.
+  const mailFor = (agentId: string): boolean => mail.agents().some((a) => a === agentId)
+  const agentTools = opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS
+  const contextBuilder = new ContextBuilder({
+    user: () => system.user(),
+    projects: () => projects.list(),
+    projectContext: (id) => context.get(id),
+    vaultStatus: () => vault.status(),
+    search: (q) => vault.search(q)
+  })
   const assistant = new AssistantService({
     ai,
     store: conversations,
@@ -398,13 +431,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     tools,
     permissions,
     events,
-    context: new ContextBuilder({
-      user: () => system.user(),
-      projects: () => projects.list(),
-      projectContext: (id) => context.get(id),
-      vaultStatus: () => vault.status(),
-      search: (q) => vault.search(q)
-    }),
+    mail: mailFor,
+    context: contextBuilder,
     publish: (channel, payload) => hub.publish(channel, payload),
     remoteShell: () => controller.remoteTerminal(),
     remoteAccess
@@ -436,11 +464,11 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     server: local,
     permissions,
     events,
-    projects: (id) => projects.list().find((p) => p.id === id),
+    projects: projectById,
     publish: (channel, payload) => hub.publish(channel, payload),
     // The browser lives in the desktop window, and so do the terminals an agent's commands show up in:
     // only a desktop core offers them to agents. Their write tools pass Mindeck's own approval, whatever the agent's settings.
-    mcp: createMcpHandler(tools, opts.version, opts.mode === 'desktop' ? [...MEMORY_TOOLS, ...BROWSER_TOOLS, ...TERMINAL_TOOLS] : MEMORY_TOOLS, permissions),
+    mcp: createMcpHandler(tools, opts.version, (agentId) => (mailFor(agentId) ? [...agentTools, ...MAIL_TOOLS] : agentTools), permissions),
     journal: vaultJournal(vault),
     notify:
       opts.notify &&
@@ -456,11 +484,21 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     openFolder: (path) => openInVsCode(path, platform)
   })
   await Promise.all([agents.init(), local.start()])
+  // What the paired phones left in Mindeck Cloud while this core was off.
+  const inbox = new InboxService({
+    file: join(paths.dataDir, 'inbox.json'),
+    secrets,
+    cloud,
+    devices: auth.devices.bind(auth),
+    dispatch: router.dispatch.bind(router),
+    push: push.send.bind(push),
+    log: (id, payload) => events.emit('device.inbox', { actor: { kind: 'device', id }, payload })
+  })
 
   registerProjectIpc(router, projects, remoteAccess)
   registerSystemIpc(router, system)
   registerContextIpc(router, context)
-  registerMemoryIpc(router, vault)
+  registerMemoryIpc(router, vault, cloudMemory)
   registerTerminalIpc(router, terminal)
   registerFilesIpc(router, files)
   registerScmIpc(router, scm)
@@ -478,7 +516,10 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     open: async (url) => {
       if (!browser.openFromApp(url)) await platform.openExternal?.(url)
     },
-    publish: hub.publish.bind(hub, 'liveServer:changed')
+    publish: (servers) => {
+      browser.setLivePorts(servers.map((s) => s.port))
+      hub.publish('liveServer:changed', servers)
+    }
   })
   registerSftpIpc(router, new SftpService({ resolveRoot: (id) => projects.getProjectPath(id), trusted: (id) => trust.project(id), publish: hub.publish.bind(hub, 'sftp:progress') }))
   registerGitHubIpc(router, new GitHubService({ resolveRoot: (id) => projects.getProjectPath(id), trusted: (dir) => trust.folder(dir), gh: loginShellGh, scm: (id) => scm.status(id) }))
@@ -511,6 +552,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   )
   router.register('server:createPairingCode', ({ role }) => controller.createPairingCode(role))
   router.register('server:devices', () => controller.devices())
+  router.register('server:inboxKey', (_req, ctx) => (ctx.deviceId ? inbox.keyFor(ctx.deviceId) : null))
   router.register('server:revokeDevice', ({ id }, ctx) => {
     // Unpairing itself is every device's right; removing others is an admin's.
     if (ctx.transport === 'remote' && ctx.role !== 'admin' && id !== ctx.deviceId) {
@@ -603,19 +645,33 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerTestsIpc(router, new TestService({ resolveRoot: (id) => projects.getProjectPath(id), publish: hub.publish.bind(hub, 'tests:changed'), debug: debug.start.bind(debug) }))
 
   // E-mail (docs/MAIL_PLAN.md): the user's accounts over IMAP, cached in files; passwords with the other secrets.
-  const mail = new MailService({
+  const mail: MailService = new MailService({
     dir: join(paths.dataDir, 'mail'),
     secrets,
     publish: hub.publish.bind(hub),
     notify: opts.notify,
     locale: browser.hostEvents().locale,
     openPath: platform.openPath,
+    projectById,
+    openExternal: platform.openExternal,
+    oauthClients: mailClients(),
     // New mail on the phone: through the same pushes as the agents' (off with them, quiet while Mindeck is in front).
     push: push.send.bind(push),
     signedIn: async () => !!(await cloud.sessionToken())
   })
   await mail.init()
-  registerMailIpc(router, mail)
+  registerMailIpc(
+    router,
+    mail,
+    new MailAssist({
+      mail,
+      ask: askAbout(ai),
+      context: contextBuilder.build.bind(contextBuilder),
+      vault,
+      projects,
+      locale: browser.hostEvents().locale
+    })
+  )
 
   // Music (docs/MUSIC_PLAN.md): what plays on this computer, favorites and project soundtracks.
   const music: MusicService = new MusicService({
@@ -628,6 +684,9 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   registerMusicIpc(router, music)
 
   events.emit('app.started', { payload: { version: opts.version, mode: opts.mode } })
+
+  // Last: everything a job may call is there now.
+  inbox.start()
 
   return {
     router,
@@ -642,6 +701,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     assistant,
     agents,
     cloud,
+    inbox,
     browser,
     mail,
     music,
@@ -655,6 +715,8 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
       await agents.dispose()
       await local.close()
       system.dispose()
+      cloudMemory.dispose()
+      inbox.dispose()
       vault.dispose()
       lsp.dispose()
       liveServer.dispose()
