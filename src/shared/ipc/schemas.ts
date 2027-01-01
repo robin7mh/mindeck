@@ -706,7 +706,7 @@ export const REQUEST_SCHEMAS: Schemas = {
   }),
   'mail:delete': z.object({ ids: mailIds }),
   'mail:search': z.object({ query: z.string().trim().min(1).max(500), accountId: id.optional() }),
-  'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save']) }),
+  'mail:attachment': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), action: z.enum(['open', 'save', 'project']) }),
   'mail:attachmentRead': z.object({ id: mailId, part: z.string().regex(/^\d{1,4}$/), offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }),
   'mail:allowImages': z.object({ address: mailAddress }),
   'mail:compose': z.object({

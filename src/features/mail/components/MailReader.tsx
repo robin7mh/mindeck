@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, Download, ExternalLink, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
+import { Archive, Download, ExternalLink, FolderInput, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import type { MailAddress, MailEnvelope, MailMessage } from '@shared/types/mail'
 import type { ModuleId } from '@/types'
@@ -106,11 +106,11 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
 
   // In the web UI (a paired device) an attachment comes down to this browser; the desktop saves or opens it on the Mac.
   const desktop = isDesktop()
-  const attachment = async (part: string, action: 'open' | 'save') => {
+  const attachment = async (part: string, action: 'open' | 'save' | 'project') => {
     try {
       if (!desktop) return setNote(m.downloaded(await downloadAttachment(env.id, part)))
       const path = await ipc('mail:attachment', { id: env.id, part, action })
-      if (action === 'save') setNote(m.saved(path.replace(/^.*[\\/]/, '')))
+      if (action !== 'open') setNote((action === 'save' ? m.saved : m.savedToProject)(path.replace(/^.*[\\/]/, '')))
     } catch (err) {
       setNote(mailError(err))
     }
@@ -188,6 +188,11 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
                     >
                       <Download size={12} />
                     </button>
+                    {desktop && (
+                      <button type="button" aria-label={`${m.toProject} ${a.filename}`} title={m.toProject} onClick={() => void attachment(a.part, 'project')} className={cn(tool, 'h-6 w-6')}>
+                        <FolderInput size={12} />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

@@ -123,6 +123,8 @@ describe('MailWriter', () => {
   afterEach(async () => {
     for (const w of writers) w.dispose()
     vi.useRealTimers()
+    // What was still on its way to Drafts ends first, or it writes into the folder that goes.
+    for (const w of writers) await Promise.all((w as unknown as { uploads: Map<string, Promise<void>> }).uploads.values())
     await chmod(join(dir, 'outbox.json'), 0o600).catch(() => {})
     await rm(dir, { recursive: true, force: true })
   })

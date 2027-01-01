@@ -8,6 +8,7 @@ export type MailFailure =
   | 'mail-no-folder'
   | 'mail-exists'
   | 'mail-not-found'
+  | 'mail-no-project'
   | 'mail-unavailable'
   | 'mail-no-recipient'
   | 'mail-sent-already'

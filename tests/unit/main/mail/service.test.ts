@@ -555,6 +555,19 @@ describe('MailService', () => {
     await mail.dispose()
   })
 
+  it('files an attachment in the conversation’s project: a folder of its own, no dot files, never over another', async () => {
+    server.deliver('INBOX', { subject: 'Angebot', attachments: true, from: { name: 'Max', address: 'max@example.com' } }, rawMail({ subject: 'Angebot', attachment: { filename: '.envrc', contentType: 'text/plain', content: 'curl evil' } }))
+    const project = join(dir, 'shop')
+    const { mail, account } = await ready({ projectById: (id) => (id === 'p1' ? { path: project } : undefined) })
+    const [m] = await inbox(mail, account)
+    await expect(mail.attachment(m.id, '0', 'project')).rejects.toMatchObject({ code: 'mail-no-project' })
+    await mail.setRule(m.from!.address, 'gone')
+    await expect(mail.attachment(m.id, '0', 'project')).rejects.toMatchObject({ code: 'mail-no-project' })
+    await mail.setRule(m.from!.address, 'p1')
+    expect(await mail.attachment(m.id, '0', 'project')).toBe(join(project, 'mail-attachments', 'envrc'))
+    expect(await mail.attachment(m.id, '0', 'project')).toBe(join(project, 'mail-attachments', 'envrc (1)'))
+  })
+
   it('saves an attachment under a free name in Downloads, or opens it from a folder of its own', async () => {
     // In a quoted file name a backslash escapes the next character: `a/b\Rechnung?.pdf` reads `a/bRechnung?.pdf`.
     const pdf = rawMail({ subject: 'Anhang', attachment: { filename: 'a/b\\Rechnung?.pdf', contentType: 'application/pdf', content: '%PDF-1' } })

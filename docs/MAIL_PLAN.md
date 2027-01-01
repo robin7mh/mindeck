@@ -343,7 +343,9 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - **Grenzen, ehrlich:**
   - Ein Coding-Agent mit Shell läuft mit den Rechten des Nutzers und kann die Cache-Dateien unter `~/Mindeck/data/mail` selbst lesen. Der Schalter regelt die Werkzeuge, nicht das Dateisystem.
   - Liest ein Agent eine Mail, steht sie in seinem Verlauf, und den sehen alle gekoppelten Geräte.
-- **Offen:** Anhänge ins Projekt legen, die Antworten eines echten Modells beurteilen, die Funktionen am Handy.
+- Anhänge lassen sich im Projekt der Unterhaltung ablegen, im Ordner `mail-attachments`. Führende Punkte im Dateinamen fallen weg: Eine Mail soll keine Datei ablegen können, die ein Werkzeug als seine Einstellungen liest.
+- Am Handy (`mindeck-mobile`, `claude/mail-complete`): Zusammenfassen, Antwort entwerfen, Notiz, Projekt zuordnen, Mails im Projekt, Dateien anhängen.
+- **Offen:** die Antworten eines echten Modells beurteilen; Google- und Microsoft-Anmeldung mit echten Konten (wartet auf die Registrierung der App).
 
 ## Später (nicht im ersten Wurf)
 

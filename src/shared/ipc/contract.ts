@@ -678,7 +678,7 @@ export interface IpcChannels {
   /** In what is cached and on the servers; the newest first. */
   'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
   /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
-  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
+  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' | 'project' }; response: string }
   /** An attachment for another device (the phone), piece by piece from `offset`. */
   'mail:attachmentRead': { request: { id: string; part: string; offset?: number }; response: MailAttachmentChunk }
   /** Remote images from this sender are shown from now on. */

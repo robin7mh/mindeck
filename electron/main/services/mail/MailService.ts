@@ -52,6 +52,9 @@ import { MailWriter } from './writer'
 
 type MailEvent = 'mail:changed' | 'mail:status' | 'mail:open' | 'mail:outbox'
 
+/** Where a project keeps the attachments filed there. */
+export const PROJECT_ATTACHMENTS = 'mail-attachments'
+
 export interface MailServiceDeps {
   /** `data/mail`: the accounts, and a folder per account (its cache). */
   dir: string
@@ -69,6 +72,8 @@ export interface MailServiceDeps {
   /** Opens a page in the system's browser. */
   openExternal?: (url: string) => Promise<void>
   openPath?: (path: string) => Promise<void>
+  /** A project (its folder is where attachments are filed). */
+  projectById?: (projectId: string) => { path: string } | undefined
   /** Where saved attachments go (default: ~/Downloads). */
   downloads?: string
   now?: () => number
@@ -722,12 +727,25 @@ export class MailService {
     return { filename: file.filename, contentType: file.contentType, size: file.content.length, data: data.toString('base64'), eof }
   }
 
-  /** An attachment saved to Downloads (a free name) or opened with its app (from a folder of its own in the temp dir). */
-  async attachment(id: string, part: string, action: 'open' | 'save'): Promise<string> {
+  /** The folder of the project a message's conversation belongs to, for its attachments. */
+  private projectAttachments(id: string): string {
+    const project = this.thread(id).reduce<string | undefined>((found, env) => found ?? this.projectOf(env.from?.address), undefined)
+    const folder = project && this.deps.projectById?.(project)?.path
+    if (!folder) throw mailError('mail-no-project', 'This conversation belongs to no project')
+    return join(folder, PROJECT_ATTACHMENTS)
+  }
+
+  /**
+   * An attachment saved to Downloads or to its conversation's project (under a free name), or opened
+   * with its app (from a folder of its own in the temp dir). In a project it goes into a folder of its
+   * own, never with a dot in front (`safeFileName`): a mail must not place a file a tool reads as its settings.
+   */
+  async attachment(id: string, part: string, action: 'open' | 'save' | 'project'): Promise<string> {
+    const target = action === 'project' ? this.projectAttachments(id) : undefined
     const { filename: name, content } = await this.attachmentOf(id, part)
     let file: string
-    if (action === 'save') {
-      const dir = this.deps.downloads ?? join(homedir(), 'Downloads')
+    if (action !== 'open') {
+      const dir = target ?? this.deps.downloads ?? join(homedir(), 'Downloads')
       await mkdir(dir, { recursive: true })
       const ext = extname(name)
       const stem = name.slice(0, name.length - ext.length)

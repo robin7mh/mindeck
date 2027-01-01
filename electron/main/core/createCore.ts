@@ -187,6 +187,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
   await runs.load()
 
   const projects = new ProjectService(new ProjectRegistry(paths.dataDir), platform)
+  const projectById = (id: string) => projects.list().find((p) => p.id === id)
   await projects.init()
   // Workspace trust (BE-SEC-01): a project's own tools run only once the user trusts it.
   const trust = new WorkspaceTrust(() => projects.list())
@@ -248,7 +249,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
       const { id, data } = payload as TerminalData
       browser.devServers.feed({ id, projectId: terminal.info(id)?.projectId }, data)
     },
-    resolveProject: (id) => projects.list().find((p) => p.id === id),
+    resolveProject: projectById,
     settings,
     dir: paths.dataDir
   })
@@ -444,7 +445,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     server: local,
     permissions,
     events,
-    projects: (id) => projects.list().find((p) => p.id === id),
+    projects: projectById,
     publish: (channel, payload) => hub.publish(channel, payload),
     // The browser lives in the desktop window, and so do the terminals an agent's commands show up in:
     // only a desktop core offers them to agents. Their write tools pass Mindeck's own approval, whatever the agent's settings.
@@ -618,6 +619,7 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     notify: opts.notify,
     locale: browser.hostEvents().locale,
     openPath: platform.openPath,
+    projectById,
     openExternal: platform.openExternal,
     oauthClients: mailClients(),
     // New mail on the phone: through the same pushes as the agents' (off with them, quiet while Mindeck is in front).
