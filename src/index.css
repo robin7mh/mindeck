@@ -417,6 +417,13 @@
 .note-editor .cm-md-embed img {
   @apply my-1 inline-block max-w-full rounded-sm border border-hud/40;
 }
+.note-editor .cm-md-embed audio,
+.md-prose audio {
+  @apply my-1 inline-block h-9 w-full max-w-sm align-middle;
+}
+.md-prose audio.missing {
+  @apply opacity-40;
+}
 .note-editor .cm-md-embed-missing {
   @apply rounded-sm border border-dashed border-hud/60 px-1.5 font-mono text-[11px] text-text-muted;
 }

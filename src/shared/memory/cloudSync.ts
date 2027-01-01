@@ -1,6 +1,6 @@
 import { fromBase64, fromUtf8, toBase64, utf8 } from '../crypto/bytes'
 import { contentHash, deriveKey, keyedName, seal, unseal, type Random } from '../crypto/seal'
-import { isImageTarget } from '../types/memory'
+import { mediaType } from '../types/memory'
 
 /**
  * The memory synced through Mindeck Cloud, which only ever sees ciphertext: the same code on the computer and on
@@ -108,10 +108,10 @@ export async function joinCloudVault(call: CloudCall, secret: Uint8Array): Promi
   return vault
 }
 
-/** Notes and the pictures in them; nothing hidden, no way out of the vault. */
+/** Notes and the pictures and recordings in them; nothing hidden, no way out of the vault. */
 export function isSynced(path: string): boolean {
   const parts = path.split('/')
-  return (/\.md$/i.test(path) || isImageTarget(path)) && !path.includes('\\') && parts.every((s) => s !== '' && !s.startsWith('.') && s !== 'node_modules')
+  return (/\.md$/i.test(path) || mediaType(path) !== null) && !path.includes('\\') && parts.every((s) => s !== '' && !s.startsWith('.') && s !== 'node_modules')
 }
 
 /** Most of what this device had in common with the cloud is gone here: an emptied or unmounted folder? */
@@ -306,7 +306,7 @@ export async function syncCloud(opts: CloudSyncOptions): Promise<CloudSyncResult
       if (before?.version === version) continue
       const cur = await store.read(path)
       if (!cur) continue
-      if (cur.data.length > (isImageTarget(path) ? itemLimit - OVERHEAD : NOTE_BYTES)) {
+      if (cur.data.length > (mediaType(path) ? itemLimit - OVERHEAD : NOTE_BYTES)) {
         result.tooLarge.push(path)
         continue
       }

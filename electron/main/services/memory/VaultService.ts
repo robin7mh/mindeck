@@ -7,7 +7,7 @@ import {
   DEFAULT_DAILY_NOTES,
   DEFAULT_GRAPH_STYLE,
   GRAPH_COLORS,
-  IMAGE_EXTS,
+  mediaType,
   type DailyNotesSettings,
   type GraphStyle,
   type MemoryChanged,
@@ -35,22 +35,8 @@ import { desktopOnly, type Platform } from '../../platform/types'
 
 const MAX_NOTES = 20_000
 const MAX_NOTE_BYTES = 5 * 1024 * 1024
-/** Pictures pasted into or shown in notes. */
+/** Pictures and recordings added to or shown in notes. */
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-const IMAGE_TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  bmp: 'image/bmp',
-  svg: 'image/svg+xml'
-}
-const imageExt = (name: string) => {
-  const ext = extname(name).slice(1).toLowerCase()
-  return (IMAGE_EXTS as readonly string[]).includes(ext) ? ext : null
-}
 const FLUSH_DELAY_MS = 200
 /** What one `memory:readMany` answers at most, in characters (a first note always comes, whatever its size). */
 const MAX_BATCH_CHARS = 2 * 1024 * 1024
@@ -483,17 +469,17 @@ export class VaultService {
   }
 
   /**
-   * A picture pasted or dropped into a note: saved under `attachments/`
+   * A picture or recording added to a note: saved under `attachments/`
    * (a taken name gets a number). Returns its path and what goes into
    * `![[…]]` — the file name, which resolves from anywhere in the vault.
    */
   async attach(name: string, base64: string): Promise<{ path: string; link: string }> {
     await this.ensureIndexed()
     const data = Buffer.from(base64, 'base64')
-    if (data.length > MAX_ATTACHMENT_BYTES) throw coded('too-large', 'Pictures in notes may be up to 20 MB')
-    const ext = imageExt(name)
-    if (!ext) throw coded('bad-type', 'Only pictures can be added to notes')
-    const stem = sanitizeTitle(basename(name).slice(0, -(ext.length + 1)))
+    if (data.length > MAX_ATTACHMENT_BYTES) throw coded('too-large', 'Pictures and recordings in notes may be up to 20 MB')
+    if (!mediaType(name)) throw coded('bad-type', 'Only pictures and recordings can be added to notes')
+    const ext = extname(name.trim()).slice(1).toLowerCase()
+    const stem = sanitizeTitle(basename(name.trim()).slice(0, -(ext.length + 1)))
     await mkdir(this.root(), { recursive: true })
     for (let n = 1; n < 1000; n += 1) {
       const file = `${n === 1 ? stem : `${stem} ${n}`}.${ext}`
@@ -510,14 +496,14 @@ export class VaultService {
   }
 
   /**
-   * A picture a note shows (`![[bild.png]]`, `![](../img/a.png)`), from the
+   * A picture or recording a note shows (`![[bild.png]]`, `![](../img/a.png)`), from the
    * vault only: next to the note, by its vault path, in `attachments/`, or —
    * like Obsidian — anywhere by name (shortest path wins).
    */
   async attachment(target: string, from?: string): Promise<VaultAttachment> {
     await this.ensureIndexed()
     const clean = target.trim().replace(/\\/g, '/').replace(/^\.\//, '')
-    if (!imageExt(clean)) throw coded('bad-type', 'Not a picture')
+    if (!mediaType(clean)) throw coded('bad-type', 'Not a picture or recording')
     const noteDir = from ? posix.dirname(this.normalize(from)) : '.'
     const candidates = [posix.join(noteDir, clean), clean, `${ATTACHMENTS_FOLDER}/${posix.basename(clean)}`]
     for (const rel of candidates) {
@@ -550,7 +536,7 @@ export class VaultService {
     return {
       list: async () => {
         const root = this.root()
-        const pictures = await scan(root, MAX_NOTES, (name) => imageExt(name) !== null)
+        const pictures = await scan(root, MAX_NOTES, (name) => mediaType(name) !== null)
         const versions = await Promise.all(pictures.map(async (path) => ({ path, version: await pictureVersion(join(root, ...path.split('/'))) })))
         // What is on the disk now, not what the watcher said so far: a note missed would be taken for deleted, or the other way round.
         const files = new Set(await scan(root))
@@ -707,7 +693,7 @@ export class VaultService {
     }
     const st = await stat(abs).catch(() => null)
     if (!st?.isFile() || st.size > MAX_ATTACHMENT_BYTES || !(await this.inVault(this.root(), abs))) return null
-    const mime = IMAGE_TYPES[imageExt(rel)!]
+    const mime = mediaType(rel)!
     return { path: rel, mime, dataUrl: `data:${mime};base64,${(await readFile(abs)).toString('base64')}` }
   }
 

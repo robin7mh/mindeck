@@ -660,7 +660,11 @@ describe('VaultService — daily notes, templates, pictures', () => {
     expect(await v.attach('Pasted image 20261015.png', png)).toEqual({ path: 'attachments/Pasted image 20261015 2.png', link: 'Pasted image 20261015 2.png' })
     expect(await v.attach('../evil/:x.jpg', png)).toEqual({ path: 'attachments/x.jpg', link: 'x.jpg' })
     expect([...(await readFile(join(root, 'attachments', 'x.jpg')))]).toEqual([0x89, 0x50, 0x4e, 0x47])
+    // A voice note from the phone: kept and handed back as what it is.
+    expect(await v.attach('Sprachnotiz.m4a', png)).toEqual({ path: 'attachments/Sprachnotiz.m4a', link: 'Sprachnotiz.m4a' })
+    expect(await v.attachment('Sprachnotiz.m4a')).toMatchObject({ mime: 'audio/mp4', dataUrl: `data:audio/mp4;base64,${png}` })
     await expect(v.attach('notes.txt', png)).rejects.toMatchObject({ code: 'bad-type' })
+    await expect(v.attach('constructor', png)).rejects.toMatchObject({ code: 'bad-type' })
     await expect(v.attach('big.png', Buffer.alloc(20 * 1024 * 1024 + 1).toString('base64'))).rejects.toMatchObject({ code: 'too-large' })
     h.failWrite = 'boom.png'
     await expect(v.attach('boom.png', png)).rejects.toMatchObject({ code: 'EIO' })

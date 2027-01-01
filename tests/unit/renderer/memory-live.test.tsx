@@ -286,6 +286,27 @@ describe('Live Preview in the editor', () => {
     expect(h.openNote).toHaveBeenCalledTimes(1)
   })
 
+  it('a recording is a player in the line, its Markdown on the line of the cursor', async () => {
+    const image = vi.fn(async (t: string) => {
+      if (t === 'boom.mp3') throw new Error('x')
+      return t === 'memo.m4a' ? 'data:audio/mp4;base64,AA' : null
+    })
+    const view = mount('![[memo.m4a]]\n\n![[gone.wav]] ![[boom.mp3]]\n\nz', [livePreview, liveHooks.of({ resolves: () => true, image, openNote: () => {}, openUrl: () => {} })])
+    view.dispatch({ selection: { anchor: view.state.doc.length } })
+    await flush()
+    const player = view.dom.querySelector('audio')!
+    expect(player.src).toBe('data:audio/mp4;base64,AA')
+    expect(player.controls).toBe(true)
+    expect([...view.dom.querySelectorAll('.cm-md-embed-missing')].map((e) => e.textContent)).toEqual(['gone.wav', 'boom.mp3'])
+    // Playing goes on while the cursor moves elsewhere; a click on it stays its own.
+    view.dispatch({ selection: { anchor: view.state.doc.length - 1 } })
+    expect(view.dom.querySelector('audio')).toBe(player)
+    player.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    view.dispatch({ selection: { anchor: 2 } })
+    expect(view.dom.querySelector('audio')).toBeNull()
+    expect(view.state.doc.line(1).text).toBe('![[memo.m4a]]')
+  })
+
   it('works without hooks: pictures stay missing, links go nowhere', async () => {
     const view = mount('![[a.png]] [[B]] [w](https://w.dev)\n\nz', [livePreview, linkClicks])
     await flush()
