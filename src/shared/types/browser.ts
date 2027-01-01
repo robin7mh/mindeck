@@ -102,7 +102,7 @@ export interface BrowserTab {
   pinned: boolean
   /** Page zoom, 1 = 100 %. */
   zoom: number
-  /** Agents may see this tab: local dev pages, tabs an agent opened, tabs the user shared. */
+  /** Agents may see this tab: pages served from here (a terminal's dev server, Live Server), tabs an agent opened, tabs the user shared. */
   shared: boolean
   /** The agent that opened this tab. */
   openedBy?: string

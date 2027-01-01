@@ -80,7 +80,7 @@ function formatConsole(entries: ConsoleEntry[]): string {
 /**
  * The browser for agents (architecture §12.9) — through the ToolRegistry for
  * the assistant and through Mindeck's MCP server for Claude Code, Codex and
- * Gemini. Agents see only tabs shared with them (local dev pages, tabs they
+ * Gemini. Agents see only tabs shared with them (pages served from here, tabs they
  * opened, tabs the user shared); acting asks the user like any write tool.
  */
 export function browserTools(browser: BrowserAgentApi): ToolDefinition<never>[] {
@@ -119,7 +119,7 @@ export function browserTools(browser: BrowserAgentApi): ToolDefinition<never>[] 
       name: 'browser_tabs',
       title: 'List browser tabs',
       description:
-        "List the Mindeck browser tabs shared with you: the user's local dev pages (localhost), tabs you opened, and tabs the user shared. Other tabs stay private.",
+        "List the Mindeck browser tabs shared with you: pages served by a dev server in a Mindeck terminal or by Live Server, tabs you opened, and tabs the user shared. Other tabs stay private.",
       risk: 'read',
       schema: z.object({}),
       summarize: () => 'List the shared browser tabs',

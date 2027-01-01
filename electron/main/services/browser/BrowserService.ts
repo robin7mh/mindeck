@@ -45,7 +45,7 @@ import { drmFailure, needsDrm } from './drm'
 import { ExtensionService, type FetchResponse } from './extensions/ExtensionService'
 import { browserRoots, type BrowserRoot } from './extensions/profiles'
 import { bareUrl, BrowserHistory } from './history'
-import { DevServerDetector } from './devServers'
+import { DevServerDetector, probeTarget } from './devServers'
 import { BrowserImporter, type ImportEnv } from './import'
 import { arrangeMenu } from './arrangeMenu'
 import { ENGINE_NAMES, labels, type Labels } from './labels'
@@ -229,6 +229,8 @@ export class BrowserService {
     (tabs) => (this.tabs = tabs)
   )
   private activeId?: string
+  /** Where Mindeck's Live Server serves projects right now. */
+  private livePorts = new Set<number>()
   private closed: ClosedTab[] = []
   /** The tabs of a session that ended in a crash (with their groups and splits), until the user restores or dismisses them. */
   private restorable: { tabs: Tab[]; activeId?: string; groups: BrowserTabGroup[]; splits: BrowserSplit[] } | null = null
@@ -1034,7 +1036,13 @@ export class BrowserService {
 
   // --- agents ---------------------------------------------------------------------
 
-  /** The tabs agents may see: local dev pages, tabs agents opened, tabs the user shared. */
+  /** The Live Server started or stopped: its pages are the user's own work, like a dev server's. */
+  setLivePorts(ports: number[]): void {
+    this.livePorts = new Set(ports)
+    this.changed()
+  }
+
+  /** The tabs agents may see: pages served from here (a terminal's dev server, Live Server), tabs agents opened, tabs the user shared. */
   agentTabs(): BrowserTab[] {
     return this.tabs.filter((t) => t.url && this.isShared(t)).map((t) => this.view(t))
   }
@@ -1179,7 +1187,12 @@ export class BrowserService {
   private isShared(t: Tab): boolean {
     if (!hasView(t.url) || t.profile === 'private') return false
     if (t.share && t.share.origin === originOf(t.url)) return t.share.on
-    return !!t.openedBy || isLoopback(t.url)
+    return !!t.openedBy || (isLoopback(t.url) && this.ownPage(t.url))
+  }
+
+  /** What is being built here: served by a terminal of this Mindeck or its Live Server. Any other local page (a database's or a router's admin, Jupyter) is private like the rest. */
+  private ownPage(url: string): boolean {
+    return this.devServers.serves(url) || this.livePorts.has(probeTarget(url).port)
   }
 
   private lookup(id: string): Tab | undefined {

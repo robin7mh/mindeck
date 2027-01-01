@@ -175,6 +175,7 @@ describe('BrowserService · tabs and the session', () => {
     expect(host.create).toHaveBeenLastCalledWith(ex.id, 'https://example.com/', { agent: false, zoom: 1, muted: false })
     expect(b.state().activeId).toBe(ex.id)
 
+    b.devServers.feed({ id: 't1' }, 'Local: http://localhost:3000/\n')
     const dev = b.open({ url: 'localhost:3000', background: true })
     expect(dev).toMatchObject({ url: 'http://localhost:3000/', shared: true })
     expect(b.state().activeId).toBe(ex.id)
@@ -717,6 +718,7 @@ describe('BrowserService · agents', () => {
     b.attach(host)
     const priv = b.open({ url: 'https://bank.example/' })
     expect(() => b.agentTab()).toThrow('No tab is shared with agents')
+    b.devServers.feed({ id: 't1' }, 'http://localhost:5173/\nhttp://localhost:3000/\n')
     const local = b.open({ url: 'localhost:5173', background: true })
     expect(b.agentTabs().map((t) => t.id)).toEqual([local.id])
     expect(b.agentTab().id).toBe(local.id) // the active tab is private: the first shared one
@@ -743,6 +745,26 @@ describe('BrowserService · agents', () => {
     expect(b.state().tabs.find((t) => t.id === second.id)!.agent).not.toHaveProperty('detail')
   })
 
+  it('local pages: agents see what a terminal or Live Server serves here, not every tool on this computer', async () => {
+    const { b, host } = await setup()
+    b.attach(host)
+    const urls = () => b.agentTabs().map((t) => t.url)
+    b.open({ url: 'http://localhost:8080/admin', background: true })
+    b.open({ url: 'http://127.0.0.1:5173/shop', background: true })
+    b.open({ url: 'http://localhost:8888/tree', background: true })
+    b.open({ url: 'http://127.0.0.1:5500/index.html', background: true })
+    expect(urls()).toEqual([])
+    b.devServers.feed({ id: 't1' }, '  Local: http://localhost:5173/\n')
+    b.devServers.feed({ id: 't2' }, 'http://localhost:8888/tree?token=abc\nhttp://localhost:8888/tree?token=abc\nhttp://127.0.0.1:8888/tree\n')
+    b.setLivePorts([5500])
+    expect(urls()).toEqual(['http://127.0.0.1:5173/shop', 'http://127.0.0.1:5500/index.html'])
+    // the tool behind the token ended, a dev server got its port
+    b.devServers.exit('t2')
+    b.devServers.feed({ id: 't3' }, 'http://localhost:8888/\n')
+    b.setLivePorts([])
+    expect(urls()).toEqual(['http://127.0.0.1:5173/shop', 'http://localhost:8888/tree'])
+  })
+
   it('lets agents open, navigate and act on tabs — loading pages first, waiting for them', async () => {
     const { b, host, events } = await setup()
     b.attach(host)
@@ -767,6 +789,7 @@ describe('BrowserService · agents', () => {
     expect(host.go).toHaveBeenLastCalledWith(id, 'back')
 
     // a restored, never shown tab gets its view first
+    b.devServers.feed({ id: 't1' }, 'http://localhost:4000/\n')
     const local = b.open({ url: 'localhost:4000', background: true })
     b.detach()
     b.attach(host)

@@ -2047,7 +2047,7 @@ agents: {
       ['⌘ F', 'Find in page'],
       ['⌘ ⇧ T', 'Reopen closed tab']
     ] as [string, string][],
-    agentsSee: 'Agents see your local pages and the tabs you share — never your other tabs.',
+    agentsSee: 'Agents see pages from dev servers in your terminals and the tabs you share — never your other tabs.',
     agentTab: (name: string) => `Opened by ${name}`,
     agentActions: {
       open: 'opened this page',

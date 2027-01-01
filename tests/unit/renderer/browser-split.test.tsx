@@ -268,7 +268,7 @@ describe('BrowserView · vertical tabs and the split tools', () => {
     await settle()
     expect(sent('browser:configure')).toEqual([{ newTabSuggestions: false }])
     expect(useBrowser.getState().settings.newTabSuggestions).toBe(false)
-    expect(screen.getByText(/Agents see your local pages and the tabs you share/)).toBeInTheDocument()
+    expect(screen.getByText(/Agents see pages from dev servers in your terminals and the tabs you share/)).toBeInTheDocument()
     expect(screen.getByText('Reopen closed tab')).toBeInTheDocument()
   })
 })

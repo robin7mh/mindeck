@@ -516,7 +516,10 @@ export async function createCore(opts: CoreOptions): Promise<Core> {
     open: async (url) => {
       if (!browser.openFromApp(url)) await platform.openExternal?.(url)
     },
-    publish: hub.publish.bind(hub, 'liveServer:changed')
+    publish: (servers) => {
+      browser.setLivePorts(servers.map((s) => s.port))
+      hub.publish('liveServer:changed', servers)
+    }
   })
   registerSftpIpc(router, new SftpService({ resolveRoot: (id) => projects.getProjectPath(id), trusted: (id) => trust.project(id), publish: hub.publish.bind(hub, 'sftp:progress') }))
   registerGitHubIpc(router, new GitHubService({ resolveRoot: (id) => projects.getProjectPath(id), trusted: (dir) => trust.folder(dir), gh: loginShellGh, scm: (id) => scm.status(id) }))

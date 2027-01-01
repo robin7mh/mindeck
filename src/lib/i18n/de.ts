@@ -2023,7 +2023,7 @@ agents: {
       ['⌘ F', 'In Seite suchen'],
       ['⌘ ⇧ T', 'Geschlossenen Tab öffnen']
     ],
-    agentsSee: 'Agenten sehen deine lokalen Seiten und die Tabs, die du freigibst — nie deine anderen Tabs.',
+    agentsSee: 'Agenten sehen Seiten von Dev-Servern aus deinen Terminals und die Tabs, die du freigibst — nie deine anderen Tabs.',
     agentTab: (name) => `Geöffnet von ${name}`,
     agentActions: {
       open: 'hat die Seite geöffnet',
