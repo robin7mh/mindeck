@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useT } from '@/lib/i18n'
 import { useOverlay } from '@/lib/overlay'
 import { useMusic } from '../store'
-import { Controls, Cover, Favorites, MusicError, Progress, Volume } from './parts'
+import { Controls, Cover, Favorites, MusicError, Progress, Source, Volume } from './parts'
 
 /** Top bar: what plays, with play/pause and skip; a click on the title opens the small player. */
 export function MusicChip() {
@@ -40,7 +40,7 @@ export function MusicChip() {
   }
 
   return (
-    <div ref={chip} className="no-drag flex h-8 min-w-0 items-center gap-1 rounded-full border border-hud/45 pl-1 pr-1.5">
+    <div ref={chip} className="no-drag flex h-8 min-w-0 items-center gap-1 rounded-md border border-hud/45 pl-1 pr-1 transition-colors hover:border-hud-strong/70">
       <Cover size={24} now={now} />
       <button type="button" aria-label={t.player} aria-expanded={open} onClick={toggle} className="hidden max-w-[170px] truncate px-1 text-left font-sans text-[12px] text-text-secondary hover:text-text-primary lg:block">
         <span className="font-medium text-text-primary">{now.title}</span>
@@ -49,13 +49,13 @@ export function MusicChip() {
       <Controls now={now} />
       {open &&
         createPortal(
-          <div ref={panel} role="dialog" aria-label={t.player} style={place!} className="fixed z-50 flex w-[320px] flex-col gap-3 rounded-lg border border-hud/60 bg-panel p-4 shadow-panel">
+          <div ref={panel} role="dialog" aria-label={t.player} style={place!} className="fixed z-50 flex w-[320px] flex-col gap-3 rounded-lg border border-hud/60 bg-panel p-4 shadow-xl backdrop-blur-xl">
             <div className="flex items-center gap-3">
               <Cover size={64} now={now} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-sans text-[14px] font-semibold text-text-primary">{now.title}</p>
                 <p className="truncate font-sans text-[12.5px] text-text-secondary">{now.artist}</p>
-                <p className="truncate font-sans text-[11.5px] text-text-muted">{now.appName}</p>
+                <Source now={now} className="mt-1" />
               </div>
             </div>
             <Progress now={now} />
