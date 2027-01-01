@@ -310,7 +310,13 @@ Für alles, was nur der eigene Rechner kann (lokale Projekte, Tools, Datenbanken
 - **Nicht gespeichert** werden Passwörter, Mail, offene Freigaben, `terminal:list` und `system:snapshot`: geheim oder einen Moment später falsch.
 - Eine Datenbank je Konto. Abmelden löscht sie nur, wenn der gekoppelte Rechner alles hat; Konto löschen löscht sie immer.
 
-**Offen in 2b:** Abgleich über die Cloud, wenn Handy und Rechner nie gleichzeitig online sind (Modul `vault`, Ende-zu-Ende verschlüsselt), Schnellerfassung mit Foto und Sprache, Teilen-Ziel.
+**2b, zweiter Teil: Abgleich über die Cloud, Schnellerfassung, Teilen.** Modul `vault` in `mindeck-cloud`, Ende-zu-Ende verschlüsselt, 200 MB, mit Wiederherstellungsschlüssel. Ist der Abgleich am Rechner an, holt sich ein Handy mit Admin-Rolle den Schlüssel von ihm. Schnellerfassung mit Text, Foto und Sprache; Mindeck ist Teilen-Ziel.
+
+**2c: Projekte von GitHub.** `src/lib/github/` in der App. Ein Projekt vom Handy hat eine Kennung `gh:<repo>` und beantwortet dieselben Kanäle wie eins am Rechner (`scm:*`, `files:*`, `github:*`, `search:*`). Anmeldung per Device Flow (sobald die GitHub-App registriert ist) oder mit einem Token. Zugangsdaten bleiben auf dem Handy, die Daten gehen direkt zu GitHub.
+
+**2d: Agents bei GitHub.** Abweichungen: Claude Code läuft als CLI statt über `claude-code-action`, in zwei getrennten Jobs. Der Agent darf nur lesen, erst der zweite Job veröffentlicht. Den Pull Request öffnet das Handy mit der Anmeldung des Users. Der API-Key geht verschlüsselt in die Secrets des Repos. Ein Abo-Token trägt der User selbst bei GitHub ein, die App nimmt es nie an. Gegen ein nachgebautes GitHub geprüft, noch nie in echten Actions.
+
+**2e: Aufträge an einen Rechner, der aus ist.** Statt HPKE ein eigener Schlüssel je gekoppeltem Gerät: Der Core gibt ihn über die bestehende, gepinnte Verbindung heraus (`server:inboxKey`), beide Richtungen sind getrennt abgeleitet (`src/shared/crypto/inbox.ts`). Erlaubt sind nur `agents:create` und `agents:send`; Notizen laufen über den Abgleich. `agents:send` mit `resume` setzt eine Sitzung fort, die mit dem Rechner endete. Der `InboxService` merkt sich jeden Auftrag, bevor er ihn startet. Wird Mindeck dabei beendet, startet er ihn nicht noch einmal, sondern sagt es.
 
 ### Tests
 - **Mobile:** `router.ts`, `db.ts`-Migrationen, Outbox und Konflikte, Pocket-Transport gegen dieselben Schemas wie der Core; GitHub gegen einen Fake; Handtest im Flugmodus auf dem iPhone.
