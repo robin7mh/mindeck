@@ -65,6 +65,8 @@ export interface RemoteTransportOptions {
    * script in the page ever holds it.
    */
   token?: string
+  /** The web UI's half of its token (`BrowserPairResult.key`): the cookie holds the other one. */
+  browserKey?: string
   fetch?: FetchLike
   WebSocket?: SocketCtor
   /** The core rejected the token (revoked / unknown) — clear it and re-pair. */
@@ -103,10 +105,19 @@ export const EVENTS_PROTOCOL = 'mindeck'
 /** The device token travels as a second offered subprotocol: never in the URL (and so never in a log). */
 export const TOKEN_PROTOCOL_PREFIX = 'mindeck.bearer.'
 
-/** What a client offers when it opens the events socket (without a token: the browser sends its cookie). */
-export function eventsProtocols(token?: string): string[] {
-  return token ? [EVENTS_PROTOCOL, `${TOKEN_PROTOCOL_PREFIX}${token}`] : [EVENTS_PROTOCOL]
+/** The web UI's half of its token: a header on calls, a subprotocol on the events socket. */
+export const BROWSER_KEY_HEADER = 'X-Mindeck-Key'
+export const BROWSER_KEY_PROTOCOL_PREFIX = 'mindeck.key.'
+
+/** What a client offers when it opens the events socket (the web UI: its half — the browser sends the cookie). */
+export function eventsProtocols(token?: string, browserKey?: string): string[] {
+  if (token) return [EVENTS_PROTOCOL, `${TOKEN_PROTOCOL_PREFIX}${token}`]
+  return browserKey ? [EVENTS_PROTOCOL, `${BROWSER_KEY_PROTOCOL_PREFIX}${browserKey}`] : [EVENTS_PROTOCOL]
 }
+
+/** How a call says who it is: the token, or the web UI's half of it. */
+const credentials = (token?: string, browserKey?: string): Record<string, string> =>
+  token ? { Authorization: `Bearer ${token}` } : browserKey ? { [BROWSER_KEY_HEADER]: browserKey } : {}
 
 /**
  * HTTP RPC + one auto-reconnecting WebSocket for push events. The socket
@@ -160,7 +171,7 @@ export function createRemoteTransport(opts: RemoteTransportOptions): RemoteTrans
     setLink('connecting')
     const origin = (globalThis as { location?: { origin?: string } }).location?.origin
     const resuming = stream !== null
-    const ws = new Socket(eventsUrl(base(), origin, resuming ? { stream: stream!, since: lastSeq } : undefined), eventsProtocols(opts.token))
+    const ws = new Socket(eventsUrl(base(), origin, resuming ? { stream: stream!, since: lastSeq } : undefined), eventsProtocols(opts.token, opts.browserKey))
     socket = ws
     let opened = false
     // A blocked SYN can keep a socket "connecting" for a minute or more — give up
@@ -231,7 +242,7 @@ export function createRemoteTransport(opts: RemoteTransportOptions): RemoteTrans
 
   const request = (payload: unknown) => ({
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+    headers: { 'Content-Type': 'application/json', ...credentials(opts.token, opts.browserKey) },
     body: JSON.stringify(payload ?? null)
   })
 
@@ -409,24 +420,29 @@ export function pairDevice(baseUrl: string, code: string, name: string, fetchImp
   return post<PairResult>(fetchImpl, `${trimSlash(baseUrl)}/api/pair`, { code, name })
 }
 
-/** What the web UI learns when it pairs: its device — the token stays in the core's HttpOnly cookie. */
-export type BrowserPairResult = Omit<PairResult, 'token'>
+/**
+ * What the web UI learns when it pairs: its device, and its half of the token.
+ * The other half stays in the core's HttpOnly cookie. Browsers send a cookie
+ * to every port of a host — so to any dev server on that computer, too: what
+ * arrives there is worth nothing without the half in this page's own storage.
+ */
+export type BrowserPairResult = Omit<PairResult, 'token'> & { key: string }
 
 /**
  * The web UI on the core's own address redeems a pairing code: the core
- * keeps the token in an HttpOnly cookie for `/api` — for good (`remember`)
- * or until the browser closes. Throws with the core's message.
+ * keeps half of the token in an HttpOnly cookie for `/api` — for good
+ * (`remember`) or until the browser closes. Throws with the core's message.
  */
 export function pairBrowser(baseUrl: string, code: string, name: string, remember: boolean, fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike): Promise<BrowserPairResult> {
   return post<BrowserPairResult>(fetchImpl, `${trimSlash(baseUrl)}/api/pair`, { code, name, cookie: true, remember })
 }
 
 /** A token the web UI kept in web storage (before the cookie): handed to the core once, which puts it into the cookie. */
-export function adoptBrowserSession(baseUrl: string, token: string, remember: boolean, fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike): Promise<{ device: Device }> {
-  return post<{ device: Device }>(fetchImpl, `${trimSlash(baseUrl)}/api/session`, { remember }, { Authorization: `Bearer ${token}` })
+export function adoptBrowserSession(baseUrl: string, token: string, remember: boolean, fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike): Promise<{ device: Device; key: string }> {
+  return post<{ device: Device; key: string }>(fetchImpl, `${trimSlash(baseUrl)}/api/session`, { remember }, { Authorization: `Bearer ${token}` })
 }
 
-/** Sign the web UI out: the core removes this browser's device (its cookie's, or `token`'s) and deletes the cookie. */
-export async function endBrowserSession(baseUrl: string, token?: string, fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike): Promise<void> {
-  await post<unknown>(fetchImpl, `${trimSlash(baseUrl)}/api/logout`, {}, token ? { Authorization: `Bearer ${token}` } : {})
+/** Sign the web UI out: the core removes this browser's device (its cookie's and `browserKey`'s, or `token`'s) and deletes the cookie. */
+export async function endBrowserSession(baseUrl: string, as: { token?: string; browserKey?: string } = {}, fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike): Promise<void> {
+  await post<unknown>(fetchImpl, `${trimSlash(baseUrl)}/api/logout`, {}, credentials(as.token, as.browserKey))
 }

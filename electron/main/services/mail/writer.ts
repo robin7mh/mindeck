@@ -8,11 +8,13 @@ import type { StoredAccount } from './accounts'
 import type { AccountSync } from './AccountSync'
 import { buildMime, forwardSubject, newMessageId, outgoingHtml, quoteHeader, replyRecipients, replySubject, threadHeaders, uniqueAddresses } from './compose'
 import { MailContacts, type SeenAddress } from './contacts'
+import { SentCopies } from './copies'
+import { withCredentials } from './credentials'
 import { DraftStore, type StoredDraft } from './drafts'
 import { classify, mailError } from './errors'
 import { safeFileName, type MailRef } from './ids'
 import type { ParsedMessage } from './parse'
-import type { MailTransport } from './types'
+import type { MailCredentials, MailTransport } from './types'
 
 /** How long "Undo" holds a mail back. */
 export const UNDO_MS = 10_000
@@ -20,10 +22,16 @@ export const UNDO_MS = 10_000
 export const UPLOAD_MS = 5_000
 /** A mail's attachments together. */
 export const MAX_ATTACHMENTS = 25 * 1024 * 1024
+/** Pieces of a file nobody goes on sending are kept this long. */
+export const UPLOAD_GONE_MS = 10 * 60_000
+const sizeOf = (pieces: Buffer[]): number => pieces.reduce((n, p) => n + p.length, 0)
 /** Not sent for a reason that passes: sent again by itself once the account is back. */
 const PASSING = new Set(['mail-unreachable', 'mail-timeout'])
 /** Their SMTP server puts what it sends into Sent itself: no copy of ours (it would be there twice). */
 const SAVES_SENT = new Set(['gmail', 'workspace'])
+/** Microsoft is said to do so, too, but nowhere promises it: ours follows a little later, only if none is there. */
+const MAY_SAVE_SENT = new Set(['outlook', 'microsoft365'])
+export const SENT_LATER_MS = 60_000
 
 /** A draft's copy in the Drafts folder is known again by its Message-ID. */
 const DRAFT_ID = /^<draft\.\d+\.([0-9a-f-]{36})@mindeck\.invalid>$/
@@ -36,6 +44,8 @@ interface OutboxEntry {
   sendAt: number
   /** The same on every try: a mail that went out after all is one mail. */
   messageId: string
+  /** Failed, and opened or changed since: it goes only when the user sends it. */
+  held?: boolean
   error?: string
   message?: string
 }
@@ -45,7 +55,8 @@ export interface WriterDeps {
   dir: string
   account(id: string): StoredAccount | undefined
   accounts(): StoredAccount[]
-  password(id: string): Promise<string | undefined>
+  /** How the account signs in now (`fresh`: its last access token was refused). */
+  credentials(id: string, fresh?: boolean): Promise<MailCredentials | undefined>
   /** The account's sync (throws for one that isn't there). */
   sync(id: string): AccountSync
   /** A message answered, forwarded or continued: where it is, and what it says. */
@@ -67,18 +78,11 @@ function view(d: StoredDraft): MailDraft {
   return { id: d.id, accountId: d.accountId, kind: d.kind, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, text: d.text, quote: d.quote, attachments: d.attachments, saved: d.saved, onServer: d.onServer }
 }
 
-/** Our own failures keep their code; the servers' are classified. */
-function failure(err: unknown): { code: string; message: string } {
-  const code = (err as { code?: unknown }).code
-  if (typeof code === 'string' && code.startsWith('mail-')) return { code, message: (err as Error).message }
-  return classify(err)
-}
-
 async function quietly(what: string, fn: () => unknown): Promise<void> {
   try {
     await fn()
   } catch (err) {
-    console.warn(`[mail] ${what}:`, failure(err).message)
+    console.warn(`[mail] ${what}:`, classify(err).message)
   }
 }
 
@@ -91,11 +95,16 @@ async function quietly(what: string, fn: () => unknown): Promise<void> {
 export class MailWriter {
   private readonly drafts: DraftStore
   private readonly contacts: MailContacts
+  private readonly copies: SentCopies
+  /** Copies going to Sent, per account: one run at a time. */
+  private copying = new Map<string, Promise<void>>()
   private outbox = new Map<string, OutboxEntry>()
   /** The outbox file could be read (one that can't, right now, is never written over). */
   private outboxRead = true
   private timers = new Map<string, NodeJS.Timeout>()
   private uploadTimers = new Map<string, NodeJS.Timeout>()
+  /** Files on their way here in pieces, by the sender's id. */
+  private arriving = new Map<string, { draftId: string; pieces: Buffer[]; timer: NodeJS.Timeout }>()
   private uploads = new Map<string, Promise<void>>()
   /** Drafts the user changed (one only opened and closed again is not kept). */
   private edited = new Set<string>()
@@ -106,6 +115,7 @@ export class MailWriter {
     this.undoMs = deps.undoMs ?? UNDO_MS
     this.drafts = new DraftStore(join(deps.dir, 'drafts'))
     this.contacts = new MailContacts(join(deps.dir, 'contacts.json'))
+    this.copies = new SentCopies(join(deps.dir, 'copies'))
   }
 
   private get outboxFile(): string {
@@ -256,6 +266,7 @@ export class MailWriter {
       this.edited.add(id)
       next.saved = this.deps.now()
       next.onServer = false
+      await this.hold(id)
     }
     if (close && !this.edited.has(id)) {
       clearTimeout(this.uploadTimers.get(id))
@@ -268,10 +279,34 @@ export class MailWriter {
     return view(next)
   }
 
-  async attach(draftId: string, filename: string, contentType: string | undefined, data: string): Promise<MailDraftAttachment> {
+  /** A big file from another device comes in pieces, in order; `attach` brings the last one. */
+  attachPiece(draftId: string, upload: string, offset: number, data: string): void {
     this.draft(draftId)
     this.notGoing(draftId)
-    return this.addAttachment(draftId, filename, contentType, Buffer.from(data, 'base64'))
+    const before = offset === 0 ? [] : this.takePieces(draftId, upload)
+    const pieces = [...before, Buffer.from(data, 'base64')]
+    if (sizeOf(before) !== offset) throw mailError('mail-file', 'The pieces of the file do not fit together')
+    if (sizeOf(pieces) > MAX_ATTACHMENTS) throw mailError('mail-too-large', 'The attachments of a mail are 25 MB together at most')
+    clearTimeout(this.arriving.get(upload)?.timer)
+    // The device went away in the middle: what came is dropped.
+    this.arriving.set(upload, { draftId, pieces, timer: setTimeout(() => this.arriving.delete(upload), UPLOAD_GONE_MS) })
+  }
+
+  /** The pieces that came so far; they are the caller's now. */
+  private takePieces(draftId: string, upload: string): Buffer[] {
+    const found = this.arriving.get(upload)
+    if (found?.draftId !== draftId) throw mailError('mail-file', 'The pieces of the file are no longer there')
+    clearTimeout(found.timer)
+    this.arriving.delete(upload)
+    return found.pieces
+  }
+
+  /** A file for the draft, whole — or its last piece (`upload`: the ones before it). */
+  async attach(draftId: string, filename: string, contentType: string | undefined, data: string, upload?: string): Promise<MailDraftAttachment> {
+    this.draft(draftId)
+    this.notGoing(draftId)
+    const before = upload === undefined ? [] : this.takePieces(draftId, upload)
+    return this.addAttachment(draftId, filename, contentType, Buffer.concat([...before, Buffer.from(data, 'base64')]))
   }
 
   /** A file of this machine (dropped, picked): a file, readable, not too big. */
@@ -296,6 +331,7 @@ export class MailWriter {
     if (this.draft(id).attachments.reduce((n, a) => n + a.size, 0) + content.length > MAX_ATTACHMENTS) throw mailError('mail-too-large', 'The attachments of a mail are 25 MB together at most')
     const name = safeFileName(filename)
     const attachment = await this.drafts.addFile(id, name, contentType || detectMimeType(name), content)
+    await this.hold(id)
     // Read again after the file is written: what changed meanwhile (another file) stays.
     const current = this.draft(id)
     this.edited.add(id)
@@ -433,7 +469,16 @@ export class MailWriter {
       await this.persist()
       this.uploadLater(id, UPLOAD_MS)
     }
+    await this.hold(id)
     return view(this.draft(id))
+  }
+
+  /** A mail that wasn't sent is in the user's hands again: it never goes by itself any more, half-written. */
+  private async hold(id: string): Promise<void> {
+    const entry = this.outbox.get(id)
+    if (entry?.state !== 'failed' || entry.held) return
+    this.outbox.set(id, { ...entry, held: true })
+    await this.persist()
   }
 
   private async deliver(id: string): Promise<void> {
@@ -446,20 +491,22 @@ export class MailWriter {
     await this.persist()
     this.deps.publish(this.outgoing(going))
     const date = new Date(this.deps.now())
-    let copy: { sync: AccountSync; path: string; raw: Buffer } | undefined
+    let copy: Buffer | undefined
+    let copyAfter = 0
     try {
       const account = this.account(draft.accountId)
-      const password = await this.deps.password(account.id)
-      if (password === undefined) throw Object.assign(new Error('The password is not available (the keychain is locked) — enter it again'), { authenticationFailed: true })
       const raw = await this.mime(draft, entry.messageId, date)
       // The copy for Sent (with the Bcc only the sender sees) — unless the provider keeps one itself (Gmail).
       const sync = this.deps.sync(account.id)
-      const sent = sync.role('sent')
-      if (sent && !SAVES_SENT.has(account.provider ?? '') && !sync.gmail) copy = { sync, path: sent, raw: await this.mime(draft, entry.messageId, date, true) }
+      if (sync.role('sent') && !SAVES_SENT.has(account.provider ?? '') && !sync.gmail) copy = await this.mime(draft, entry.messageId, date, true)
+      if (MAY_SAVE_SENT.has(account.provider ?? '')) copyAfter = SENT_LATER_MS
       const to = uniqueAddresses([...draft.to, ...draft.cc, ...draft.bcc]).map((a) => a.address)
-      await this.deps.transport.send(account.smtp, { username: account.username, password }, { from: account.email, to }, raw)
+      await withCredentials(
+        (fresh) => this.deps.credentials(account.id, fresh),
+        (credentials) => this.deps.transport.send(account.smtp, credentials, { from: account.email, to }, raw)
+      )
     } catch (err) {
-      const { code, message } = failure(err)
+      const { code, message } = classify(err)
       const failed: OutboxEntry = { ...going, state: 'failed', error: code, message }
       this.outbox.set(id, failed)
       await quietly('the outbox could not be saved', () => this.persist())
@@ -468,7 +515,8 @@ export class MailWriter {
       this.uploadLater(id, 0)
       return
     }
-    // Sent: from here on nothing makes it fail — the rest is done as far as it goes.
+    // Sent: from here on nothing makes it fail — the rest is done as far as it goes. The copy for Sent first, on disk.
+    if (copy) await quietly('the copy for Sent could not be kept', () => this.copies.add(draft.accountId, copy, this.deps.now() + copyAfter))
     this.deps.publish({ ...this.outgoing(going), state: 'sent' })
     this.outbox.delete(id)
     this.edited.delete(id)
@@ -476,17 +524,32 @@ export class MailWriter {
     await quietly('the draft could not be removed', () => this.drafts.remove(id))
     this.dropServerCopy(draft)
     await quietly('the contacts could not be saved', () => this.contacts.record(uniqueAddresses([...draft.to, ...draft.cc, ...draft.bcc]), date.getTime()))
-    if (copy) {
-      const { sync, path, raw } = copy
-      await quietly('the copy for Sent could not be saved', () => sync.append(path, raw, ['\\Seen']))
-    }
+    if (copy) await this.saveCopies(draft.accountId)
     if (draft.origin) await quietly('the original could not be marked', () => this.deps.mark(draft.origin!, draft.kind === 'forward' ? '$Forwarded' : '\\Answered'))
   }
 
-  /** The account is back: drafts not yet in Drafts go there, mail not sent for a passing reason goes again. */
+  /** The copies waiting for this account's Sent folder; one that can't go now stays for the next time. */
+  private saveCopies(accountId: string): Promise<void> {
+    const run = (this.copying.get(accountId) ?? Promise.resolve()).then(() =>
+      quietly('the copy for Sent could not be saved', async () => {
+        const sync = this.deps.sync(accountId)
+        const path = sync.role('sent')
+        if (!path) return
+        for (const copy of await this.copies.list(accountId, this.deps.now())) {
+          await sync.append(path, copy.raw, ['\\Seen'], copy.messageId, true)
+          await this.copies.remove(copy.id)
+        }
+      })
+    )
+    this.copying.set(accountId, run)
+    return run
+  }
+
+  /** The account is back (and every few minutes): copies for Sent, drafts not yet in Drafts, mail not sent for a passing reason go now. */
   online(accountId: string): void {
+    void this.saveCopies(accountId)
     for (const d of this.drafts.list()) if (d.accountId === accountId && !d.onServer && this.edited.has(d.id) && !this.going(d.id)) this.uploadLater(d.id, 0)
-    for (const e of this.outbox.values()) if (e.accountId === accountId && e.state === 'failed' && PASSING.has(e.error!)) void this.deliver(e.id)
+    for (const e of this.outbox.values()) if (e.accountId === accountId && e.state === 'failed' && !e.held && PASSING.has(e.error!)) void this.deliver(e.id)
   }
 
   outboxList(): MailOutgoing[] {
@@ -506,12 +569,15 @@ export class MailWriter {
       this.edited.delete(d.id)
       await this.drafts.remove(d.id)
     }
+    await this.copies.removeAccount(accountId)
     await this.persist()
   }
 
   dispose(): void {
     for (const t of [...this.timers.values(), ...this.uploadTimers.values()]) clearTimeout(t)
+    for (const { timer } of this.arriving.values()) clearTimeout(timer)
     this.timers.clear()
     this.uploadTimers.clear()
+    this.arriving.clear()
   }
 }

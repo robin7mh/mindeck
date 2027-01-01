@@ -20,6 +20,8 @@ export const SESSION_SECRET = 'cloud.session'
 export const OFFLINE_SECRET = 'cloud.offline'
 
 const TICK_MS = 10_000
+/** Trial: how often the time seen is kept on disk. */
+const SEEN_MS = 60_000
 /** Pause after a failed call, and between re-checks while the cloud says no. */
 const RETRY_MS = 30_000
 /** A trial lease is renewed this long before it ends (it lasts 90 s). */
@@ -70,6 +72,8 @@ export interface CloudServiceOptions {
   onStatus: (status: CloudStatus) => void
   fetch?: typeof fetch
   now?: () => number
+  /** Time since the start, which no change of the clock moves. */
+  uptime?: () => number
   /** A core run by the desktop app elsewhere: no sign-in of its own, it adopts the desktop's entitlement. */
   follower?: boolean
   /** A release follower: only follower leases for this core — Mindeck Cloud issues them, the desktop's own entitlement is no stand-in. */
@@ -92,6 +96,8 @@ interface Persisted {
   /** The signed-in account's id (`sub` of its entitlements) — an offline certificate must name it. */
   accountId?: string
   webUrl: string | null
+  /** Trial: the latest time this core has seen — a clock set back brings no lease back to life. */
+  seenAt: number
   /** Follower: when the desktop last handed over its own entitlement (not a lease) — it holds FOLLOWER_HANDOVER_MS from then at most. */
   adoptedAt?: number
   /** Follower: it ran on a lease of its own once — from then on it takes leases only (the cloud issues them). */
@@ -201,7 +207,8 @@ export class CloudService {
     license: null,
     entitlement: null,
     publicKey: null,
-    webUrl: null
+    webUrl: null,
+    seenAt: 0
   }
   private claims: EntitlementClaims | null = null
   /** The lifetime license's offline certificate, verified — and as stored. */
@@ -231,15 +238,33 @@ export class CloudService {
   private noLeasesUntil = 0
   private readonly fetch: typeof fetch
   private readonly now: () => number
+  private readonly uptime: () => number
+  /** The clock and the uptime when a lease last came: from there, time only moves on. */
+  private anchor: { wall: number; up: number }
 
   constructor(private readonly opts: CloudServiceOptions) {
     this.fetch = opts.fetch ?? globalThis.fetch
     this.now = opts.now ?? Date.now
+    this.uptime = opts.uptime ?? (() => performance.now())
+    this.anchor = { wall: this.now(), up: this.uptime() }
+  }
+
+  /** The time a lease is measured by: the clock — for a trial never earlier than it has been, even if the clock is set back. */
+  private leaseNow(): number {
+    const now = this.now()
+    return this.claims?.plan === 'trial' ? Math.max(now, this.anchor.wall + this.uptime() - this.anchor.up) : now
+  }
+
+  /** A lease came just now: whatever the clock said before (it may have been ahead) no longer counts. */
+  private anchorNow(): void {
+    this.anchor = { wall: this.now(), up: this.uptime() }
+    this.data.seenAt = this.anchor.wall
   }
 
   /** Loads the remembered account and entitlement; the first heartbeat runs in the background. */
   async init(): Promise<void> {
     this.data = { ...this.data, ...(await this.load()) }
+    this.anchor.wall = Math.max(this.anchor.wall, this.data.seenAt) // a clock behind that: time goes on from there
     if (!this.data.installId) {
       this.data.installId = randomUUID()
       await this.save()
@@ -284,7 +309,7 @@ export class CloudService {
     const state = deriveState({
       signedIn: !!this.data.account,
       claims: this.claims,
-      now,
+      now: this.leaseNow(),
       // A follower never hears from the cloud: an entitlement that ran out locks it until the desktop hands over a new one.
       online: this.online && !this.opts.follower,
       offline: this.offline,
@@ -292,7 +317,7 @@ export class CloudService {
     })
     // Running on the offline certificate: it says how long.
     const cert = holdsOffline(this.offline, now) ? this.offline : null
-    const until = this.claims && this.claims.exp * 1000 > now ? this.claims : (cert ?? this.claims)
+    const until = this.claims && this.claims.exp * 1000 > this.leaseNow() ? this.claims : (cert ?? this.claims)
     return {
       enforced: this.opts.enforced,
       allowed: !this.opts.enforced || USABLE_STATES.includes(state),
@@ -385,7 +410,7 @@ export class CloudService {
   /** The entitlement a follower core (Remote-SSH, Dev Container) takes over — none while it isn't valid. */
   entitlement(): Handover | null {
     const { entitlement, account } = this.data
-    return entitlement && account && this.claims?.active && this.claims.exp * 1000 > this.now() ? this.handover(entitlement, account) : null
+    return entitlement && account && this.claims?.active && this.claims.exp * 1000 > this.leaseNow() ? this.handover(entitlement, account) : null
   }
 
   /** What a follower gets: the token, the account — and the revoked key ids, so it stops trusting them too (it never asks the cloud). */
@@ -455,6 +480,7 @@ export class CloudService {
     if (!lease && (this.data.leased || this.opts.leasesOnly)) throw coded('lease-required', 'This core runs on follower leases from Mindeck Cloud only')
     this.data = { ...this.data, account, entitlement: token, license: null, ...(lease ? { leased: true } : { adoptedAt: this.now() }) }
     this.claims = this.followerClaims(claims)
+    this.anchorNow()
     this.error = null
     await this.save()
     this.emit()
@@ -503,13 +529,18 @@ export class CloudService {
 
   /** Runs every 10 s: renews the entitlement when it is due, else re-checks the state. */
   async tick(): Promise<void> {
+    const now = this.leaseNow()
+    if (this.claims?.plan === 'trial' && now - this.data.seenAt >= SEEN_MS) {
+      this.data.seenAt = now
+      await this.save().catch((err) => console.warn('[cloud] could not keep the time seen:', err))
+    }
     if (this.data.account && this.due()) await this.beat()
     else this.emit()
   }
 
   private due(): boolean {
-    const now = this.now()
-    const rested = now - this.lastAttempt >= RETRY_MS
+    const now = this.leaseNow()
+    const rested = Math.abs(now - this.lastAttempt) >= RETRY_MS // a clock that was ahead must not stop the retries
     const c = this.claims
     if (!c || !c.active) return rested
     if (c.plan === 'lifetime') return rested && now - this.lastSuccess >= LIFETIME_REFRESH_MS
@@ -519,7 +550,7 @@ export class CloudService {
 
   private beat(): Promise<void> {
     this.beating ??= (async () => {
-      this.lastAttempt = this.now()
+      this.lastAttempt = this.leaseNow()
       try {
         await this.ensureMeta()
         await this.checkRevocations()
@@ -531,6 +562,7 @@ export class CloudService {
           const claims = this.verify(res.entitlement.token)
           if (!claims) throw coded('bad-entitlement', 'Mindeck Cloud sent an entitlement this core cannot verify')
           this.claims = claims
+          this.anchorNow()
           this.data.entitlement = res.entitlement.token
           if (claims.dev) this.data.deviceId = claims.dev
           this.data.accountId ??= claims.sub

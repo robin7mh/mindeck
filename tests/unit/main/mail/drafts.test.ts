@@ -144,4 +144,19 @@ describe('MailContacts', () => {
     await locked.record([{ address: 'new@example.org' }], 3)
     expect(locked.suggest('', [], own).map((c) => c.address)).toEqual(['keep@example.org', 'new@example.org'])
   })
+
+  it('a draft thrown away while it is being saved stays away — also after a restart', async () => {
+    for (let i = 0; i < 20; i++) {
+      const store = new DraftStore(join(dir, 'race'))
+      await store.load()
+      const draft = { id: store.newId(), text: 'x'.repeat(50_000), attachments: [], references: [] } as unknown as StoredDraft
+      const saves = [store.save(draft), store.addFile(draft.id, 'a.txt', 'text/plain', Buffer.from('a')), store.save({ ...draft, text: 'y' })]
+      const gone = store.remove(draft.id)
+      await Promise.all([...saves, gone])
+      const again = new DraftStore(join(dir, 'race'))
+      await again.load()
+      expect(again.list()).toEqual([])
+      expect(await readdir(join(dir, 'race'))).toEqual([])
+    }
+  })
 })

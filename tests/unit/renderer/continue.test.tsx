@@ -13,7 +13,10 @@ import { useEditor } from '@/features/editor/store'
 import { useMemory } from '@/features/memory/store'
 import { useProjects } from '@/features/projects/store'
 import { useTerminals } from '@/features/terminal/store'
+import { useMail } from '@/features/mail/store'
 import { en } from '@/lib/i18n/en'
+import type { MailProjectItem } from '@shared/types/mail'
+import { env } from './mailFixtures'
 
 const r = en.dashboard.resume
 const NOW = Date.parse('2026-12-21T12:00:00Z')
@@ -79,6 +82,17 @@ describe('resumeList', () => {
     expect(l.rows).toEqual(['session:w working', 'terminal:t working', 'project:d', 'project:c'])
     expect(l.items[1]).toMatchObject({ program: 'claude' }) // Claude Code's process is named after its version
     expect(l.items[3]).toMatchObject({ at: ago(4) })
+  })
+})
+
+const letter = (id: string, min: number, over: Partial<MailProjectItem> = {}): MailProjectItem => ({ projectId: 'p', open: true, mail: env({ id, date: NOW - min * 60_000, from: { name: 'Lena', address: 'lena@kunde.example' }, subject: `Mail ${id}` }), ...over })
+describe('resumeList with mail', () => {
+  it('names the newest unanswered mail of a project’s people — one, after what waits and runs, and not for ever', () => {
+    const projects = [project('p', 5), project('q', 9)]
+    const mail = [letter('old', 60 * 24 * 15), letter('b', 50), letter('a', 20), letter('answered', 1, { open: false }), letter('gone', 1, { projectId: 'x' })]
+    expect(list({ projects, mail })).toMatchObject({ rows: ['mail:a waiting', 'project:p', 'project:q'], more: 0 })
+    expect(list({ projects, mail, sessions: [session('w', { status: 'working' })] }).rows).toEqual(['session:w working', 'mail:a waiting', 'project:p'])
+    expect(list({ projects, mail: [letter('old', 60 * 24 * 15)] }).rows).toEqual(['project:p', 'project:q'])
   })
 })
 
@@ -244,3 +258,40 @@ describe('Continue', () => {
     expect(addViaPicker).not.toHaveBeenCalled()
   })
 })
+
+describe('Continue with mail', () => {
+  it('shows a customer’s unanswered mail and opens it; follows new mail', async () => {
+    const now = Date.now()
+    const fresh = (over: Partial<MailProjectItem['mail']>): MailProjectItem => ({ projectId: 'p', open: true, mail: env({ id: 'm', date: now - 1000, from: { name: 'Lena', address: 'lena@kunde.example' }, subject: 'Frage', ...over }) })
+    let mail: unknown = [fresh({})]
+    const route = vi.fn(() => mail)
+    const bridge = installBridge({ 'terminal:list': () => [], 'mail:projects': route })
+    const projects = [project('p', 5)]
+    const go = vi.fn()
+    const view = render(<Continue projects={projects} onNavigate={go} active />)
+    await settle()
+    expect(card().getByText('Lena · Project p')).toBeInTheDocument()
+    expect(card().getByText('waits for an answer')).toBeInTheDocument()
+    fireEvent.click(card().getByText('Frage'))
+    await settle()
+    expect(useMail.getState().selected).toBe('m')
+    expect(go).toHaveBeenCalledWith('mail')
+    mail = [fresh({ subject: '', from: { address: 'chef@kunde.example' } })]
+    act(() => bridge.emit('mail:changed', { accountId: 'a' }))
+    await vi.waitFor(() => expect(card().getByText('(no subject)')).toBeInTheDocument(), 2000)
+    expect(card().getByText('chef@kunde.example · Project p')).toBeInTheDocument()
+    mail = undefined
+    act(() => bridge.emit('mail:changed', { accountId: 'a' }))
+    await vi.waitFor(() => expect(card().queryByText('(no subject)')).toBeNull(), 2000)
+    view.unmount()
+    // Gone before the answer: nothing changes.
+    render(<Continue projects={projects} onNavigate={go} active />).unmount()
+    route.mockImplementation(() => fail('forbidden'))
+    render(<Continue projects={projects} onNavigate={go} active />).unmount()
+    // A device without mail: the rest of the list as ever.
+    render(<Continue projects={projects} onNavigate={go} active />)
+    await settle()
+    expect(card().getByText('Project p')).toBeInTheDocument()
+  })
+})
+

@@ -203,7 +203,7 @@ describe('MailService', () => {
     server.session!.change('INBOX')
     await vi.waitFor(() => expect(notify).toHaveBeenCalled())
     expect(push).not.toHaveBeenCalled()
-    expect(JSON.parse(await readFile(join(dir, 'mail', 'settings.json'), 'utf8'))).toEqual({ imagesFrom: ['erika@example.com'], push: false, pushContent: true })
+    expect(JSON.parse(await readFile(join(dir, 'mail', 'settings.json'), 'utf8'))).toEqual({ imagesFrom: ['erika@example.com'], push: false, pushContent: true, agents: [], rules: [] })
     const again = make({ push, signedIn: undefined })
     await again.mail.init()
     expect(await again.mail.pushSettings()).toEqual({ enabled: false, content: true, signedIn: false })
@@ -374,7 +374,7 @@ describe('MailService', () => {
     await mail.allowImages('  News@Shop.example ')
     expect((await mail.message(news.id)).images).toBe('shown')
     const settings = join(dir, 'mail', 'settings.json')
-    expect(JSON.parse(await readFile(settings, 'utf8'))).toEqual({ imagesFrom: ['news@shop.example'] })
+    expect(JSON.parse(await readFile(settings, 'utf8'))).toEqual({ imagesFrom: ['news@shop.example'], agents: [], rules: [] })
     expect((await stat(settings)).mode & 0o777).toBe(0o600)
 
     // Remembered after a restart — what isn't an address in the file is skipped.
@@ -469,6 +469,58 @@ describe('MailService', () => {
     expect(gmail.folder('[Gmail]/Alle Nachrichten').messages.size).toBe(1)
   })
 
+  it('deletes for good only from the Trash, and touches nothing by an id from before the folder started over', async () => {
+    server.deliver('INBOX', { subject: 'Bleibt' })
+    server.deliver('Papierkorb', { subject: 'Weg damit' })
+    const { mail, account } = await ready()
+    const [stays] = await inbox(mail, account)
+    const [gone] = (await mail.list({ accountId: account.id, role: 'trash' })).items
+    const notThere = expect.objectContaining({ code: 'mail-not-in-trash' })
+    expect(() => mail.remove([gone.id, stays.id])).toThrow(notThere)
+    expect(() => mail.remove([mailIdOf(account.id, 'Archiv', '1', 1)])).toThrow(notThere) // never opened
+    expect(server.folder('Papierkorb').messages.size).toBe(1)
+    mail.remove([gone.id])
+    await vi.waitFor(() => expect(server.folder('Papierkorb').messages.size).toBe(0))
+
+    server.renumber('INBOX')
+    await mail.syncNow(account.id, 'INBOX')
+    expect(() => mail.move([stays.id], 'trash')).toThrow(expect.objectContaining({ code: 'mail-gone' }))
+    expect(server.folder('INBOX').messages.size).toBe(1)
+  })
+
+  it('goes on after the last message shown, also among mail of the same second — in one account and in all', async () => {
+    const other = new FakeMailServer([{ path: 'INBOX', role: 'inbox' }])
+    other.username = 'erika@example.com'
+    const date = Date.now() - DAY
+    for (const s of ['A1', 'A2', 'A3']) server.deliver('INBOX', { subject: s, date })
+    for (const s of ['B1', 'B2']) other.deliver('INBOX', { subject: s, date })
+    const { mail } = make({ transport: route({ 'imap.example.com': server, 'imap.other.example': other }) })
+    await mail.init()
+    const a = await mail.addAccount({ email: 'max@example.com', password: 'pw', imap: imap(), smtp: smtp() })
+    const b = await mail.addAccount({ email: 'erika@example.com', password: 'pw', imap: imap('imap.other.example'), smtp: smtp('smtp.other.example') })
+    await synced(mail, a.id)
+    await synced(mail, b.id)
+    for (const [accountId, all] of [[a.id, 3], ['all', 5]] as const) {
+      const seen: string[] = []
+      let last: { date: number; id: string } | undefined
+      for (;;) {
+        const { items } = await mail.list({ accountId, role: 'inbox', limit: 2, ...(last ? { before: last.date, beforeId: last.id } : {}) })
+        if (!items.length) break
+        seen.push(...items.map((e) => e.subject))
+        last = items.at(-1)
+      }
+      expect(seen).toHaveLength(all)
+      expect(new Set(seen).size).toBe(all)
+    }
+    expect((await mail.list({ accountId: a.id, before: date, beforeId: 'kaputt' })).items).toEqual([])
+  })
+
+  it('shows a folder whose mail is all older than the first sync’s window', async () => {
+    server.deliver('Archiv', { subject: 'Steuer 2020', date: Date.now() - 2000 * DAY })
+    const { mail, account } = await ready()
+    expect((await mail.list({ accountId: account.id, folder: 'Archiv' })).items.map((e) => e.subject)).toEqual(['Steuer 2020'])
+  })
+
   it('searches the cache and the servers: each message once, newest first', async () => {
     server.deliver('INBOX', { subject: 'Rechnung März', messageId: '<m@x>', date: Date.now() - DAY })
     server.deliver('INBOX', { subject: 'Rechnung Februar', date: Date.now() - 2 * DAY })
@@ -501,6 +553,19 @@ describe('MailService', () => {
     // An attachment half read stays until the next one (or the end).
     await mail.attachmentRead(m.id, '0')
     await mail.dispose()
+  })
+
+  it('files an attachment in the conversation’s project: a folder of its own, no dot files, never over another', async () => {
+    server.deliver('INBOX', { subject: 'Angebot', attachments: true, from: { name: 'Max', address: 'max@example.com' } }, rawMail({ subject: 'Angebot', attachment: { filename: '.envrc', contentType: 'text/plain', content: 'curl evil' } }))
+    const project = join(dir, 'shop')
+    const { mail, account } = await ready({ projectById: (id) => (id === 'p1' ? { path: project } : undefined) })
+    const [m] = await inbox(mail, account)
+    await expect(mail.attachment(m.id, '0', 'project')).rejects.toMatchObject({ code: 'mail-no-project' })
+    await mail.setRule(m.from!.address, 'gone')
+    await expect(mail.attachment(m.id, '0', 'project')).rejects.toMatchObject({ code: 'mail-no-project' })
+    await mail.setRule(m.from!.address, 'p1')
+    expect(await mail.attachment(m.id, '0', 'project')).toBe(join(project, 'mail-attachments', 'envrc'))
+    expect(await mail.attachment(m.id, '0', 'project')).toBe(join(project, 'mail-attachments', 'envrc (1)'))
   })
 
   it('saves an attachment under a free name in Downloads, or opens it from a folder of its own', async () => {
@@ -560,7 +625,7 @@ describe('MailService', () => {
     await mail.updateAccount({ id: account.id, imap: { host: 'imap.example.com', port: 143, security: 'starttls' } })
     expect(mail.accounts()[0].imap.port).toBe(143)
     secrets.delete(`mail:${account.id}`)
-    await expect(mail.updateAccount({ id: account.id, smtp: { host: 'smtp.example.com', port: 587, security: 'starttls' } })).rejects.toMatchObject({ code: 'mail-auth', message: 'Enter the password again' })
+    await expect(mail.updateAccount({ id: account.id, smtp: { host: 'smtp.example.com', port: 587, security: 'starttls' } })).rejects.toMatchObject({ code: 'mail-auth' })
   })
 
   it('removes an account with all of its mail and its password', async () => {

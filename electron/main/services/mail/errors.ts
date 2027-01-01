@@ -8,11 +8,17 @@ export type MailFailure =
   | 'mail-no-folder'
   | 'mail-exists'
   | 'mail-not-found'
+  | 'mail-no-project'
   | 'mail-unavailable'
   | 'mail-no-recipient'
   | 'mail-sent-already'
   | 'mail-draft-gone'
   | 'mail-file'
+  | 'mail-unknown'
+  | 'mail-not-in-trash'
+  | 'mail-signin-cancelled'
+  | 'mail-other-account'
+  | 'mail-no-vault'
 
 export function mailError(code: MailFailure, message: string): Error {
   return Object.assign(new Error(message), { code })
@@ -47,9 +53,13 @@ export function classify(raw: unknown): { code: MailErrorCode; message: string }
   const words = wordsOf(err)
   const text = words.toLowerCase()
   const message = words || code || 'Unknown error'
+  // Ours already (a sign-in that no longer counts, a mail nobody knows the fate of).
+  if (code.startsWith('mail-')) return { code: code as MailErrorCode, message }
+  // Microsoft 365: SMTP turned off for the mailbox or the organisation (5.7.139); IMAP off ("authenticated but not connected").
+  if (/smtpclientauth\w* is disabled|5\.7\.139/.test(text)) return { code: 'mail-smtp-off', message }
   // Gmail, Yahoo, iCloud: "Application-specific password required" (Gmail's SMTP: 534 5.7.9).
   if (/application-specific password|app password|5\.7\.9/.test(text)) return { code: 'mail-app-password', message }
-  if (/not enabled for imap|imap (access )?(is )?disabled|imap.*not (enabled|activated)/.test(text)) return { code: 'mail-imap-off', message }
+  if (/not enabled for imap|imap (access )?(is )?disabled|imap.*not (enabled|activated)|authenticated but not connected/.test(text)) return { code: 'mail-imap-off', message }
   if (/basicauthblocked|basic auth(entication)? (is )?(disabled|blocked)|use oauth|xoauth2 required/.test(text)) return { code: 'mail-oauth', message }
   if (err.authenticationFailed === true || code === 'EAUTH' || code === 'AUTHENTICATIONFAILED') return { code: 'mail-auth', message }
   if (err.tlsFailed === true || /^(CERT_|ERR_TLS|ERR_SSL|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_|HOSTNAME_MISMATCH|ERR_TLS_CERT)/.test(code) || code === 'ETLS') return { code: 'mail-tls', message }

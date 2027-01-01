@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { errorMessage, ipc, isDesktop, onEvent } from '@shared/ipc/client'
 import type { UpdateStatus } from '@shared/types/server'
+import { useEditor } from '@/features/editor/store'
+import { getT } from '@/lib/i18n'
 
 interface UpdateState {
   status: UpdateStatus | null
@@ -34,7 +36,10 @@ export const useUpdate = create<UpdateState>((set) => ({
   },
 
   install: async () => {
+    // On Windows and Linux the update starts at once: nothing unsaved may be open then.
+    if (useEditor.getState().tabs.some((t) => t.dirty)) return set({ error: getT().update.unsaved })
     try {
+      set({ error: null })
       await ipc('update:install')
     } catch (err) {
       set({ error: errorMessage(err) })

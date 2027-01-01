@@ -219,7 +219,7 @@ export function AgentsView({ onOpenNote, onOpenSettings }: { onOpenNote: (path: 
         </aside>
       )}
 
-      {ag.dialog && <NewChatDialog prompt={ag.dialog.prompt} onOpenSettings={onOpenSettings} />}
+      {ag.dialog && <NewChatDialog prompt={ag.dialog.prompt} project={ag.dialog.projectId} onOpenSettings={onOpenSettings} />}
       <DiffModal />
     </Panel>
   )

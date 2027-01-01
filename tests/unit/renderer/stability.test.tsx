@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ErrorInfo } from 'react'
+import { useSession } from '@/features/session/store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBridge, settle, choose } from './bridge'
 import { AppBoundary, installErrorReporting, ModuleBoundary, reportError } from '@/components/shell/ErrorBoundary'
@@ -206,6 +207,21 @@ describe('Settings → the desktop app (General, About)', () => {
     await settle()
     expect(writeText).toHaveBeenCalledWith('Mindeck 1.0')
     expect(screen.getByRole('button', { name: /Copied/ })).toBeInTheDocument()
+    // Report a problem: the diagnostics on the clipboard, a mail to support with the version and the questions.
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    await settle()
+    expect(writeText).toHaveBeenCalledTimes(2)
+    const mail = new URL(String(open.mock.calls[0][0]))
+    expect(mail.pathname).toBe('support@mindeck.de')
+    expect(mail.searchParams.get('subject')).toMatch(/^Problem with Mindeck/)
+    expect(mail.searchParams.get('body')).toContain('What happened')
+    act(() => useSession.setState({ info: { version: '1.2.0', mode: 'desktop', hostname: 'mac', platform: 'darwin' } as never }))
+    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    await settle()
+    expect(new URL(String(open.mock.calls[1][0])).searchParams.get('subject')).toBe('Problem with Mindeck 1.2.0')
+    open.mockRestore()
+    act(() => useSession.setState({ info: undefined }))
   })
 
   it('macOS: explains the background instead; a logs folder no file manager opens is named; other failures stay quiet', async () => {

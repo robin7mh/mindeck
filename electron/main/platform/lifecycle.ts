@@ -63,6 +63,8 @@ const EN = {
   },
   closeDetail: 'Mindeck can keep running in the background — open it again from the tray icon. Quitting ends them.',
   quitDetail: 'Quitting Mindeck ends them.',
+  updateDetail: 'Restarting to update ends them. The update also installs the next time you quit Mindeck.',
+  update: 'Restart and update',
   keepRunning: 'Keep running in background',
   quit: 'Quit Mindeck',
   cancel: 'Cancel',
@@ -74,7 +76,10 @@ const EN = {
   reload: 'Reload',
   hangTitle: 'Mindeck’s window is not responding',
   hangDetail: 'You can wait for it, or reload the window (agents and terminals keep running).',
-  wait: 'Wait'
+  wait: 'Wait',
+  unsaved: 'You have unsaved changes in the editor or in your notes.',
+  unsavedDetail: 'Close anyway and lose them?',
+  discard: 'Discard changes'
 }
 
 const DE: typeof EN = {
@@ -84,6 +89,8 @@ const DE: typeof EN = {
   },
   closeDetail: 'Mindeck kann im Hintergrund weiterlaufen – über das Symbol im Infobereich öffnest du es wieder. Beenden beendet sie.',
   quitDetail: 'Wenn du Mindeck beendest, werden sie beendet.',
+  updateDetail: 'Der Neustart für das Update beendet sie. Es wird sonst installiert, wenn du Mindeck das nächste Mal beendest.',
+  update: 'Neu starten und aktualisieren',
   keepRunning: 'Im Hintergrund weiterlaufen',
   quit: 'Mindeck beenden',
   cancel: 'Abbrechen',
@@ -95,7 +102,10 @@ const DE: typeof EN = {
   reload: 'Neu laden',
   hangTitle: 'Das Mindeck-Fenster reagiert nicht',
   hangDetail: 'Du kannst warten oder das Fenster neu laden (Agenten und Terminals laufen weiter).',
-  wait: 'Warten'
+  wait: 'Warten',
+  unsaved: 'Im Editor oder in deinen Notizen gibt es ungespeicherte Änderungen.',
+  unsavedDetail: 'Trotzdem schließen? Dann gehen sie verloren.',
+  discard: 'Änderungen verwerfen'
 }
 
 export type LifecycleLabels = typeof EN
@@ -207,6 +217,27 @@ export class DesktopLifecycle {
     } finally {
       this.asking = false
     }
+  }
+
+  /**
+   * Restarting into an update: ask while work runs — before the updater starts (on Windows and
+   * Linux it replaces the app at once; a quit cancelled after that would come too late).
+   */
+  async mayRestart(): Promise<boolean> {
+    const running = this.busy()
+    if (running) {
+      if (this.asking) return false
+      this.asking = true
+      const l = this.labels()
+      try {
+        const { response } = await this.deps.ask({ type: 'warning', message: l.running(running), detail: l.updateDetail, buttons: [l.update, l.cancel], defaultId: 1, cancelId: 1 })
+        if (response !== 0) return false
+      } finally {
+        this.asking = false
+      }
+    }
+    this.quitting = true
+    return true
   }
 
   /** The quit did not happen after all (the editor's unsaved changes kept a window open). */

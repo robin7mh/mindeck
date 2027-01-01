@@ -24,6 +24,8 @@ const ID = /^[0-9a-f-]{36}$/
  */
 export class DraftStore {
   private drafts = new Map<string, StoredDraft>()
+  /** What goes on in each draft's folder right now. */
+  private readonly turns = new Map<string, Promise<void>>()
 
   constructor(private readonly dir: string) {}
 
@@ -58,15 +60,20 @@ export class DraftStore {
 
   async save(draft: StoredDraft): Promise<void> {
     this.drafts.set(draft.id, draft)
-    await mkdir(join(this.folder(draft.id), 'files'), { recursive: true, mode: 0o700 })
-    await writeAtomic(join(this.folder(draft.id), 'draft.json'), JSON.stringify(draft), 0o600)
+    await this.inTurn(draft.id, async () => {
+      if (!this.drafts.has(draft.id)) return // thrown away or sent meanwhile: it must not come back
+      await mkdir(join(this.folder(draft.id), 'files'), { recursive: true, mode: 0o700 })
+      await writeAtomic(join(this.folder(draft.id), 'draft.json'), JSON.stringify(draft), 0o600)
+    })
   }
 
   /** A file kept with the draft (not yet in its list: the caller adds it and saves). */
   async addFile(id: string, filename: string, contentType: string, content: Buffer): Promise<MailDraftAttachment> {
     const attachment: MailDraftAttachment = { id: randomUUID(), filename, contentType, size: content.length }
-    await mkdir(join(this.folder(id), 'files'), { recursive: true, mode: 0o700 })
-    await writeFile(join(this.folder(id), 'files', attachment.id), content, { mode: 0o600 })
+    await this.inTurn(id, async () => {
+      await mkdir(join(this.folder(id), 'files'), { recursive: true, mode: 0o700 })
+      await writeFile(join(this.folder(id), 'files', attachment.id), content, { mode: 0o600 })
+    })
     return attachment
   }
 
@@ -83,6 +90,17 @@ export class DraftStore {
 
   async remove(id: string): Promise<void> {
     this.drafts.delete(id)
-    await rm(this.folder(id), { recursive: true, force: true })
+    await this.inTurn(id, () => rm(this.folder(id), { recursive: true, force: true }))
+  }
+
+  /** What touches a draft's folder happens one after the other: nothing is written while the folder goes. */
+  private inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const turn = (this.turns.get(id) ?? Promise.resolve()).then(work)
+    // Done or failed: the next one runs either way.
+    const over = () => {}
+    const settled = turn.then(over, over)
+    this.turns.set(id, settled)
+    void settled.then(() => this.turns.get(id) === settled && this.turns.delete(id))
+    return turn
   }
 }

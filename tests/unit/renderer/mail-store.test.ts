@@ -196,7 +196,7 @@ describe('useMail', () => {
 
     useMail.setState({ items: [env({ id: '2', date: 500 })], more: true })
     const more = useMail.getState().loadMore()
-    expect(list).toHaveBeenLastCalledWith({ accountId: 'all', role: 'inbox', before: 500, limit: 50 })
+    expect(list).toHaveBeenLastCalledWith({ accountId: 'all', role: 'inbox', before: 500, beforeId: '2', limit: 50 })
     answers[4].resolve({ items: [env({ id: '2' }), env({ id: '3' })], more: false })
     await more
     expect(useMail.getState()).toMatchObject({ items: [{ id: '2' }, { id: '3' }], more: false, loading: false })
@@ -222,6 +222,44 @@ describe('useMail', () => {
     expect(useMail.getState().error).toBeUndefined()
     answers[9].resolve({ items: [], more: false })
     await newer
+  })
+
+  it('keeps what was loaded beyond the core’s 200 when the list loads again', async () => {
+    const mails = (n: number, from = 0) => Array.from({ length: n }, (_, i) => env({ id: String(from + i), date: 10_000 - from - i }))
+    const list = vi.fn((_: { limit: number }) => ({ items: mails(200), more: true }))
+    installBridge({ 'mail:list': list })
+    useMail.setState({ accounts: [account({ id: 'a' })], items: mails(260) })
+    await useMail.getState().load()
+    expect(list).toHaveBeenLastCalledWith({ accountId: 'all', role: 'inbox', limit: 200 })
+    expect(useMail.getState().items).toHaveLength(260)
+    list.mockReturnValueOnce({ items: mails(3), more: false })
+    await useMail.getState().load()
+    expect(useMail.getState().items).toHaveLength(3)
+  })
+
+  it('deletes: into the Trash — from there for good, once asked', async () => {
+    const move = vi.fn()
+    const remove = vi.fn()
+    installBridge({ 'mail:move': move, 'mail:delete': remove, 'mail:list': () => ({ items: [], more: false }) })
+    useMail.setState({ accounts: [account({ id: 'a' })], folders: { a: [inboxOf('a'), folder('a', 'Papierkorb', { role: 'trash' })] }, items: [env({ id: '1', accountId: 'a', folder: 'INBOX' }), env({ id: '2', accountId: 'a', folder: 'Papierkorb' })] })
+    useMail.getState().trash('1')
+    await settle()
+    expect(move).toHaveBeenCalledWith({ ids: ['1'], to: 'trash' })
+    useMail.getState().trash('2')
+    expect(useMail.getState().deleting).toBe('2')
+    expect(remove).not.toHaveBeenCalled()
+    await useMail.getState().remove('2')
+    expect(remove).toHaveBeenCalledWith({ ids: ['2'] })
+    expect(useMail.getState()).toMatchObject({ deleting: undefined, items: [] })
+    // A hit of a search, and one not listed at all.
+    useMail.setState({ results: [env({ id: '3', accountId: 'a', folder: 'Papierkorb' })] })
+    useMail.getState().trash('3')
+    expect(useMail.getState().deleting).toBe('3')
+    useMail.getState().select('4')
+    expect(useMail.getState().deleting).toBeUndefined()
+    useMail.getState().trash('4')
+    await settle()
+    expect(move).toHaveBeenLastCalledWith({ ids: ['4'], to: 'trash' })
   })
 
   it('chooses a box and selects a message (out of the setup)', async () => {
@@ -350,8 +388,7 @@ describe('useMail: writing', () => {
 
   it('follows mail on its way: shown, updated, undone, opened again or dismissed', async () => {
     installBridge({
-      'mail:undoSend': ({ id }: { id: string }) => (id === 'late' ? fail('too late', 'mail-sent-already') : id === 'odd' ? fail('?') : draft(id)),
-      'mail:saveDraft': ({ id }: { id: string }) => (id === 'gone' ? fail('gone', 'mail-draft-gone') : draft(id))
+      'mail:undoSend': ({ id }: { id: string }) => (id === 'late' ? fail('too late', 'mail-sent-already') : id === 'odd' ? fail('?') : id === 'gone' ? fail('gone', 'mail-draft-gone') : draft(id))
     })
     const s = () => useMail.getState()
     s().track(out('x'))

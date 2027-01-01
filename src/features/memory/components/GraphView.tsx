@@ -389,7 +389,7 @@ export function GraphView({ graph, style, folderSlots, activeId, onOpen, onOpenG
       )}
 
       {legend.length > 0 && (
-        <div className="pointer-events-none absolute bottom-3 left-3 max-h-[45%] space-y-1.5 overflow-hidden rounded-lg border border-hud/45 bg-panel/90 px-3 py-2.5 shadow-panel">
+        <div className="pointer-events-none absolute bottom-3 left-3 max-h-[45%] pane-max-sm:hidden pane-short:hidden space-y-1.5 overflow-hidden rounded-lg border border-hud/45 bg-panel/90 px-3 py-2.5 shadow-panel">
           {legend.map(([folder, slot]) => (
             <div key={folder || '.'} className="flex items-center gap-2">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: slotColor(slot) }} />

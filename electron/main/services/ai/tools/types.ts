@@ -31,6 +31,8 @@ export interface ToolDefinition<I = unknown> {
   risk: ToolRisk
   /** Shows what a terminal printed: a paired device needs remote shells for it, as for `terminal:data`. */
   shell?: boolean
+  /** The user's mail: a paired device needs the admin role for it, as for the `mail:*` channels. */
+  mail?: boolean
   schema: z.ZodType<I>
   /** JSON Schema sent to the model (generated from `schema`). */
   inputSchema?: Record<string, unknown>

@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { ShieldAlert, TerminalSquare, PencilLine, Check, CheckCheck, X, AlertTriangle } from 'lucide-react'
+import { Mail, ShieldAlert, TerminalSquare, PencilLine, Check, CheckCheck, X, AlertTriangle } from 'lucide-react'
 import type { ApprovalDecision, PermissionRequest } from '@shared/types/ai'
 import { TechLabel } from '@/components/ui/TechLabel'
 import { cn } from '@/lib/cn'
@@ -52,7 +52,9 @@ export function ApprovalCard({
   const t = useT()
   const [expanded, setExpanded] = useState(false)
   const execute = request.risk === 'execute'
-  const Icon = execute ? TerminalSquare : PencilLine
+  // Sending a mail is asked like a command (every time), but it is none.
+  const sends = /(^|__)mail_send$/.test(request.toolName)
+  const Icon = sends ? Mail : execute ? TerminalSquare : PencilLine
   const short = compact && !expanded ? preview(request.summary) : null
   const invisible = countInvisible(request.summary)
   const toggle = 'mt-1 font-sans text-[11px] text-cyan hover:underline'
@@ -69,7 +71,7 @@ export function ApprovalCard({
       <div className="flex items-center gap-2">
         <ShieldAlert size={14} className="shrink-0 text-amber" />
         <TechLabel className="text-text-secondary">
-          {t.agents.wantsTo(request.agentName, execute)}
+          {sends ? t.agents.wantsToSend(request.agentName) : t.agents.wantsTo(request.agentName, execute)}
         </TechLabel>
       </div>
       <div className="mt-2 flex items-start gap-2">
@@ -82,7 +84,7 @@ export function ApprovalCard({
           </p>
           {short !== null && (
             <button type="button" onClick={() => setExpanded(true)} className={toggle}>
-              {t.agents.showWhole(execute, request.summary.length - short.length)}
+              {t.agents.showWhole(execute && !sends, request.summary.length - short.length)}
             </button>
           )}
           {compact && expanded && (

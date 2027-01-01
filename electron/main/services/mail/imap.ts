@@ -2,6 +2,7 @@ import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageAddre
 import type { ConnectionOptions } from 'node:tls'
 import nodemailer from 'nodemailer'
 import type { MailAddress, MailFolderRole, MailServer } from '@shared/types/mail'
+import { mailError } from './errors'
 import type { FolderState, MailCredentials, MailQuery, MailSession, MailTransport, RemoteEnvelope, RemoteFolder, SmtpEnvelope } from './types'
 
 const ROLES: Record<string, MailFolderRole> = {
@@ -225,6 +226,15 @@ export class ImapSession implements MailSession {
     await this.client.mailboxOpen(path)
   }
 
+  ping(): Promise<void> {
+    return this.client.noop()
+  }
+
+  abort(err: Error): void {
+    this.lastError = err
+    this.client.close()
+  }
+
   async close(): Promise<void> {
     try {
       await this.client.logout()
@@ -248,7 +258,7 @@ export function createImapTransport(opts: { tls?: ConnectionOptions } = {}): Mai
         doSTARTTLS: server.security === 'starttls' ? true : undefined,
         servername: server.host,
         tls: { ...opts.tls, rejectUnauthorized: true },
-        auth: { user: credentials.username, pass: credentials.password },
+        auth: credentials.accessToken === undefined ? { user: credentials.username, pass: credentials.password } : { user: credentials.username, accessToken: credentials.accessToken },
         logger: false,
         clientInfo: { name: 'Mindeck' },
         // IDLE again every few minutes — servers drop it after ~30 (RFC 2177).
@@ -272,23 +282,34 @@ export function createImapTransport(opts: { tls?: ConnectionOptions } = {}): Mai
     },
 
     async send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<void> {
-      const transport = smtp(server, credentials)
+      let handedOver = false
+      const transport = smtp(server, credentials, () => (handedOver = true))
       try {
         await transport.sendMail({ envelope: { from: envelope.from, to: envelope.to }, raw })
+      } catch (err) {
+        // Refused in the server's words: not sent. No answer after all of it went over: nobody knows.
+        if (handedOver && (err as { responseCode?: unknown }).responseCode === undefined) throw mailError('mail-unknown', (err as Error).message)
+        throw err
       } finally {
         transport.close()
       }
     }
   }
 
-  function smtp(server: MailServer, credentials: MailCredentials) {
+  /** `onHandedOver`: the whole message is with the server (nodemailer says so only in its log). */
+  function smtp(server: MailServer, credentials: MailCredentials, onHandedOver?: () => void) {
+    const quiet = (): void => {}
+    const info = (entry: { tnx?: string }): void => {
+      if (entry.tnx === 'message') onHandedOver?.()
+    }
     return nodemailer.createTransport({
+      logger: { level: quiet, trace: quiet, debug: quiet, info, warn: quiet, error: quiet, fatal: quiet },
       host: server.host,
       port: server.port,
       secure: server.security === 'tls',
       requireTLS: server.security === 'starttls',
       tls: { ...opts.tls, rejectUnauthorized: true, servername: server.host },
-      auth: { user: credentials.username, pass: credentials.password },
+      auth: credentials.accessToken === undefined ? { user: credentials.username, pass: credentials.password } : { type: 'OAuth2', user: credentials.username, accessToken: credentials.accessToken },
       connectionTimeout: TIMEOUTS.connectionTimeout,
       greetingTimeout: TIMEOUTS.greetingTimeout,
       // A large attachment over a slow line: minutes, not the default 10.

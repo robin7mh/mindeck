@@ -181,7 +181,8 @@ export class ToolsService {
       const list = await Promise.all(
         RUNTIMES.map(async (name): Promise<RuntimeInfo> => {
           const path = ctx.which(name)
-          if (!path) return { name, found: false }
+          // macOS: /usr/bin/git without Apple's developer tools only offers to install them.
+          if (!path || (this.platform === 'darwin' && path === '/usr/bin/git' && !(await ctx.ask('xcode-select', ['-p'])))) return { name, found: false }
           const version = versionOf(await ctx.ask(name, ['--version']))
           if (name !== 'npm') return { name, found: true, path, version }
           const prefix = await ctx.ask(name, ['prefix', '-g'])

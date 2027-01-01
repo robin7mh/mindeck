@@ -178,7 +178,7 @@ const mon = vi.hoisted(() => {
     },
     KeyCode: { F1: 59, KeyG: 37 },
     KeyMod: { WinCtrl: 256 },
-    languages: { getLanguages: () => [{ id: 'typescript', aliases: ['TypeScript', 'ts'] }, { id: 'bare' }] },
+    languages: { register: () => {}, setMonarchTokensProvider: () => {}, setLanguageConfiguration: () => {}, getLanguages: () => [{ id: 'typescript', aliases: ['TypeScript', 'ts'] }, { id: 'bare' }] },
     typescript: {
       typescriptDefaults: defaults(),
       javascriptDefaults: defaults(),

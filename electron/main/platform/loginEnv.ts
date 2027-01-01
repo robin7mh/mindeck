@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import { shellCommand } from '../services/terminal/TerminalService'
 
@@ -57,6 +58,18 @@ export function takeOver(env: NodeJS.ProcessEnv, vars: Record<string, string>): 
     changed.push(key)
   }
   return changed
+}
+
+/**
+ * ~/.local/bin on the PATH, last: Claude Code's installer puts `claude` there and adds the folder to
+ * ~/.zshrc — which Mindeck read before. Without this, a Claude Code installed from the setup would
+ * only be found after a restart. (Windows reads the PATH fresh, executables.ts.)
+ */
+export function withUserBin(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): void {
+  if (platform === 'win32') return
+  const dir = `${home}/.local/bin`
+  const dirs = (env.PATH ?? '').split(':').filter(Boolean)
+  if (!dirs.includes(dir)) env.PATH = [...dirs, dir].join(':')
 }
 
 /** Runs the shell; resolves with its stdout. */

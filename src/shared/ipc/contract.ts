@@ -25,6 +25,10 @@ import type {
   MailAccountInput,
   MailAccountStatus,
   MailAccountUpdate,
+  MailSignInRequest,
+  MailAgent,
+  MailProjectItem,
+  MailRule,
   MailAddress,
   MailAttachmentChunk,
   MailDiscovery,
@@ -659,24 +663,32 @@ export interface IpcChannels {
   'mail:discover': { request: { email: string }; response: MailDiscovery }
   /** Signs in once to check (IMAP and SMTP), then keeps the account and starts its sync. */
   'mail:addAccount': { request: MailAccountInput; response: MailAccount }
+  /** "Sign in with Google / Microsoft": opens the system's browser and answers once the user is done there. */
+  'mail:signIn': { request: MailSignInRequest; response: MailAccount }
+  'mail:cancelSignIn': { request: void; response: void }
   'mail:updateAccount': { request: MailAccountUpdate; response: MailAccount }
   /** The account, its password and everything cached of it. */
   'mail:removeAccount': { request: { id: string }; response: void }
   /** Sync now (connecting again first, if it was offline) — one account, or all. */
   'mail:sync': { request: { accountId?: string; folder?: string }; response: void }
   'mail:folders': { request: { accountId: string }; response: MailFolder[] }
-  /** A folder's messages, newest first, a page at a time; `accountId: 'all'` with a `role`: every account's (All Inboxes). */
-  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }; response: MailList }
+  /**
+   * A folder's messages, newest first, a page at a time (after `before`/`beforeId`: the last one shown);
+   * `accountId: 'all'` with a `role`: every account's (All Inboxes).
+   */
+  'mail:list': { request: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; beforeId?: string; limit?: number }; response: MailList }
   /** The conversation a message belongs to, oldest first. */
   'mail:thread': { request: { id: string }; response: MailEnvelope[] }
   /** One message, its HTML made safe; `images`: its remote images too (fetched by the core). */
   'mail:message': { request: { id: string; images?: boolean }; response: MailMessage }
   'mail:flag': { request: { ids: string[]; seen?: boolean; flagged?: boolean }; response: void }
   'mail:move': { request: { ids: string[]; to: MailMoveTarget }; response: void }
+  /** Messages in the Trash gone for good, on the server too. */
+  'mail:delete': { request: { ids: string[] }; response: void }
   /** In what is cached and on the servers; the newest first. */
   'mail:search': { request: { query: string; accountId?: string }; response: MailEnvelope[] }
   /** An attachment opened with its app, or saved to Downloads — returns the file's path. */
-  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' }; response: string }
+  'mail:attachment': { request: { id: string; part: string; action: 'open' | 'save' | 'project' }; response: string }
   /** An attachment for another device (the phone), piece by piece from `offset`. */
   'mail:attachmentRead': { request: { id: string; part: string; offset?: number }; response: MailAttachmentChunk }
   /** Remote images from this sender are shown from now on. */
@@ -684,6 +696,20 @@ export interface IpcChannels {
   /** Pushes for new mail to the phone (while Mindeck is in the background). */
   'mail:pushSettings': { request: void; response: MailPushSettings }
   'mail:setPushSettings': { request: { enabled?: boolean; content?: boolean }; response: MailPushSettings }
+  /** The agents that may read mail and write drafts (none until turned on, at the computer itself). */
+  'mail:agents': { request: void; response: MailAgent[] }
+  'mail:setAgent': { request: { agent: MailAgent; on: boolean }; response: MailAgent[] }
+  /** Whose mail belongs to which project (`from`: an address, or `@domain`; `projectId: null` takes the rule away). */
+  'mail:rules': { request: void; response: MailRule[] }
+  'mail:setRule': { request: { from: string; projectId: string | null }; response: MailRule[] }
+  /** The projects' conversations, newest first; which wait for an answer. */
+  'mail:projects': { request: { projectId?: string; limit?: number }; response: MailProjectItem[] }
+  /** The user's AI on a mail they read (no tools): the conversation in short, a reply as a draft. */
+  'mail:summary': { request: { id: string }; response: string }
+  'mail:draftReply': { request: { id: string; wish?: string }; response: MailDraft }
+  'mail:cancelAssist': { request: { id: string }; response: void }
+  /** The message as a note in the vault. */
+  'mail:note': { request: { id: string }; response: { path: string } }
   /**
    * A new draft: a new mail (from `accountId`, else the first account), a reply, reply to all or a
    * forward of `reply.id` (recipients, subject, quote, signature and — forwarded — attachments filled
@@ -692,8 +718,10 @@ export interface IpcChannels {
   'mail:compose': { request: { accountId?: string; reply?: { id: string; kind: 'reply' | 'replyAll' | 'forward' }; draft?: string }; response: MailDraft }
   /** Saved here at once, in the Drafts folder a moment later (at once with `close`). */
   'mail:saveDraft': { request: MailDraftUpdate; response: MailDraft }
-  /** A file for the draft, its bytes as base64. */
-  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string }; response: MailDraftAttachment }
+  /** A file for the draft, its bytes as base64 — or its last piece (`upload`: what the ones before it came as). */
+  'mail:attach': { request: { draftId: string; filename: string; contentType?: string; data: string; upload?: string }; response: MailDraftAttachment }
+  /** A piece of a file bigger than MAIL_CHUNK, from another device; in order, `upload` is the sender's own id for the file. */
+  'mail:attachPiece': { request: { draftId: string; upload: string; offset: number; data: string }; response: void }
   /** A file of this machine for the draft (dropped from Finder, Files or the editor). */
   'mail:attachFile': { request: { draftId: string; path: string }; response: MailDraftAttachment }
   /** The draft gone — here and in the Drafts folder. */
@@ -1172,6 +1200,8 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:accounts': 'admin',
   'mail:discover': 'desktop',
   'mail:addAccount': 'desktop',
+  'mail:signIn': 'desktop',
+  'mail:cancelSignIn': 'desktop',
   'mail:updateAccount': 'desktop',
   'mail:removeAccount': 'desktop',
   'mail:sync': 'admin',
@@ -1181,15 +1211,26 @@ export const CHANNEL_ACCESS: Record<IpcChannel, ChannelAccess> = {
   'mail:message': 'admin',
   'mail:flag': 'admin',
   'mail:move': 'admin',
+  'mail:delete': 'admin',
   'mail:search': 'admin',
   'mail:attachment': 'desktop',
   'mail:attachmentRead': 'admin',
   'mail:allowImages': 'admin',
   'mail:pushSettings': 'admin',
   'mail:setPushSettings': 'admin',
+  'mail:agents': 'admin',
+  'mail:setAgent': 'desktop',
+  'mail:rules': 'admin',
+  'mail:setRule': 'admin',
+  'mail:projects': 'admin',
+  'mail:summary': 'admin',
+  'mail:draftReply': 'admin',
+  'mail:cancelAssist': 'admin',
+  'mail:note': 'admin',
   'mail:compose': 'admin',
   'mail:saveDraft': 'admin',
   'mail:attach': 'admin',
+  'mail:attachPiece': 'admin',
   // A path of this machine: from the desktop only (a phone sends the file's bytes).
   'mail:attachFile': 'desktop',
   'mail:discardDraft': 'admin',

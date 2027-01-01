@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import type { AppSettings } from '@shared/types/settings'
 import type { Snippet } from '@shared/types/migrate'
 import type { SyncData, SyncStatus, SyncUi } from '@shared/types/sync'
+import { cleanEditorSettings, cleanSnippets } from '@shared/editorSettings'
 import { writeAtomic } from '../../lib/writeAtomic'
 
 function coded(code: string, message: string): Error {
@@ -57,8 +58,9 @@ export class SyncService {
     const remote = await this.remote()
     if (!remote) throw coded('sync-empty', 'Nothing is saved in your account yet')
     const { editor, snippets, appearance, locale } = remote.data
-    if (editor) await this.opts.settings.update({ editor })
-    if (snippets) await writeAtomic(this.opts.snippetsFile, JSON.stringify(snippets))
+    // Only what is a setting and a snippet goes in: the copy lies on a server.
+    if (editor) await this.opts.settings.update({ editor: cleanEditorSettings(editor) })
+    if (Array.isArray(snippets)) await writeAtomic(this.opts.snippetsFile, JSON.stringify(cleanSnippets(snippets)))
     await this.remember(remote.version)
     return { appearance, locale }
   }

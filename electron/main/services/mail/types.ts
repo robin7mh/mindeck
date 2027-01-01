@@ -1,9 +1,10 @@
 import type { MailAddress, MailFolderRole, MailServer } from '@shared/types/mail'
 
-/** How the core signs in (a password or an app password — OAuth tokens come in phase 4). */
+/** How the core signs in: with a password (an app password), or with an access token ("Sign in with …", XOAUTH2). */
 export interface MailCredentials {
   username: string
-  password: string
+  password?: string
+  accessToken?: string
 }
 
 /** A folder as the server lists it. */
@@ -89,7 +90,11 @@ export interface MailSession {
   watch(path: string): Promise<void>
   /** Back to the watched folder after commands in others — and a change for it, as what came meanwhile came unseen. */
   settle(): Promise<void>
+  /** Whether the server still answers (after sleep a connection can look open and be dead). */
+  ping(): Promise<void>
   close(): Promise<void>
+  /** Gone at once, without a word to the server: it doesn't answer any more. */
+  abort(err: Error): void
 }
 
 /** Who an SMTP server hands a mail to: the sender, and every recipient (Bcc too). */
@@ -102,6 +107,9 @@ export interface MailTransport {
   connect(server: MailServer, credentials: MailCredentials): Promise<MailSession>
   /** Signs in to the SMTP server once and leaves (account setup). */
   verifySmtp(server: MailServer, credentials: MailCredentials): Promise<void>
-  /** Sends a finished message as it is (`raw`: its headers and body, without Bcc). */
+  /**
+   * Sends a finished message as it is (`raw`: its headers and body, without Bcc). `mail-unknown` when the
+   * server had all of it but its answer never came: it may be on its way, so nobody sends it again unasked.
+   */
   send(server: MailServer, credentials: MailCredentials, envelope: SmtpEnvelope, raw: Buffer): Promise<void>
 }

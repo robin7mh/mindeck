@@ -63,7 +63,7 @@ function Row({ name, tone, status, children }: { name: string; tone: Tone; statu
 }
 
 /**
- * Setup → coding agents: Claude Code, Codex and Gemini CLI (installed? signed
+ * Setup → coding agents: Git, Claude Code, Codex and Gemini CLI (installed? signed
  * in, as far as each tells?) and Node.js — each with the command that installs
  * it on this machine or signs in, to copy or to run in a terminal here. Once a
  * command run here succeeded, its shell ends and the step looks again.
@@ -117,6 +117,15 @@ export function AgentsStep() {
       ) : (
         <ul className="space-y-2">
           {guides(machine).map((guide) => {
+            if (guide.id === 'git') {
+              const git = found('git')
+              return (
+                <Row key={guide.id} name={guide.name} tone={git ? 'ok' : 'off'} status={git ? o.installed(git.version) : o.notInstalled}>
+                  {!git && <p className="mt-1.5 font-sans text-[11px] text-text-muted">{platform === 'win32' ? o.gitHintWindows : guide.install ? o.gitHint : o.gitHintLinux}</p>}
+                  {!git && guide.install && <CommandLine label={o.install} command={guide.install} onRun={onRun} />}
+                </Row>
+              )
+            }
             if (guide.id === 'node') {
               return (
                 <Row key={guide.id} name={guide.name} tone={node ? 'ok' : 'off'} status={node ? o.installed(node.version) : o.notInstalled}>

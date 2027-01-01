@@ -782,6 +782,17 @@ describe('standalone server entry', () => {
     expect(detail.messages[0].role).toBe('user')
     const mcp = await post(hookUrl.replace('/hooks/', '/mcp/'), { jsonrpc: '2.0', id: 1, method: 'tools/list' })
     expect(((await mcp.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name)).toContain('memory_search')
+    // The user's mail: only once it is turned on for this agent, and gone the moment it is turned off.
+    const tools = async () => ((await (await post(hookUrl.replace('/hooks/', '/mcp/'), { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name).filter((n) => n.startsWith('mail_'))
+    expect(await tools()).toEqual([])
+    await call('mail:setAgent', { agent: 'codex', on: true })
+    expect(await tools()).toEqual([])
+    await call('mail:setAgent', { agent: 'claude-code', on: true })
+    expect(await tools()).toEqual(['mail_search', 'mail_read', 'mail_draft', 'mail_send'])
+    const search = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'mail_search', arguments: { query: 'x' } } }
+    expect(await (await post(hookUrl.replace('/hooks/', '/mcp/'), search)).json()).toMatchObject({ result: { content: [{ text: 'No mail matches.' }] } })
+    await call('mail:setAgent', { agent: 'claude-code', on: false })
+    expect(await (await post(hookUrl.replace('/hooks/', '/mcp/'), search)).json()).toMatchObject({ error: { message: 'Unknown tool: mail_search' } })
     await expect(call('agents:create', { kind: 'claude-code', projectId: 'nope' })).rejects.toThrow('Project not found')
     await call('agents:openInEditor', { id: session.id })
     expect(openInVsCode).toHaveBeenCalledWith(expect.any(String), expect.anything())

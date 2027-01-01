@@ -10,7 +10,7 @@ import { mailError } from '../../../../electron/main/services/mail/errors'
 import { mailId, parseMailId } from '../../../../electron/main/services/mail/ids'
 import { parseMessage } from '../../../../electron/main/services/mail/parse'
 import type { SmtpEnvelope } from '../../../../electron/main/services/mail/types'
-import { MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
+import { SENT_LATER_MS, MAX_ATTACHMENTS, MailWriter, UNDO_MS, UPLOAD_GONE_MS, UPLOAD_MS, type WriterDeps } from '../../../../electron/main/services/mail/writer'
 import { rawMail } from './fixtures'
 
 const account = (extra: Partial<StoredAccount> = {}): StoredAccount => ({
@@ -67,7 +67,7 @@ describe('MailWriter', () => {
     dir,
     account: (id) => accounts.find((a) => a.id === id),
     accounts: () => accounts,
-    password: async () => password,
+    credentials: async (id) => (password === undefined ? undefined : { username: accounts.find((a) => a.id === id)!.username, password }),
     sync: (id) => {
       if (!accounts.some((a) => a.id === id)) throw mailError('mail-unknown-account', 'gone')
       return sync as unknown as AccountSync
@@ -123,6 +123,8 @@ describe('MailWriter', () => {
   afterEach(async () => {
     for (const w of writers) w.dispose()
     vi.useRealTimers()
+    // What was still on its way to Drafts ends first, or it writes into the folder that goes.
+    for (const w of writers) await Promise.all((w as unknown as { uploads: Map<string, Promise<void>> }).uploads.values())
     await chmod(join(dir, 'outbox.json'), 0o600).catch(() => {})
     await rm(dir, { recursive: true, force: true })
   })
@@ -174,7 +176,7 @@ describe('MailWriter', () => {
     expect(mail.text).toContain('> Wie findest du ihn?')
     expect(mail.html).toContain('<blockquote type="cite"')
     expect(mail.html).toContain('<img src="https://example.org/t.png" />')
-    expect(mark).toHaveBeenCalledWith(id, '\\Answered')
+    await vi.waitFor(() => expect(mark).toHaveBeenCalledWith(id, '\\Answered'))
   })
 
   it('a forward: "Fwd:", nobody yet, the header lines and the original’s attachments; sent, the original is marked forwarded', async () => {
@@ -224,7 +226,7 @@ describe('MailWriter', () => {
     const mail = await parsed(sent[0].raw)
     expect(mail.inReplyTo).toBeUndefined()
     expect(mail.attachments.map((a) => [a.filename, a.content.toString()])).toEqual([['Rechnung.pdf', '%PDF-1.4']])
-    expect(mark).toHaveBeenCalledWith(id, '$Forwarded')
+    await vi.waitFor(() => expect(mark).toHaveBeenCalledWith(id, '$Forwarded'))
     // An original that is gone: nothing to answer.
     await expect(w.compose({ reply: { id: mailId({ accountId: 'a1', path: 'INBOX', uidValidity: '1', uid: 99 }), kind: 'reply' } })).rejects.toMatchObject({ code: 'mail-gone' })
   })
@@ -414,6 +416,32 @@ describe('MailWriter', () => {
     expect((await w.saveDraft({ id: draft.id })).attachments).toHaveLength(2)
   })
 
+  it('takes a big file in pieces, in order, for its own draft only — and forgets one nobody finishes', async () => {
+    const w = await make()
+    const draft = await w.compose({})
+    const other = await w.compose({})
+    const b64 = (s: string) => Buffer.from(s).toString('base64')
+    w.attachPiece(draft.id, 'u1', 0, b64('left over'))
+    // From the start again: what came before is gone.
+    w.attachPiece(draft.id, 'u1', 0, b64('eins '))
+    w.attachPiece(draft.id, 'u1', 5, b64('zwei '))
+    const file = await w.attach(draft.id, 'a.txt', undefined, b64('drei'), 'u1')
+    expect(file).toMatchObject({ filename: 'a.txt', size: 14 })
+    expect(await readFile(join(dir, 'drafts', draft.id, 'files', file.id), 'utf8')).toBe('eins zwei drei')
+    // Used up; a gap; another draft's; too much; one that broke off.
+    await expect(w.attach(draft.id, 'a.txt', undefined, '', 'u1')).rejects.toMatchObject({ code: 'mail-file' })
+    w.attachPiece(draft.id, 'u2', 0, b64('eins'))
+    expect(() => w.attachPiece(draft.id, 'u2', 9, b64('x'))).toThrow('do not fit')
+    w.attachPiece(draft.id, 'u3', 0, b64('eins'))
+    await expect(w.attach(other.id, 'a.txt', undefined, '', 'u3')).rejects.toMatchObject({ code: 'mail-file' })
+    expect(() => w.attachPiece(draft.id, 'u4', 0, Buffer.alloc(MAX_ATTACHMENTS + 1).toString('base64'))).toThrow('25 MB')
+    await vi.advanceTimersByTimeAsync(UPLOAD_GONE_MS)
+    await expect(w.attach(draft.id, 'a.txt', undefined, '', 'u3')).rejects.toMatchObject({ code: 'mail-file' })
+    expect(() => w.attachPiece('nope', 'u5', 0, '')).toThrow()
+    w.attachPiece(draft.id, 'u6', 0, b64('x'))
+    w.dispose()
+  })
+
   it('sending is held back by a timer for Undo — a clock that jumps changes nothing; then SMTP, the copy in Sent with Bcc, the draft gone', async () => {
     const w = await make()
     const draft = await w.compose({})
@@ -467,6 +495,27 @@ describe('MailWriter', () => {
     expect(w.outboxList()).toEqual([])
   })
 
+  it('Microsoft may put it into Sent itself: our copy follows a minute later, only where none is there', async () => {
+    accounts = [account({ provider: 'microsoft365' })]
+    const w = await make()
+    const d = await w.compose({})
+    await w.send({ id: d.id, to: [{ address: 'lena@example.org' }] })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(() => expect(states()).toContain('sent'))
+    const copies = () => readdir(join(dir, 'copies'))
+    const toSent = () => sync.append.mock.calls.filter(([path]) => path === 'Sent')
+    clock += SENT_LATER_MS - 1
+    w.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    await new Promise((r) => setImmediate(r))
+    expect(await copies()).toHaveLength(1)
+    expect(toSent()).toEqual([])
+    clock += 1
+    w.online('a1')
+    await vi.waitFor(async () => expect(await copies()).toEqual([]))
+    expect(toSent()).toEqual([['Sent', expect.any(Buffer), ['\\Seen'], (await parsed(sent[0].raw)).messageId, true]])
+  })
+
   it('a copy in Sent: none where the provider keeps one (Gmail), none without a Sent folder; an account without a name sends without one', async () => {
     const w = await make()
     const go = async () => {
@@ -498,6 +547,31 @@ describe('MailWriter', () => {
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalledWith('[mail] the original could not be marked:', 'The folder is not synced'))
     expect(console.warn).toHaveBeenCalledWith('[mail] the copy for Sent could not be saved:', 'offline')
     expect(published.at(-1)?.state).toBe('sent')
+
+    // The copy waits on this machine — also over a quit — and goes once the account is back.
+    const copies = () => readdir(join(dir, 'copies'))
+    expect(await copies()).toHaveLength(1)
+    expect((await stat(join(dir, 'copies', (await copies())[0]))).mode & 0o777).toBe(0o600)
+    w.dispose()
+    const again = await make()
+    sync.roles.sent = undefined
+    again.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await copies()).toHaveLength(1)
+    sync.roles.sent = 'Sent'
+    again.online('a1')
+    await vi.waitFor(async () => expect(await copies()).toEqual([]))
+    const messageId = (await parsed(sent.at(-1)!.raw)).messageId
+    expect(sync.append).toHaveBeenLastCalledWith('Sent', expect.any(Buffer), ['\\Seen'], messageId, true)
+
+    // The account removed: its copies go, too.
+    sync.append.mockRejectedValueOnce(new Error('offline'))
+    const last = await again.compose({})
+    await again.send({ id: last.id, to: [{ address: 'a@example.org' }] })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(async () => expect(await copies()).toHaveLength(1))
+    await again.removeAccount('a1')
+    expect(await copies()).toEqual([])
   })
 
   it('not sent: failed with the reason, kept (in Drafts too); a passing reason goes again once the account is back — with the same Message-ID', async () => {
@@ -528,6 +602,47 @@ describe('MailWriter', () => {
     expect(send).toHaveBeenCalledTimes(3)
     const ids = await Promise.all(send.mock.calls.map(async (c) => (await parsed(c[3] as Buffer)).messageId))
     expect(new Set(ids).size).toBe(1)
+  })
+
+  it('a mail that wasn’t sent and is open again (or changed) waits for the user: never sent half-written once the account is back', async () => {
+    const w = await make()
+    const fail = async () => {
+      const draft = await w.compose({})
+      send.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
+      await w.send({ id: draft.id, to: [{ address: 'a@example.org' }], text: 'Hallo' })
+      await vi.advanceTimersByTimeAsync(UNDO_MS)
+      await vi.waitFor(() => expect(published.at(-1)).toMatchObject({ id: draft.id, state: 'failed' }))
+      return draft.id
+    }
+    const opened = await fail()
+    await w.undoSend(opened)
+    const changed = await fail()
+    await w.saveDraft({ id: changed, text: 'Hallo, ich schreibe noch' })
+    w.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(2)
+    // Also after a restart.
+    w.dispose()
+    const again = await make()
+    again.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(2)
+    // Sent by hand it goes, as the same mail.
+    await again.send({ id: opened })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(() => expect(published.at(-1)).toMatchObject({ id: opened, state: 'sent' }))
+  })
+
+  it('a mail handed over whose answer never came is "unknown": never sent again by itself', async () => {
+    const w = await make()
+    const draft = await w.compose({})
+    send.mockRejectedValueOnce(mailError('mail-unknown', 'Timeout'))
+    await w.send({ id: draft.id, to: [{ address: 'a@example.org' }] })
+    await vi.advanceTimersByTimeAsync(UNDO_MS)
+    await vi.waitFor(() => expect(published.at(-1)).toMatchObject({ state: 'failed', error: 'mail-unknown' }))
+    w.online('a1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('not sent either: no recipient (refused at once), no password (the keychain locked), the account gone', async () => {

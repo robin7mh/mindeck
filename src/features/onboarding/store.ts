@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { ipc } from '@shared/ipc/client'
 
 /** The setup's steps, in order. `browserImport` shows only when its slot is filled (see slots.ts). */
-export type StepId = 'welcome' | 'agents' | 'project' | 'import' | 'browserImport' | 'done'
-export const STEPS: StepId[] = ['welcome', 'agents', 'project', 'import', 'browserImport', 'done']
+export type StepId = 'welcome' | 'agents' | 'project' | 'import' | 'browserImport' | 'phone' | 'done'
+export const STEPS: StepId[] = ['welcome', 'agents', 'project', 'import', 'browserImport', 'phone', 'done']
 
 const KEY = 'mindeck.onboarding'
 

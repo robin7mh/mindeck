@@ -56,6 +56,8 @@ describe('discover', () => {
   it('knows the big providers by the domain — no lookup at all', async () => {
     const fetch = vi.fn()
     expect(await discover(' robin.test@GMAIL.com ', { fetch })).toMatchObject({ email: 'robin.test@GMAIL.com', source: 'known', provider: 'gmail', providerName: 'Gmail', hint: 'gmail-app-password' })
+    expect(await discover('max@gmail.com', { fetch })).toHaveProperty('oauth', 'google')
+    expect(await discover('max@web.de', { fetch })).not.toHaveProperty('oauth')
     expect(fetch).not.toHaveBeenCalled()
     expect(dns.resolveMx).not.toHaveBeenCalled()
   })

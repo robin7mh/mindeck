@@ -1,6 +1,6 @@
 # Plan: E-Mail in Mindeck – Konten hinterlegen, Mails in Mindeck lesen und schreiben
 
-**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 bis 3 gebaut und getestet** (siehe „Stand Phase 1“ bis „Stand Phase 3“; Phase 3 noch ohne Handtest am Handy), offen ist der Test mit echten Postfächern (Phase 0)
+**Stand:** 2026-12-24 · Robin hat die Richtung am 2026-12-24 freigegeben („du hast mich mit allem überzeugt“) · **Phase 1 bis 5 am Desktop gebaut** (Phase 4 und 5 am 2027-01-01, siehe „Stand Phase 4“ und „Stand Phase 5“), offen: Test mit echten Postfächern (Phase 0), die Registrierung bei Google und Microsoft, Phase 5 am Handy und der Handtest am Handy
 **Gegenstück:** `mindeck-mobile` (Mails am Handy), `mindeck-cloud` (Push-Art `mail`).
 **Vor jeder Phase lesen:** `Mindeck_ARCHITECTURE.md` §1.2 (Muster), §9 (Rechte), §11.1 und §11.5 (nur Dateien, keine Datenbank), dazu [`API.md`](API.md) (Pairing, Relay) und `docs/BROWSER_PLAN.md` (der Browser öffnet die Links aus Mails).
 **Regeln:**
@@ -100,7 +100,10 @@ Mails fehlen in Mindeck komplett. Für jede Mail muss man das Fenster wechseln: 
 | `mail:saveDraft` / `mail:send` / `mail:undoSend` | Entwurf, Senden (gibt `undoUntil` zurück), Rückgängig | admin |
 | `mail:attachment` `{ messageId, part, action }` | Anhang speichern oder öffnen (Desktop) oder holen (Handy) | admin |
 | `mail:images` `{ messageId \| sender, allow }` | Externe Bilder für diese Mail oder diesen Absender laden | admin |
-| `mail:oauthStart` `{ provider, email }` *(Phase 4)* | Anmeldung im System-Browser starten | desktop |
+| `mail:signIn` / `mail:cancelSignIn` *(Phase 4)* | Anmeldung im System-Browser starten, abbrechen | desktop |
+| `mail:agents` / `mail:setAgent` *(Phase 5)* | Welche Agents Mails bekommen | desktop |
+| `mail:rules` / `mail:setRule` / `mail:projects` *(Phase 5)* | Absender oder Domain → Projekt, die Mails der Projekte | admin |
+| `mail:summary` / `mail:draftReply` / `mail:cancelAssist` / `mail:note` *(Phase 5)* | Zusammenfassen, Antwort entwerfen, abbrechen, als Notiz | admin |
 
 - **Ereignisse:**
   - `mail:changed` `{ accountId, folder }`, damit die Listen nachladen.
@@ -237,7 +240,7 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
   - Ein Entwurf geht 5 s nach der letzten Änderung in den Ordner „Entwürfe“ des Servers (sofort beim Schließen). Die alte Kopie wird über die Warteschlange gelöscht, das klappt auch offline.
   - Ein Entwurf, der ungeändert geschlossen wird, wird verworfen.
   - Rückgängig zählt ein Timer, nie die Uhr. Mindeck neu gestartet: Was noch wartet, geht nach höchstens 10 s raus; was gerade gesendet wurde, steht als „Nicht gesendet“ da (lieber einmal fragen als doppelt senden).
-  - Gmail und Google Workspace legen Gesendetes selbst ab, Mindeck kopiert dort nichts nach „Gesendet“. Bei allen anderen legt Mindeck die Kopie samt Blindkopie ab. Microsoft wird in Phase 4 entschieden.
+  - Gmail und Google Workspace legen Gesendetes selbst ab, Mindeck kopiert dort nichts nach „Gesendet“. Bei allen anderen legt Mindeck die Kopie samt Blindkopie ab. Microsoft: siehe „Stand Phase 4“.
   - Nicht gesendet wegen Netz oder Zeitüberschreitung: neuer Versuch, sobald das Konto wieder verbunden ist. Abgelehnt (zu groß, Empfänger unbekannt): bleibt stehen und kann geöffnet werden.
   - Anhänge zusammen höchstens 25 MB.
   - Das Original bekommt `\Answered` bzw. `$Forwarded`.
@@ -301,6 +304,13 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - Tokens laufen nach Tagen ohne neue Anmeldung weiter.
 - Ein widerrufener Zugang zeigt „Neu anmelden“ statt Fehlerschleifen.
 
+### Stand Phase 4 (2027-01-01): gebaut, gegen einen nachgebauten Anbieter getestet
+
+- „Mit Google anmelden“ und „Mit Microsoft anmelden“ erscheinen nur, wenn der Build die Client-IDs kennt (`MINDECK_GOOGLE_CLIENT_ID`, `MINDECK_GOOGLE_CLIENT_SECRET`, `MINDECK_MICROSOFT_CLIENT_ID`, siehe [`RELEASE.md`](RELEASE.md)). Das App-Passwort bleibt bei Gmail als zweiter Weg.
+- Meldet man sich mit einem anderen Konto an als eingetippt, legt Mindeck nichts an und sagt es.
+- Microsoft, Kopie in „Gesendet“: Mindeck wartet 60 s und legt die eigene Kopie nur ab, wenn dort keine liegt.
+- **Offen (Robin):** beide Apps registrieren, CASA-Frage an Google, dann mit echten Konten prüfen. Vorher ist keiner der drei Punkte unter „Fertig, wenn“ mit einem echten Anbieter belegt.
+
 ## Phase 5 – Agents und Gedächtnis
 
 - **MCP-Werkzeuge** (`ai/tools/mail.ts`):
@@ -321,6 +331,21 @@ Danach meldet sich Mindeck einmal zum Test an und zeigt, was fehlt (zum Beispiel
 - Demo-Moment 1 und 2 laufen.
 - Ohne Einschalten sieht kein Agent eine Mail.
 - `mail_send` fragt auch dann, wenn der Agent seine eigenen Rechtefragen übersprungen hat.
+
+### Stand Phase 5 (2027-01-01): am Desktop gebaut
+
+- Einstellungen → KI → „E-Mail für Agents“: je Agent, von Haus aus aus, nur am Rechner selbst umschaltbar. Ausgeschaltet verschwinden die Werkzeuge auch aus einer laufenden Sitzung.
+- `mail_send` fragt jedes Mal und zeigt die ganze Mail, auch über die Rechtefrage von Claude Code. Empfänger stehen immer als volle Adresse da.
+- „Zusammenfassen“ und „Antwort entwerfen“ geben dem Modell keine Werkzeuge: Eine Mail kann damit nichts auslösen. Der Entwurf öffnet sich zum Prüfen.
+- „Als Notiz“ legt die Mail in den Vault-Ordner „E-Mails“, mit Absender, Datum, Projekt, Namen der Anhänge und Link zur Mail.
+- Core nennt unter „Weitermachen“ höchstens eine unbeantwortete Mail, nicht älter als 14 Tage.
+- Echte App (Build mit Wegwerf-Profil, lokaler Server): Konto anlegen, lesen, Projekt zuordnen, antworten, senden; danach gilt die Unterhaltung als beantwortet. Ohne KI-Zugang sagt die App, was fehlt.
+- **Grenzen, ehrlich:**
+  - Ein Coding-Agent mit Shell läuft mit den Rechten des Nutzers und kann die Cache-Dateien unter `~/Mindeck/data/mail` selbst lesen. Der Schalter regelt die Werkzeuge, nicht das Dateisystem.
+  - Liest ein Agent eine Mail, steht sie in seinem Verlauf, und den sehen alle gekoppelten Geräte.
+- Anhänge lassen sich im Projekt der Unterhaltung ablegen, im Ordner `mail-attachments`. Führende Punkte im Dateinamen fallen weg: Eine Mail soll keine Datei ablegen können, die ein Werkzeug als seine Einstellungen liest.
+- Am Handy (`mindeck-mobile`, `claude/mail-complete`): Zusammenfassen, Antwort entwerfen, Notiz, Projekt zuordnen, Mails im Projekt, Dateien anhängen.
+- **Offen:** die Antworten eines echten Modells beurteilen; Google- und Microsoft-Anmeldung mit echten Konten (wartet auf die Registrierung der App).
 
 ## Später (nicht im ersten Wurf)
 

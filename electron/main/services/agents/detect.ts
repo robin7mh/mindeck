@@ -25,7 +25,7 @@ const PLANS: Record<string, string> = { pro: 'Pro plan', max: 'Max plan', team: 
 async function claude(probe: Probe, bin: string): Promise<AgentAvailability> {
   const base = { kind: 'claude-code' as const, name: NAMES['claude-code'] }
   const v = await probe(`${bin} --version`).catch(() => '')
-  if (!v) return { ...base, installed: false, ready: false, hint: 'Install Claude Code: https://code.claude.com' }
+  if (!v) return { ...base, installed: false, ready: false, hint: 'Install Claude Code: https://code.claude.com', hintCode: 'install' }
   let status: { loggedIn?: boolean; authMethod?: string; subscriptionType?: string } = {}
   try {
     status = JSON.parse(await probe(`${bin} auth status`))
@@ -46,7 +46,7 @@ async function claude(probe: Probe, bin: string): Promise<AgentAvailability> {
     signedIn,
     account,
     ready: signedIn,
-    hint: signedIn ? undefined : 'Sign in once: claude auth login'
+    ...(signedIn ? {} : { hint: 'Sign in once: claude auth login', hintCode: 'sign-in' as const })
   }
 }
 
@@ -64,7 +64,7 @@ async function acpSignedIn(kind: 'codex' | 'gemini', probe: Probe, home: string,
 /** ACP agents: installed = their CLI answers. Codex also needs npx for its ACP adapter. */
 async function acpAgent(kind: 'codex' | 'gemini', probe: Probe, home: string, env: Record<string, string | undefined>): Promise<AgentAvailability> {
   const v = await probe(`${kind} --version`).catch(() => '')
-  if (!v) return { kind, name: NAMES[kind], installed: false, ready: false, hint: `Not installed (${kind})` }
+  if (!v) return { kind, name: NAMES[kind], installed: false, ready: false, hint: `Not installed (${kind})`, hintCode: 'install' }
   const [adapter, signedIn] = await Promise.all([kind === 'gemini' || probe('npx --version').then((out) => !!out, () => false), acpSignedIn(kind, probe, home, env)])
   return {
     kind,
@@ -72,9 +72,8 @@ async function acpAgent(kind: 'codex' | 'gemini', probe: Probe, home: string, en
     installed: true,
     version: version(v),
     signedIn,
-    account: 'Your own sign-in',
     ready: adapter,
-    hint: adapter ? undefined : 'Needs Node.js (npx) for the ACP adapter'
+    ...(adapter ? {} : { hint: 'Needs Node.js (npx) for the ACP adapter', hintCode: 'needs-node' as const })
   }
 }
 

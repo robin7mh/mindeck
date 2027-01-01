@@ -5,6 +5,7 @@ import { extname, join } from 'node:path'
 import type { IpcEvents } from '@shared/ipc/contract'
 import type {
   MailAccount,
+  MailAgent,
   MailAccountInput,
   MailAccountUpdate,
   MailAddress,
@@ -21,14 +22,18 @@ import type {
   MailMoveTarget,
   MailOutgoing,
   MailPushSettings,
-  MailServer
+  MailProjectItem,
+  MailRule,
+  MailServer,
+  MailSignInRequest
 } from '@shared/types/mail'
-import { MAIL_CHUNK } from '@shared/types/mail'
+import { MAIL_AGENTS, MAIL_CHUNK, ruleFor } from '@shared/types/mail'
 import type { PushNotice } from '@shared/types/cloud'
 import { writeAtomic } from '../../lib/writeAtomic'
 import { AccountSync } from './AccountSync'
 import { MailAccounts, type SecretsLike, type StoredAccount } from './accounts'
 import { MailCache, type CachedEnvelope } from './cache'
+import { withCredentials } from './credentials'
 import { discover as discoverServers } from './discover'
 import { mailError, toMailError } from './errors'
 import { mailId, parseMailId, safeFileName, type MailRef } from './ids'
@@ -37,14 +42,18 @@ export { safeFileName }
 import { imapTransport } from './imap'
 import { inlineImages } from './images'
 import { parseMessage, previewOf } from './parse'
-import { providerById } from './providers'
+import { OAuthSessions, revoke, signIn, type OAuthClients } from './oauth'
+import { providerById, providerByOAuth } from './providers'
 import { matches, searchTerms } from './search'
 import { threadKey, threadOf } from './threads'
-import type { MailTransport } from './types'
+import type { MailCredentials, MailTransport } from './types'
 import type { SeenAddress } from './contacts'
 import { MailWriter } from './writer'
 
 type MailEvent = 'mail:changed' | 'mail:status' | 'mail:open' | 'mail:outbox'
+
+/** Where a project keeps the attachments filed there. */
+export const PROJECT_ATTACHMENTS = 'mail-attachments'
 
 export interface MailServiceDeps {
   /** `data/mail`: the accounts, and a folder per account (its cache). */
@@ -56,9 +65,15 @@ export interface MailServiceDeps {
   locale?: () => string
   transport?: MailTransport
   discover?: (email: string) => Promise<MailDiscovery>
-  /** For a mail's remote images. */
+  /** For a mail's remote images, and to sign in with a provider. */
   fetch?: typeof fetch
+  /** Mindeck's registrations for "Sign in with …" (default: none — not offered). */
+  oauthClients?: OAuthClients
+  /** Opens a page in the system's browser. */
+  openExternal?: (url: string) => Promise<void>
   openPath?: (path: string) => Promise<void>
+  /** A project (its folder is where attachments are filed). */
+  projectById?: (projectId: string) => { path: string } | undefined
   /** Where saved attachments go (default: ~/Downloads). */
   downloads?: string
   now?: () => number
@@ -77,6 +92,10 @@ interface MailPrefs {
   push?: boolean
   /** With sender and subject (default off: they would pass through Mindeck Cloud and Apple/Google). */
   pushContent?: boolean
+  /** Agents that may read mail (default: none — what they read goes to their AI provider). */
+  agents?: MailAgent[]
+  /** Whose mail belongs to which project. */
+  rules?: MailRule[]
 }
 
 /** Bigger messages are not fetched to show (headers and the webmail are the way). */
@@ -97,19 +116,33 @@ export class MailService {
   /** Senders whose remote images are shown. */
   private imagesFrom = new Set<string>()
   private pushPrefs: Pick<MailPrefs, 'push' | 'pushContent'> = {}
+  private mailAgents = new Set<MailAgent>()
+  private mailRules: MailRule[] = []
   /** The attachment being read piece by piece (`mail:attachmentRead`): parsed once, not for every piece. */
   private reading?: { key: string; filename: string; contentType: string; content: Buffer }
   private readonly transport: MailTransport
+  private readonly oauth: OAuthSessions
+  private readonly fetcher: typeof fetch
+  /** "Sign in with …" waiting for the browser: one at a time. */
+  private signingIn?: AbortController
   private readonly writer: MailWriter
 
   constructor(private readonly deps: MailServiceDeps) {
     this.store = new MailAccounts(join(deps.dir, 'accounts.json'), deps.secrets)
     this.transport = deps.transport ?? imapTransport
+    this.fetcher = deps.fetch ?? fetch
+    this.oauth = new OAuthSessions({
+      clients: deps.oauthClients ?? {},
+      fetch: this.fetcher,
+      now: () => this.now(),
+      load: (id) => this.store.password(id),
+      save: (id, token) => this.store.setPassword(id, token)
+    })
     this.writer = new MailWriter({
       dir: deps.dir,
       account: (id) => this.store.get(id),
       accounts: () => this.store.list(),
-      password: (id) => this.store.password(id),
+      credentials: (id, fresh) => this.credentials(this.account(id), fresh),
       sync: (id) => this.sync(id),
       original: (id) => this.original(id),
       mark: (id, flag) => this.mark(id, flag),
@@ -126,6 +159,23 @@ export class MailService {
     return this.deps.now?.() ?? Date.now()
   }
 
+  private account(id: string): StoredAccount {
+    const account = this.store.get(id)
+    if (!account) throw mailError('mail-unknown-account', 'There is no such mail account')
+    return account
+  }
+
+  /** How an account signs in now: its password, or an access token (renewed when it is due). */
+  private async credentials(account: StoredAccount, fresh?: boolean): Promise<MailCredentials | undefined> {
+    const { username } = account
+    if (account.oauth) {
+      const accessToken = await this.oauth.access(account.id, account.oauth, fresh)
+      return accessToken === undefined ? undefined : { username, accessToken }
+    }
+    const password = await this.store.password(account.id)
+    return password === undefined ? undefined : { username, password }
+  }
+
   private get settingsFile(): string {
     return join(this.deps.dir, 'settings.json')
   }
@@ -135,8 +185,10 @@ export class MailService {
     // Unreadable right now: no account syncs until the next start — and none is lost (the store loads again before a change).
     await this.store.load().catch((err: unknown) => console.error('[mail] the accounts could not be read:', err))
     try {
-      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown; push?: unknown; pushContent?: unknown }
+      const settings = JSON.parse(await readFile(this.settingsFile, 'utf8')) as { imagesFrom?: unknown; push?: unknown; pushContent?: unknown; agents?: unknown; rules?: unknown }
       if (Array.isArray(settings.imagesFrom)) this.imagesFrom = new Set(settings.imagesFrom.filter((a): a is string => typeof a === 'string'))
+      if (Array.isArray(settings.agents)) this.mailAgents = new Set(MAIL_AGENTS.filter((a) => (settings.agents as unknown[]).includes(a)))
+      if (Array.isArray(settings.rules)) this.mailRules = (settings.rules as MailRule[]).filter((r) => typeof r?.from === 'string' && typeof r.projectId === 'string')
       if (typeof settings.push === 'boolean') this.pushPrefs.push = settings.push
       if (typeof settings.pushContent === 'boolean') this.pushPrefs.pushContent = settings.pushContent
     } catch {
@@ -152,7 +204,7 @@ export class MailService {
     await cache.load()
     const sync = new AccountSync({
       account,
-      password: () => this.store.password(account.id),
+      credentials: (fresh) => this.credentials(account, fresh),
       transport: this.transport,
       cache,
       onStatus: (status) => this.deps.publish('mail:status', { accountId: account.id, status }),
@@ -206,8 +258,66 @@ export class MailService {
     return this.pushSettings()
   }
 
+  /** The agents the user turned mail on for. */
+  agents(): MailAgent[] {
+    return [...this.mailAgents]
+  }
+
+  async setAgent(agent: MailAgent, on: boolean): Promise<MailAgent[]> {
+    if (on) this.mailAgents.add(agent)
+    else this.mailAgents.delete(agent)
+    await this.savePrefs()
+    return this.agents()
+  }
+
+  rules(): MailRule[] {
+    return this.mailRules
+  }
+
+  /** An address or a domain (`@example.com`) to a project, or (null) to none. */
+  async setRule(from: string, projectId: string | null): Promise<MailRule[]> {
+    const key = from.trim().toLowerCase()
+    this.mailRules = [...this.mailRules.filter((r) => r.from !== key), ...(projectId === null ? [] : [{ from: key, projectId }])]
+    await this.savePrefs()
+    return this.mailRules
+  }
+
+  /** The project a sender's mail belongs to: by the address, else by its domain. */
+  projectOf(address?: string): string | undefined {
+    return ruleFor(this.mailRules, address)?.projectId
+  }
+
+  /** The projects' mail (one project's, or all): each conversation once, newest first. */
+  projectMail(projectId?: string, limit = 50): MailProjectItem[] {
+    const latest = new Map<string, MailProjectItem>()
+    const lastWord = new Map<string, number>()
+    const own = new Set(this.store.list().map((a) => a.email.toLowerCase()))
+    for (const [accountId, cache] of this.caches) {
+      const sync = this.sync(accountId)
+      const skip = new Set([sync.role('junk'), sync.role('trash'), sync.role('drafts')])
+      for (const [path, folder] of cache.all()) {
+        if (skip.has(path)) continue
+        for (const env of folder.items.values()) {
+          const mail = this.toEnvelope(accountId, path, folder.meta.uidValidity, env)
+          const key = `${accountId}:${mail.threadId}`
+          if (mail.from && own.has(mail.from.address.toLowerCase())) {
+            lastWord.set(key, Math.max(lastWord.get(key) ?? 0, mail.date))
+            continue
+          }
+          const project = this.projectOf(mail.from?.address)
+          if (!project || (projectId !== undefined && project !== projectId)) continue
+          if ((latest.get(key)?.mail.date ?? -1) < mail.date) latest.set(key, { projectId: project, mail, open: !mail.answered })
+        }
+      }
+    }
+    return [...latest]
+      .map(([key, item]) => ({ ...item, open: item.open && (lastWord.get(key) ?? 0) < item.mail.date }))
+      .sort((a, b) => b.mail.date - a.mail.date)
+      .slice(0, limit)
+  }
+
   private savePrefs(): Promise<void> {
-    const prefs: MailPrefs = { imagesFrom: [...this.imagesFrom], ...this.pushPrefs }
+    const prefs: MailPrefs = { imagesFrom: [...this.imagesFrom], ...this.pushPrefs, agents: this.agents(), rules: this.mailRules }
     return writeAtomic(this.settingsFile, JSON.stringify(prefs), 0o600)
   }
 
@@ -224,20 +334,76 @@ export class MailService {
 
   private toAccount(stored: StoredAccount): MailAccount {
     const hint = stored.provider ? providerById(stored.provider) : undefined
-    return { ...stored, hint: hint?.hint, help: hint?.help, status: this.syncs.get(stored.id)?.status ?? { state: 'connecting' } }
+    // (What a password would need is no news for one signed in with its provider.)
+    return { ...stored, ...(stored.oauth ? {} : { hint: hint?.hint, help: hint?.help }), status: this.syncs.get(stored.id)?.status ?? { state: 'connecting' } }
   }
 
   accounts(): MailAccount[] {
     return this.store.list().map((a) => this.toAccount(a))
   }
 
-  discover(email: string): Promise<MailDiscovery> {
-    return (this.deps.discover ?? discoverServers)(email)
+  async discover(email: string): Promise<MailDiscovery> {
+    const { oauth, ...found } = await (this.deps.discover ?? discoverServers)(email)
+    return oauth && this.deps.oauthClients?.[oauth] ? { ...found, oauth } : found
+  }
+
+  /**
+   * "Sign in with …" in the system's browser: a new account, or a new sign-in for one there is
+   * (also one that had a password so far). Its servers are the provider's.
+   */
+  async signIn(req: MailSignInRequest): Promise<MailAccount> {
+    const client = this.deps.oauthClients?.[req.provider]
+    const open = this.deps.openExternal
+    if (!client || !open) throw mailError('mail-oauth', `This Mindeck can’t sign in with ${req.provider}`)
+    const current = req.accountId === undefined ? undefined : this.account(req.accountId)
+    this.cancelSignIn()
+    const signingIn = (this.signingIn = new AbortController())
+    const { email, tokens } = await signIn({
+      provider: req.provider,
+      client,
+      email: current?.email ?? req.email,
+      open,
+      fetch: this.fetcher,
+      locale: this.deps.locale?.() === 'de' ? 'de' : 'en',
+      signal: signingIn.signal,
+      now: () => this.now()
+    }).finally(() => {
+      if (this.signingIn === signingIn) this.signingIn = undefined
+    })
+    const same = (a: string): boolean => a.toLowerCase() === email.toLowerCase()
+    if (current && !same(current.email)) throw mailError('mail-other-account', `Signed in as ${email}, not ${current.email}`)
+    if (!current && this.store.list().some((a) => same(a.email))) throw mailError('mail-exists', 'This account is set up already')
+    const provider = providerByOAuth(req.provider, email)
+    const account: StoredAccount = {
+      ...(current ?? { id: randomUUID(), name: req.name?.trim() || email, email, added: this.now() }),
+      username: email,
+      imap: provider.imap,
+      smtp: provider.smtp,
+      provider: provider.id,
+      oauth: req.provider
+    }
+    await this.check(account, { username: email, accessToken: tokens.accessToken })
+    this.oauth.set(account.id, tokens)
+    await this.store.save(account, tokens.refreshToken)
+    await this.restart(account)
+    return this.toAccount(account)
+  }
+
+  /** The user closed the page or changed their mind. */
+  cancelSignIn(): void {
+    this.signingIn?.abort()
+    this.signingIn = undefined
+  }
+
+  /** The sync (again) with what the account signs in with now; its cache stays. */
+  private async restart(account: StoredAccount): Promise<void> {
+    await this.syncs.get(account.id)?.stop()
+    this.syncs.delete(account.id)
+    await this.startSync(account)
   }
 
   /** Signs in to both servers once: what fails, fails here — with the reason the app explains. */
-  private async check(account: StoredAccount, password: string): Promise<void> {
-    const credentials = { username: account.username, password }
+  private async check(account: StoredAccount, credentials: MailCredentials): Promise<void> {
     try {
       const session = await this.transport.connect(account.imap, credentials)
       await session.close()
@@ -264,7 +430,7 @@ export class MailService {
       provider: found?.provider,
       added: this.now()
     }
-    await this.check(account, input.password)
+    await this.check(account, { username: account.username, password: input.password })
     await this.store.save(account, input.password)
     await this.startSync(account)
     return this.toAccount(account)
@@ -285,27 +451,33 @@ export class MailService {
     const same = (a: MailServer, b: MailServer): boolean => a.host === b.host && a.port === b.port && a.security === b.security
     const signIn = update.password !== undefined || account.username !== current.username || !same(account.imap, current.imap) || !same(account.smtp, current.smtp)
     if (signIn) {
-      const password = update.password ?? (await this.store.password(current.id))
-      if (password === undefined) throw mailError('mail-auth', 'Enter the password again')
-      await this.check(account, password)
+      // (A password typed in for an account signed in with its provider: from now on that one counts.)
+      if (update.password !== undefined) {
+        delete account.oauth
+        this.oauth.forget(account.id)
+      }
+      const get = async (fresh?: boolean): Promise<MailCredentials | undefined> => (update.password === undefined ? this.credentials(account, fresh) : { username: account.username, password: update.password })
+      await withCredentials(get, (credentials) => this.check(account, credentials))
     }
     await this.store.save(account, update.password)
     if (!signIn) return this.toAccount(account)
     // Signed in with something new: the sync starts over with it (its cache stays).
-    await this.syncs.get(account.id)?.stop()
-    this.syncs.delete(account.id)
-    await this.startSync(account)
+    await this.restart(account)
     return this.toAccount(account)
   }
 
   async removeAccount(id: string): Promise<void> {
     const sync = this.sync(id)
+    const { oauth } = this.account(id)
+    const token = oauth && (await this.store.password(id).catch(() => undefined))
     await sync.stop()
     await this.caches.get(id)?.destroy()
     this.syncs.delete(id)
     this.caches.delete(id)
     await this.writer.removeAccount(id)
     await this.store.remove(id)
+    this.oauth.forget(id)
+    if (oauth && token) void revoke(oauth, token, this.fetcher)
     this.deps.publish('mail:changed', { accountId: id })
   }
 
@@ -367,13 +539,13 @@ export class MailService {
   }
 
   /** A folder's messages, newest first: from the cache — synced first if it never was, older ones fetched when the page reaches them. */
-  async list(req: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; limit?: number }): Promise<MailList> {
+  async list(req: { accountId: string; folder?: string; role?: MailFolderRole; before?: number; beforeId?: string; limit?: number }): Promise<MailList> {
     const limit = req.limit ?? 50
     if (req.accountId === 'all') {
       const lists = await Promise.all([...this.syncs.keys()].map((accountId) => this.list({ ...req, accountId, folder: undefined, role: req.role ?? 'inbox' }).catch(() => ({ items: [], more: false }))))
       const items = lists
         .flatMap((l) => l.items)
-        .sort((a, b) => b.date - a.date)
+        .sort((a, b) => b.date - a.date || a.accountId.localeCompare(b.accountId))
         .slice(0, limit)
       return { items, more: lists.some((l) => l.more) || lists.reduce((n, l) => n + l.items.length, 0) > limit }
     }
@@ -381,13 +553,20 @@ export class MailService {
     const cache = this.cache(req.accountId)
     const path = this.pathOf(req.accountId, req.folder, req.role)
     if (!cache.folder(path) && sync.online) await sync.syncFolder(path)
+    // Mail of the same second goes on after the last one shown, in the list's own order (UID, then account).
+    const cursor = req.beforeId ? parseMailId(req.beforeId) : null
+    const past = (e: CachedEnvelope): boolean => {
+      if (req.before === undefined || e.date < req.before) return true
+      if (e.date > req.before || !cursor) return false
+      return cursor.accountId === req.accountId ? e.uid < cursor.uid : req.accountId.localeCompare(cursor.accountId) > 0
+    }
     const page = (): { items: CachedEnvelope[]; older: number } => {
-      const all = [...(cache.folder(path)?.items.values() ?? [])].filter((e) => req.before === undefined || e.date < req.before).sort((a, b) => b.date - a.date || b.uid - a.uid)
+      const all = [...(cache.folder(path)?.items.values() ?? [])].filter(past).sort((a, b) => b.date - a.date || b.uid - a.uid)
       return { items: all.slice(0, limit), older: all.length - limit }
     }
     let { items, older } = page()
-    // The page goes past what is cached: older ones from the server, if it has any.
-    if (older < 0 && sync.online && req.before !== undefined && (await sync.loadOlder(path).catch(() => false))) ({ items, older } = page())
+    // The page goes past what is cached (or there is nothing newer at all): older ones from the server, if it has any.
+    if (older < 0 && sync.online && (req.before !== undefined || !items.length) && (await sync.loadOlder(path).catch(() => false))) ({ items, older } = page())
     const folder = cache.folder(path)
     const uidValidity = folder?.meta.uidValidity ?? ''
     return { items: items.map((e) => this.toEnvelope(req.accountId, path, uidValidity, e)), more: older > 0 || (!!folder && !folder.meta.complete) }
@@ -468,6 +647,9 @@ export class MailService {
     const groups = new Map<string, { accountId: string; path: string; uids: number[] }>()
     for (const id of ids) {
       const ref = this.ref(id)
+      const now = this.cache(ref.accountId).folder(ref.path)?.meta.uidValidity
+      // The folder started over since the app got this id: its UID may be another message now.
+      if (now !== undefined && now !== ref.uidValidity) throw mailError('mail-gone', 'This message is no longer there')
       const key = JSON.stringify([ref.accountId, ref.path])
       const group = groups.get(key) ?? { accountId: ref.accountId, path: ref.path, uids: [] }
       group.uids.push(ref.uid)
@@ -493,6 +675,13 @@ export class MailService {
     }
   }
 
+  /** Messages in the Trash gone for good; from anywhere else nothing goes this way. */
+  remove(ids: string[]): void {
+    const groups = this.grouped(ids).map((g) => ({ ...g, sync: this.sync(g.accountId), uidValidity: this.cache(g.accountId).folder(g.path)?.meta.uidValidity }))
+    if (groups.some((g) => g.uidValidity === undefined || g.sync.role('trash') !== g.path)) throw mailError('mail-not-in-trash', 'Only messages in the Trash can be deleted for good')
+    for (const g of groups) g.sync.expunge(g.path, g.uidValidity!, g.uids)
+  }
+
   /** The cache first (every word in subject, people or preview), then the servers; one message once, newest first. */
   async search(query: string, accountId?: string): Promise<MailEnvelope[]> {
     const terms = searchTerms(query)
@@ -515,7 +704,6 @@ export class MailService {
     return [...hits.values()].sort((a, b) => b.date - a.date).slice(0, 200)
   }
 
-  /** An attachment saved to Downloads (a free name) or opened with its app (from a folder of its own in the temp dir). */
   /** An attachment's name, type and bytes. */
   private async attachmentOf(id: string, part: string): Promise<{ filename: string; contentType: string; content: Buffer }> {
     const ref = this.ref(id)
@@ -539,11 +727,25 @@ export class MailService {
     return { filename: file.filename, contentType: file.contentType, size: file.content.length, data: data.toString('base64'), eof }
   }
 
-  async attachment(id: string, part: string, action: 'open' | 'save'): Promise<string> {
+  /** The folder of the project a message's conversation belongs to, for its attachments. */
+  private projectAttachments(id: string): string {
+    const project = this.thread(id).reduce<string | undefined>((found, env) => found ?? this.projectOf(env.from?.address), undefined)
+    const folder = project && this.deps.projectById?.(project)?.path
+    if (!folder) throw mailError('mail-no-project', 'This conversation belongs to no project')
+    return join(folder, PROJECT_ATTACHMENTS)
+  }
+
+  /**
+   * An attachment saved to Downloads or to its conversation's project (under a free name), or opened
+   * with its app (from a folder of its own in the temp dir). In a project it goes into a folder of its
+   * own, never with a dot in front (`safeFileName`): a mail must not place a file a tool reads as its settings.
+   */
+  async attachment(id: string, part: string, action: 'open' | 'save' | 'project'): Promise<string> {
+    const target = action === 'project' ? this.projectAttachments(id) : undefined
     const { filename: name, content } = await this.attachmentOf(id, part)
     let file: string
-    if (action === 'save') {
-      const dir = this.deps.downloads ?? join(homedir(), 'Downloads')
+    if (action !== 'open') {
+      const dir = target ?? this.deps.downloads ?? join(homedir(), 'Downloads')
       await mkdir(dir, { recursive: true })
       const ext = extname(name)
       const stem = name.slice(0, name.length - ext.length)
@@ -609,8 +811,12 @@ export class MailService {
     return this.writer.saveDraft(update)
   }
 
-  attach(draftId: string, filename: string, contentType: string | undefined, data: string): Promise<MailDraftAttachment> {
-    return this.writer.attach(draftId, filename, contentType, data)
+  attachPiece(draftId: string, upload: string, offset: number, data: string): void {
+    this.writer.attachPiece(draftId, upload, offset, data)
+  }
+
+  attach(draftId: string, filename: string, contentType: string | undefined, data: string, upload?: string): Promise<MailDraftAttachment> {
+    return this.writer.attach(draftId, filename, contentType, data, upload)
   }
 
   attachFile(draftId: string, path: string): Promise<MailDraftAttachment> {
@@ -639,6 +845,7 @@ export class MailService {
 
   async dispose(): Promise<void> {
     this.reading = undefined
+    this.cancelSignIn()
     this.writer.dispose()
     await Promise.all([...this.syncs.values()].map((s) => s.stop()))
   }

@@ -1,7 +1,7 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, installBridge, settle } from './bridge'
-import type { MailDraft, MailDraftAttachment, MailOutgoing } from '@shared/types/mail'
+import { MAIL_CHUNK, type MailDraft, type MailDraftAttachment, type MailOutgoing } from '@shared/types/mail'
 import { MAX_ATTACHMENTS, MailCompose, fileSize, parseAddresses, readBase64 } from '@/features/mail/components/MailCompose'
 import { Outbox } from '@/features/mail/components/Outbox'
 import { useMail } from '@/features/mail/store'
@@ -53,6 +53,7 @@ function core(over: Routes = {}) {
       )
     ),
     'mail:attachFile': vi.fn(({ path }: { path: string }): MailDraftAttachment | Promise<MailDraftAttachment> => ({ id: `f-${path}`, filename: path.split('/').pop()!, contentType: 'application/pdf', size: 2048 })),
+    'mail:attachPiece': vi.fn((_p: unknown) => undefined),
     'mail:attach': vi.fn(({ filename }: { filename: string }) => ({ id: `b-${filename}`, filename, contentType: 'text/plain', size: 5 })),
     'mail:discardDraft': vi.fn(),
     'mail:send': vi.fn((_: Record<string, unknown>): MailOutgoing | Promise<MailOutgoing> => ({ id: 'd1', accountId: 'a', subject: 'Hallo', to: [], state: 'waiting', undoMs: 10_000 })),
@@ -386,6 +387,16 @@ describe('MailCompose', () => {
     expect(screen.getByText('rechnung.pdf')).toBeInTheDocument()
     expect(screen.getByText('2 KB')).toBeInTheDocument()
 
+    // Without a path (the web UI) a big one goes over in pieces.
+    const big = new File([new Uint8Array(MAIL_CHUNK * 2 + 3)], 'gross.zip', { type: '' })
+    fireEvent.change(picker, { target: { files: [big] } })
+    await vi.waitFor(() => expect(routes['mail:attach']).toHaveBeenCalledTimes(3), 5000)
+    const pieces = routes['mail:attachPiece'].mock.calls.map(([p]) => p as { upload: string; offset: number; data: string })
+    expect(pieces.map((p) => [p.offset, atob(p.data).length])).toEqual([[0, MAIL_CHUNK], [MAIL_CHUNK, MAIL_CHUNK]])
+    expect(routes['mail:attach']).toHaveBeenLastCalledWith({ draftId: 'd1', filename: 'gross.zip', data: 'AAAA', upload: pieces[0].upload })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove gross.zip' }))
+
     // Taken off again: the draft keeps the rest.
     fireEvent.click(screen.getByRole('button', { name: 'Remove alt.pdf' }))
     await later(800)
@@ -500,7 +511,8 @@ describe('Outbox', () => {
   })
 
   it('too late to undo, going, sent (gone after a moment), not sent — with why and a way back', async () => {
-    const { routes } = core({ 'mail:saveDraft': vi.fn(() => draft({ id: 'f1' })) })
+    const undoSend = vi.fn(() => draft({ id: 'f1' }))
+    core({ 'mail:undoSend': undoSend })
     show([
       out({ id: 'late', error: 'mail-sent-already', undoMs: 0 }),
       out({ id: 'going', state: 'sending' }),
@@ -527,7 +539,7 @@ describe('Outbox', () => {
     expect(useMail.getState().outgoing.map((o) => o.id)).toEqual(['going', 'f1', 'f2', 'f3'])
     fireEvent.click(within(screen.getAllByRole('status')[1]).getByRole('button', { name: 'Open' }))
     await settle()
-    expect(routes['mail:saveDraft']).toHaveBeenCalledWith({ id: 'f1' })
+    expect(undoSend).toHaveBeenCalledWith({ id: 'f1' })
     expect(useMail.getState().compose).toMatchObject({ id: 'f1' })
     expect(useMail.getState().outgoing.map((o) => o.id)).toEqual(['going', 'f2', 'f3'])
   })

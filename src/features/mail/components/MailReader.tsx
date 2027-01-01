@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, Download, ExternalLink, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
+import { Archive, Download, ExternalLink, FolderInput, Flag, Forward, ImageOff, Mail, MailOpen, Paperclip, Pencil, Reply, ReplyAll, ShieldAlert, Trash2 } from 'lucide-react'
 import { ipc, isDesktop } from '@shared/ipc/client'
 import type { MailAddress, MailEnvelope, MailMessage } from '@shared/types/mail'
+import type { ModuleId } from '@/types'
 import { cn } from '@/lib/cn'
 import { intlLocale, useT } from '@/lib/i18n'
 import { useBrowser } from '@/features/browser/store'
 import { downloadAttachment } from '../download'
 import { mailError, useMail } from '../store'
+import { MailAssist } from './MailAssist'
 
 const tool =
   'flex h-7 w-7 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-elevated/60 hover:text-text-primary disabled:opacity-40 disabled:hover:bg-transparent'
@@ -104,11 +106,11 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
 
   // In the web UI (a paired device) an attachment comes down to this browser; the desktop saves or opens it on the Mac.
   const desktop = isDesktop()
-  const attachment = async (part: string, action: 'open' | 'save') => {
+  const attachment = async (part: string, action: 'open' | 'save' | 'project') => {
     try {
       if (!desktop) return setNote(m.downloaded(await downloadAttachment(env.id, part)))
       const path = await ipc('mail:attachment', { id: env.id, part, action })
-      if (action === 'save') setNote(m.saved(path.replace(/^.*[\\/]/, '')))
+      if (action !== 'open') setNote((action === 'save' ? m.saved : m.savedToProject)(path.replace(/^.*[\\/]/, '')))
     } catch (err) {
       setNote(mailError(err))
     }
@@ -186,6 +188,11 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
                     >
                       <Download size={12} />
                     </button>
+                    {desktop && (
+                      <button type="button" aria-label={`${m.toProject} ${a.filename}`} title={m.toProject} onClick={() => void attachment(a.part, 'project')} className={cn(tool, 'h-6 w-6')}>
+                        <FolderInput size={12} />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -207,8 +214,9 @@ function MessageCard({ env, open, onToggle }: { env: MailEnvelope; open: boolean
  * The selected message with its conversation (oldest first, the newest and the unread
  * open): opened, it counts as read. The toolbar acts on the selected message.
  */
-export function MailReader({ id }: { id: string }) {
-  const m = useT().mail
+export function MailReader({ id, onNavigate }: { id: string; onNavigate?: (module: ModuleId) => void }) {
+  const t = useT()
+  const m = t.mail
   const [thread, setThread] = useState<MailEnvelope[]>([])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string>()
@@ -235,6 +243,7 @@ export function MailReader({ id }: { id: string }) {
     }
   }, [id])
 
+  const deleting = useMail((s) => s.deleting === id)
   const target = current ?? thread.find((e) => e.id === id)
   const seen = target?.seen ?? true
   const flagged = target?.flagged ?? false
@@ -264,7 +273,7 @@ export function MailReader({ id }: { id: string }) {
         <button type="button" aria-label={m.archive} title={`${m.archive} (E)`} onClick={() => void store.move([id], 'archive')} className={tool}>
           <Archive size={15} />
         </button>
-        <button type="button" aria-label={m.trash} title={`${m.trash} (⌫)`} onClick={() => void store.move([id], 'trash')} className={tool}>
+        <button type="button" aria-label={role === 'trash' ? m.deleteForever : m.trash} title={`${role === 'trash' ? m.deleteForever : m.trash} (⌫)`} onClick={() => (role === 'trash' ? useMail.setState({ deleting: id }) : void store.move([id], 'trash'))} className={tool}>
           <Trash2 size={15} />
         </button>
         <button type="button" aria-label={inJunk ? m.notJunk : m.junk} title={inJunk ? m.notJunk : m.junk} onClick={() => void store.move([id], inJunk ? 'inbox' : 'junk')} className={tool}>
@@ -278,6 +287,18 @@ export function MailReader({ id }: { id: string }) {
           <Flag size={15} />
         </button>
       </div>
+      {target && role !== 'drafts' && <MailAssist env={target} onNavigate={onNavigate} />}
+      {deleting && (
+        <div role="alertdialog" aria-label={m.deleteForever} className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hud/40 px-4 py-2 font-sans text-[12.5px] text-text-primary">
+          <span className="min-w-0 flex-1">{m.deleteForeverSure}</span>
+          <button type="button" onClick={() => useMail.setState({ deleting: undefined })} className="text-text-secondary hover:text-text-primary">
+            {t.common.cancel}
+          </button>
+          <button type="button" autoFocus onClick={() => void store.remove(id)} className="font-semibold text-danger hover:underline">
+            {m.deleteForever}
+          </button>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         {error && <p className="font-sans text-[12.5px] text-danger">{error}</p>}
         {thread[0] && (

@@ -23,12 +23,14 @@ import {
 import { ipc } from '@shared/ipc/client'
 import type { MailAccount, MailEnvelope, MailFolderRole } from '@shared/types/mail'
 import { Panel } from '@/components/ui/Panel'
+import type { ModuleId } from '@/types'
 import { cn } from '@/lib/cn'
-import { intlLocale, useT } from '@/lib/i18n'
+import { useT } from '@/lib/i18n'
 import { relativeTime } from '@/features/agents/format'
 import { ALL_INBOXES, sameBox, useMail, type Mailbox } from '../store'
 import { AccountSetup, primary, quiet } from './AccountSetup'
 import { MailCompose } from './MailCompose'
+import { listDate } from '../date'
 import { MailReader } from './MailReader'
 import { Outbox } from './Outbox'
 
@@ -50,20 +52,6 @@ export function accountColor(accounts: MailAccount[], id: string): string {
   return ACCOUNT_COLORS[Math.max(0, accounts.findIndex((a) => a.id === id)) % ACCOUNT_COLORS.length]
 }
 
-/** Today the time, yesterday "Yesterday", this week the day, else the date — as Apple Mail lists it. */
-export function listDate(ms: number, now: number = Date.now()): string {
-  const locale = intlLocale()
-  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0)
-  const days = Math.round((day(now) - day(ms)) / 86_400_000)
-  if (days <= 0) return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-  if (days === 1) {
-    const text = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-1, 'day')
-    return text[0].toUpperCase() + text.slice(1)
-  }
-  if (days < 7) return new Date(ms).toLocaleDateString(locale, { weekday: 'long' })
-  return new Date(ms).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: '2-digit' })
-}
-
 function StatusLine({ account }: { account: MailAccount }) {
   const m = useT().mail
   const { status } = account
@@ -76,7 +64,12 @@ function StatusLine({ account }: { account: MailAccount }) {
         {status.error && status.state !== 'connecting' ? (m.errors[status.error] ?? m.status[status.state]) : m.status[status.state]}
       </span>
       {bad && account.hint && <span className="text-text-muted">{m.hints[account.hint]}</span>}
-      {status.state !== 'connecting' && (
+      {status.error === 'mail-signin' && (
+        <button type="button" onClick={() => useMail.setState({ setup: account.id, compose: undefined })} className="self-start font-semibold text-cyan hover:underline">
+          {m.setup.again}
+        </button>
+      )}
+      {status.state !== 'connecting' && status.error !== 'mail-signin' && (
         <button type="button" onClick={() => void ipc('mail:sync', { accountId: account.id }).catch(() => {})} className="self-start text-cyan hover:underline">
           {m.retry}
         </button>
@@ -224,8 +217,8 @@ function MessageList({ focus }: { focus: RefObject<HTMLDivElement> }) {
       k: () => step(-1),
       ArrowUp: () => step(-1),
       e: () => selected && void store.move([selected], 'archive'),
-      Backspace: () => selected && void store.move([selected], 'trash'),
-      Delete: () => selected && void store.move([selected], 'trash'),
+      Backspace: () => selected && store.trash(selected),
+      Delete: () => selected && store.trash(selected),
       u: () => {
         const env = list[at]
         if (env) void store.flag([env.id], { seen: !env.seen })
@@ -319,7 +312,7 @@ function NoAccounts() {
  * The Mail module — Apple Mail's three columns in Mindeck's look: the mailboxes, the
  * messages, the conversation. The mail is the core's (IMAP, cached on this machine).
  */
-export function MailView() {
+export function MailView({ onNavigate }: { onNavigate?: (module: ModuleId) => void } = {}) {
   const t = useT()
   const m = t.mail
   const { ready, accounts, selected, setup, compose, error } = useMail()
@@ -370,7 +363,7 @@ export function MailView() {
             ) : compose ? (
               <MailCompose key={compose.id} draft={compose} />
             ) : selected ? (
-              <MailReader key={selected} id={selected} />
+              <MailReader key={selected} id={selected} onNavigate={onNavigate} />
             ) : (
               <div className="flex flex-1 items-center justify-center font-sans text-[12.5px] text-text-muted">{m.select}</div>
             )}
